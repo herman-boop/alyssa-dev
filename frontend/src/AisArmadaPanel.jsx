@@ -56,6 +56,17 @@ export default function AisArmadaPanel({ apiBase, headers }) {
   const [nama, setNama] = useState("");
   const [uji, setUji] = useState(null);
   const [ujiBusy, setUjiBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [trip, setTrip] = useState(null);
+  const [tripBusy, setTripBusy] = useState(false);
+  const cekTrip = async (live) => {
+    if (!q.trim()) return;
+    if (live && !window.confirm("Tarik posisi kapal trip ini sekarang? (memakai ±1–3 request kuota)")) return;
+    setTripBusy(true); setTrip(null);
+    try { const r = await axios.post(`${apiBase}/admin/ais/uji-trip`, { q: q.trim(), live }, { headers }); setTrip(r.data); }
+    catch (e) { setTrip({ kesimpulan: `Gagal: ${e?.response?.status || e.message}`, trips: [] }); }
+    finally { setTripBusy(false); }
+  };
   const run = async () => {
     setBusy(true); setData(null);
     try { const r = await axios.get(`${apiBase}/admin/ais/armada`, { headers }); setData(r.data); }
@@ -94,6 +105,31 @@ export default function AisArmadaPanel({ apiBase, headers }) {
           {uji.cache ? <div style={{ color: "#8b949e" }}>Cache: {uji.cache.latitude}, {uji.cache.longitude} · {uji.cache.position_label} · {umur(uji.cache.age_seconds)}</div> : <div style={{ color: "#8b949e" }}>Belum ada posisi di cache.</div>}
           {(uji.percobaan_terakhir || []).slice(0, 4).map((p, i) => <div key={i} style={{ color: "#8b949e" }}>• {OUT[p.outcome] || p.outcome}{p.http ? ` (HTTP ${p.http})` : ""} · {wkt(p.at)}</div>)}
           {uji.konfigurasi ? <Konfig c={uji.konfigurasi} /> : null}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cek pengiriman: nopol (B 1250 PDR) atau trip_id" data-testid="ais-trip-q"
+          style={{ flex: "1 1 180px", minWidth: 0, padding: "8px 10px", borderRadius: 8, border: "1px solid #1f2937", background: "#0a0e16", color: "#e6edf3", fontSize: 12.5 }} />
+        <button onClick={() => cekTrip(false)} disabled={tripBusy || !q.trim()} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #30363d", background: "#111826", color: "#c9d1d9", fontWeight: 700, fontSize: 12, cursor: "pointer" }} data-testid="ais-trip-cek">Cek trip</button>
+        <button onClick={() => cekTrip(true)} disabled={tripBusy || !q.trim()} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #6e40c9", background: "#1a1033", color: "#b392f0", fontWeight: 700, fontSize: 12, cursor: "pointer" }} data-testid="ais-trip-live">Tarik posisi (pakai kuota)</button>
+      </div>
+      {trip && (
+        <div style={{ ...box, marginTop: 8 }} data-testid="ais-trip-hasil">
+          <b>{trip.kesimpulan || "—"}</b>
+          {(trip.trips || []).map((h) => (
+            <div key={h.trip_id} style={{ marginTop: 8, borderTop: "1px solid #1a2130", paddingTop: 6 }}>
+              <div>{h.nopol} · {h.route} · trip {h.trip_id}{h.trip_selesai ? " · SELESAI" : ""}</div>
+              {(h.legs || []).map((l, i) => <div key={i} style={{ color: "#8b949e" }}>Leg {i + 1}: {l.tipe || "—"} · {l.kapal || "—"} · MMSI {l.mmsi || "—"} · IMO {l.imo || "—"} · {l.status || "Menunggu"}</div>)}
+              {h.leg_kapal_dipilih ? <div>Kapal dipilih: <b>{h.leg_kapal_dipilih.kapal}</b> · masuk armada: <b>{h.masuk_armada ? `ya (${h.prioritas === "carrying" ? "membawa kendaraan" : "berikutnya"})` : "TIDAK"}</b></div> : null}
+              {(h.masalah_identitas || []).map((m, i) => <div key={i} style={{ color: "#f0883e" }}>⚠ {m}</div>)}
+              {h.status ? <div style={{ color: "#8b949e" }}>Status: {(ST[h.status.state] || [h.status.state])[0]} · diperiksa {wkt(h.status.last_checked_at)}</div> : null}
+              {h.cache ? <div style={{ color: "#8b949e" }}>Posisi cache: {h.cache.latitude}, {h.cache.longitude} · {h.cache.speed ?? "—"} kn · arah {h.cache.course ?? h.cache.heading ?? "—"}° · data AIS {wkt(h.cache.position_timestamp)} ({h.cache.position_label})</div> : <div style={{ color: "#8b949e" }}>Belum ada posisi di cache.</div>}
+              {h.refresh_live ? <div style={{ color: "#b392f0" }}>Tarik posisi: {h.refresh_live.status} — {h.refresh_live.message}</div> : null}
+              {(h.percobaan_terakhir || []).slice(0, 3).map((p, i) => <div key={i} style={{ color: "#8b949e" }}>• {OUT[p.outcome] || p.outcome}{p.http ? ` (HTTP ${p.http})` : ""} · {wkt(p.at)}</div>)}
+              {h.konfigurasi ? <Konfig c={h.konfigurasi} /> : null}
+            </div>
+          ))}
         </div>
       )}
 
