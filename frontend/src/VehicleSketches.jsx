@@ -404,6 +404,7 @@ export const VEHICLE_SKETCH_MAP = {
   "Fire Truck": SketchCanterPemadam,
   "Tronton": SketchTronton,
   "Volvo FH16 + SDT 85": SketchTronton,   // fallback SVG kalau foto /vehicles/volvo-fh16-sdt.jpg gagal load
+  "TRACTOR HEAD": SketchTronton,          // fallback SVG kalau foto /vehicles/tractor-head.jpg gagal load
   "Box Besar": SketchBoxBesar,
   "Canter": SketchCanter,
   "Canter Pemadam": SketchCanterPemadam,
@@ -656,6 +657,8 @@ const TYPE_TO_FILENAME = {
   "Forklift":               "forklift",
   "Dump Crawler":           "dump-crawler",
   "Volvo FH16 + SDT 85":    "volvo-fh16-sdt",
+  "TRACTOR HEAD":           "tractor-head",        // sketsa BASTK kepala trailer 4 tampak (samping, depan, belakang, atas)
+  "Scania P46":             "tractor-head",
 };
 
 /* Rasio lebar:tinggi asli tiap file /vehicles/*.jpg — 1 baris berisi depan,
@@ -681,6 +684,7 @@ const FILENAME_TO_RATIO = {
   "forklift": 4.831,
   "dump-crawler": 5.496,
   "volvo-fh16-sdt": 4.452,   // 1536x345 (tampak samping + depan)
+  "tractor-head": 2.232,     // 904x405 (samping, depan, belakang, atas); dibatasi MAX_SKETCH_HEIGHT_RATIO di cetak BASTK
 };
 /* Batas aman tertinggi (rasio terkecil / box tertinggi) yang masih genuinely
    1 halaman A4 — diverifikasi lewat generate PDF sungguhan (page.pdf() +
@@ -713,6 +717,8 @@ const SKETCH_KEYWORDS = [
   [["tangki", "tanki"], "Truck Tangki"],
   [["wing box", "wingbox", "box besar"], "Box Besar"],
   [["pemadam", "damkar", "fire"], "Fire Truck"],
+  // kepala trailer / tractor head (tipe "TRACTOR HEAD", "Scania P46", dst.); FH16/SDT & dump/tangki sudah menang di atas
+  [["tractor", "traktor", "prime mover", "trailer head", "head trailer", "kepala trailer", "scania"], "TRACTOR HEAD"],
   // Pickup / Double Cabin — termasuk Hilux Rangga & sejenisnya
   [["hilux", "rangga", "triton", "navara", "ranger", "d-max", "dmax", "d max",
     "strada", "colorado", "bt-50", "bt50", "terra", "tunland", "double cab",
