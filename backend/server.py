@@ -14,6 +14,7 @@ from datetime import datetime, timezone, timedelta
 from odoo_client import OdooClient
 from playwright.async_api import async_playwright
 import ship_master  # master kapal (panjang/lebar/tipe)
+import driver_name  # nama driver efektif (BASTK/tracking)
 import doc_duplikat  # nomor faktur dobel di Histori Dokumen
 import nama_kembar  # gabung nama pelanggan kembar (Langkah 2)
 import customer_name  # nama pelanggan tunggal (kunci & tulisan resmi)
@@ -2381,6 +2382,19 @@ async def public_trip(trip_id: str):
         real_trip_id = doc.get("trip_id")
     await _merge_task_media(real_trip_id, view)
     await _merge_task_checkpoints(real_trip_id, view)
+    # Nama driver untuk BASTK/tracking: bila trip belum membawa nama, ambil dari sumber lain yang sudah diinput (read-only, tidak mengubah data).
+    try:
+        if doc and not str(view.get("nama_driver") or "").strip():
+            ord_ = await db.orders.find_one({"trip_id": real_trip_id}, {"_id": 0, "nama_driver": 1, "driver_id": 1}) or {}
+            master = ""
+            for did in (doc.get("driver_id"), ord_.get("driver_id")):
+                if did and re.match(r"^DRV-[A-Z0-9]+$", str(did).strip(), re.I):
+                    master = await _driver_master_nama(did)
+                    if master:
+                        break
+            view["nama_driver"] = driver_name.resolve_nama_driver(doc, ord_, master)
+    except Exception as e:
+        logger.warning(f"[driver] resolve nama driver gagal: {e}")
     # Posisi AIS kapal — SCOPED ke trip ini saja (dari leg kapal milik trip).
     # Tidak menerima query MMSI bebas; hanya kapal pada trip/resi pemilik link.
     try:
