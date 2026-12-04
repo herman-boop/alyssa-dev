@@ -302,3 +302,31 @@ def test_kapal_aktif_tetap_dipantau_dan_satu_request_per_siklus():
         asyncio.run(go())
     finally:
         _restore(saved)
+
+
+def test_uji_trip_ujung_ke_ujung():
+    fake, calls = _fake_factory(404, vessel_status=200)
+
+    async def go():
+        db = FakeDB()
+        await db.trips.insert_one({"trip_id": "TR1", "nopol": "B 1250 PDR", "route": "Jakarta - Banjarmasin", "legs": [
+            {"tipe": "Self Drive", "status": "Berlangsung"},
+            {"tipe": "Kapal", "kapal": "FAJAR BAHARI II", "mmsi": "525701831", "imo": "9074729", "status": "Menunggu"}]})
+        r = await AIS.uji_trip(db, "b1250pdr")
+        h = r["trips"][0]
+        assert h["masuk_armada"] and h["prioritas"] == "upcoming" and h["leg_kapal_dipilih"]["mmsi"] == "525701831"
+        assert "belum pernah dicek" in h["kesimpulan"]
+        before = len(calls)
+        r2 = await AIS.uji_trip(db, "TR1", live=True)
+        assert len(calls) > before and r2["trips"][0]["status"]["state"] == "no_signal"
+        assert "sinyal AIS" in r2["trips"][0]["kesimpulan"]
+        assert (await AIS.uji_trip(db, "TIDAK ADA"))["trips"] == []
+        await db.trips.insert_one({"trip_id": "TR2", "nopol": "B 1 X", "legs": [{"tipe": "Self Drive", "status": "Berlangsung"}]})
+        assert "Tidak ada leg kapal" in (await AIS.uji_trip(db, "TR2"))["trips"][0]["kesimpulan"]
+        assert (await db.trips.find_one({"trip_id": "TR1"}))["legs"][1]["status"] == "Menunggu"   # data pengiriman tidak diubah
+
+    saved = _patch(fake)
+    try:
+        asyncio.run(go())
+    finally:
+        _restore(saved)

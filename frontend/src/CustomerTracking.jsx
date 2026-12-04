@@ -505,7 +505,7 @@ function createCpIcon(num, isLatest, dark) {
 function aisBadge(freshness) {
   if (freshness === "fresh") return { label: "🟢 Fresh", color: "#16a34a", bg: "#e7f6ee", bd: "#b6e2ca" };
   if (freshness === "recent") return { label: "🟡 Posisi Terakhir Terdeteksi", color: "#b45309", bg: "#fdf3e3", bd: "#f0d59b" };
-  if (freshness === "stale") return { label: "🔴 Posisi Terakhir Terdeteksi", color: "#dc2626", bg: "#fdecec", bd: "#f5c2c2" };
+  if (freshness === "stale") return { label: "🔴 Stale · Posisi Terakhir Terdeteksi", color: "#dc2626", bg: "#fdecec", bd: "#f5c2c2" };
   return { label: "Belum ada data AIS", color: "#6e7681", bg: "#161b22", bd: "#30363d" };
 }
 
@@ -1005,6 +1005,13 @@ export default function CustomerTracking() {
               </div>
               <div className="trk-map-empty-title">Belum Ada Data GPS</div>
               <div className="trk-map-empty-sub">Peta akan muncul saat driver mengirim foto checkpoint dengan lokasi aktif.</div>
+            </div>
+          )}
+          {!shipPos && hasMap && shipAis && (shipAis.mmsi || shipAis.imo || shipAis.ship_name) && (
+            <div className="trk-ship-nodata" data-testid="trk-map-ship-status">
+              <b>🚢 {shipAis.ship_name || "Kapal"}</b>
+              <span>{(shipAis.status && shipAis.status.message) || "Posisi kapal belum tersedia."}</span>
+              <small>Titik di peta = checkpoint driver, bukan posisi kapal.</small>
             </div>
           )}
           {shipPos && shipInfo && shipCardOpen && (

@@ -890,6 +890,81 @@ async def armada(db):
             "konfigurasi": konfigurasi(), "kuota": await kuota(db)}
 
 
+async def uji_trip(db, q="", live=False):
+    """Cek ujung-ke-ujung untuk 1 pengiriman (nomor polisi atau trip_id): leg laut, IMO/MMSI, status leg, apakah dipantau,
+    cache posisi, status penyebab, dan data yang dikirim ke halaman pelanggan. live=True ikut menarik posisi sekarang (memakai kuota).
+    TIDAK mengubah data pengiriman."""
+    key = re.sub(r"\s+", "", str(q or "")).upper()
+    out = {"q": q, "trips": []}
+    if not key:
+        out["kesimpulan"] = "Isi nomor polisi atau trip_id."
+        return out
+    try:
+        async for t in db.trips.find({}, {"_id": 0, "trip_id": 1, "nopol": 1, "route": 1, "legs": 1, "progress": 1, "status": 1}):
+            if str(t.get("trip_id") or "").upper() == key or re.sub(r"\s+", "", str(t.get("nopol") or "")).upper() == key:
+                out["trips"].append(t)
+    except Exception as e:
+        out["kesimpulan"] = f"Gagal membaca trip: {e}"
+        return out
+    if not out["trips"]:
+        out["kesimpulan"] = "Trip tidak ditemukan (nomor polisi/trip_id belum jadi trip? link tracking yang hanya berupa order tidak punya leg kapal)."
+        return out
+    hasil = []
+    for t in out["trips"][:5]:
+        legs = t.get("legs") or []
+        rows = [{"tipe": l.get("tipe"), "kapal": l.get("kapal"), "mmsi": l.get("mmsi"), "imo": l.get("imo"),
+                 "status": l.get("status"), "jenis": _leg_status_kind(l), "kapal_leg": _leg_is_ship(l)} for l in legs]
+        lg = pick_active_ship_leg(legs)
+        h = {"trip_id": t.get("trip_id"), "nopol": t.get("nopol"), "route": t.get("route"), "legs": rows,
+             "trip_selesai": trip_selesai(t), "leg_kapal_dipilih": None}
+        if not lg:
+            h["kesimpulan"] = "Tidak ada leg kapal ber-IMO/MMSI di trip ini (isi IMO/MMSI di Route Leg trip, bukan hanya di order)."
+            hasil.append(h)
+            continue
+        mmsi, imo = _leg_ship_id(lg)
+        ident = mmsi or imo
+        tg = await ship_targets(db)
+        doc = None
+        try:
+            doc = await db.ais_positions.find_one({"mmsi": mmsi} if mmsi else {"imo": imo}, {"_id": 0})
+            if not doc and mmsi and imo:
+                doc = await db.ais_positions.find_one({"imo": imo}, {"_id": 0})
+        except Exception:
+            pass
+        h.update({"leg_kapal_dipilih": {"kapal": lg.get("kapal"), "mmsi": mmsi, "imo": imo, "status_leg": lg.get("status"), "jenis": _leg_status_kind(lg)},
+                  "masalah_identitas": ais_audit.identity_issues(mmsi, imo),
+                  "masuk_armada": ident in tg, "prioritas": (tg.get(ident) or {}).get("prio"),
+                  "cache": public_ais(doc), "status": await ais_audit.get_status(db, ident),
+                  "percobaan_terakhir": await ais_audit.last_attempts(db, ident, 5),
+                  "konfigurasi": konfigurasi()})
+        if live and not h["trip_selesai"]:
+            kuota_reset()
+            h["refresh_live"] = await manual_refresh(db, legs, admin=True)
+            h["status"] = await ais_audit.get_status(db, ident)
+            h["cache"] = public_ais(await db.ais_positions.find_one({"mmsi": mmsi} if mmsi else {"imo": imo}, {"_id": 0}))
+        h["dikirim_ke_pelanggan"] = await position_for_legs(db, legs)
+        st = (h.get("status") or {}).get("state")
+        if h["trip_selesai"]:
+            k = "Trip ini sudah dianggap selesai (serah terima/leg terakhir selesai): kapal sengaja tidak dipantau."
+        elif h["masalah_identitas"]:
+            k = "IMO/MMSI bermasalah: " + "; ".join(h["masalah_identitas"])
+        elif not h["masuk_armada"]:
+            k = "Kapal tidak masuk armada yang dipantau (cek status leg: 'Selesai' pada semua leg kapal?)."
+        elif h["cache"] and h["cache"].get("is_live"):
+            k = "Posisi live tersedia dan dikirim ke halaman pelanggan."
+        elif h["cache"]:
+            k = f"Ada posisi terakhir ({h['cache'].get('position_label')}), tetapi sudah lama: {ais_audit.PESAN.get(st or '', '') or 'provider belum mengirim data baru.'}"
+        elif not st:
+            k = "Kapal sudah dipantau tetapi belum pernah dicek ke provider (scheduler mencoba ±2–12 menit setelah server start, lalu per interval). Gunakan Uji live."
+        else:
+            k = ais_audit.PESAN.get(st, "") or "Belum ada posisi."
+        h["kesimpulan"] = k
+        hasil.append(h)
+    out["trips"] = hasil
+    out["kesimpulan"] = " | ".join(f"{h.get('nopol') or h.get('trip_id')}: {h.get('kesimpulan')}" for h in hasil)
+    return out
+
+
 async def uji_kapal(db, nama="", mmsi="", imo="", live=False):
     """Uji satu kapal (mis. FAJAR BAHARI II): identitas tersimpan di leg, validitas, cache, status & percobaan terakhir.
     live=True: ikut menembak provider SEKARANG (memakai kuota) lewat refresh manual dan mengembalikan hasil klasifikasinya."""

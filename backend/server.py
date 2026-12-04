@@ -2439,6 +2439,12 @@ async def admin_ais_uji_kapal(payload: dict):
                                imo=payload.get("imo") or "", live=bool(payload.get("live")))
 
 
+@api_router.post("/admin/ais/uji-trip", dependencies=[Depends(require_admin_pin)])
+async def admin_ais_uji_trip(payload: dict):
+    """Cek ujung-ke-ujung 1 pengiriman (nopol/trip_id) untuk tracking kapal. live=true menarik posisi sekarang (memakai kuota). Tidak mengubah data trip."""
+    return await ais.uji_trip(db, q=payload.get("q") or "", live=bool(payload.get("live")))
+
+
 @api_router.get("/admin/ship-master", dependencies=[Depends(require_admin_pin)])
 async def admin_ship_master_list():
     """Daftar master kapal (panjang/lebar/tipe)."""
