@@ -39,7 +39,7 @@ import SimpanKeKalkulator from "./SimpanKeKalkulator";
 import { daftarDriverRows, daftarDriverCsv } from "./daftarDriver";
 import { namaUntukLink, pesanLinkTugas } from "./pesanLinkTugas";
 import { htmlDaftarDriver, kirimGambarDaftarDriver } from "./daftarDriverDoc";
-import { DOC_BRAND, DOC_BASE_CSS, docHeader, docFooter, terbilangRupiah, nextDocNo, DOC_ENTITIES, DEFAULT_ENTITY_ID, getActiveEntityId, setActiveEntityId, getEntity } from "@/docTheme";
+import { DOC_BRAND, DOC_BANKS, docBank, DOC_BASE_CSS, docHeader, docFooter, terbilangRupiah, nextDocNo, DOC_ENTITIES, DEFAULT_ENTITY_ID, getActiveEntityId, setActiveEntityId, getEntity } from "@/docTheme";
 import { printReport, saveReportPNG } from "@/reportDoc";
 import "@/App.css";
 import "@/Driver.css";
@@ -1259,6 +1259,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
   const [rows, setRows] = useState([{ ket: "", qty: "1", harga: "" }]);
   const [saving, setSaving] = useState(false);
   const [tplF, setTplF] = useFakturTpl();
+  const [bankF, setBankF] = useState("bca");
   const [imgBusy, setImgBusy] = useState(false);
   const [showBulk, setShowBulk] = useState(false);
   const [bulkPrefix, setBulkPrefix] = useState("");
@@ -1294,7 +1295,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
       qty: hargaNum(r.qty) || 1, harga: hargaNum(r.harga),
     }));
     const extra = { tipe: "asuransi", po_customer: poCust.trim(), jatuhTempo, tanggalInvoice, metode, pesan,
-      ttdNama, ttdJabatan, customer_nama: billTo.trim(), no_invoice: noInvoiceManual.trim() || undefined, template: tplF };
+      ttdNama, ttdJabatan, customer_nama: billTo.trim(), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
     return { lines, extra };
   };
   const check = () => {
@@ -1434,7 +1435,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, fontSize: 15 }}><span>Total Tagihan</span><b>{fRp(total)}</b></div>
           </div>
         </div>
-        <FakturTplBar tpl={tplF} setTpl={setTplF} onPreview={doPreview} onImage={doImage} busy={imgBusy} />
+        <FakturTplBar tpl={tplF} setTpl={setTplF} bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} />
         <div className="adm-modal-foot">
           <button className="adm-btn adm-btn-ghost" onClick={onClose}>Batal</button>
           <button className="adm-btn adm-btn-green" disabled={saving} onClick={doSave} data-testid="adm-invasr-save">💾 Simpan</button>
@@ -3939,6 +3940,7 @@ function BonusModal({ tripId, order, headers, onClose, onSave }) {
 ════════════════════════════════════════ */
 function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
   const [tplF, setTplF] = useFakturTpl();
+  const [bankF, setBankF] = useState("bca");
   const [imgBusy, setImgBusy] = useState(false);
   const todayIso = new Date().toISOString().slice(0, 10);
   // Cargo (barang/kargo umum) vs kendaraan. Cargo dikenali dari isi_kiriman terisi
@@ -4022,7 +4024,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     .filter(({ r }) => r.checked && hargaNum(r.harga) > 0)
     .map(({ r, u }) => ({ nama: isCargo ? "Jasa Pengiriman Cargo" : "Jasa Pengiriman", ket: unitKet(u), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null,
       ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) }));
-  const buildExtra = () => ({ jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, template: tplF });
+  const buildExtra = () => ({ jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF });
   const markInvoiced = () => {
     const ids = rows.filter((r) => r.checked && hargaNum(r.harga) > 0 && r.unit_id !== "legacy" && r.unit_id !== "cargo").map((r) => r.unit_id);
     if (ids.length && headers) axios.post(`${API}/admin/orders/${order.order_id}/units/mark-invoiced`, { unit_ids: ids }, { headers }).catch(() => {});
@@ -4207,7 +4209,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
             </div>
           )}
         </div>
-        <FakturTplBar tpl={tplF} setTpl={setTplF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={checkedCount === 0} />
+        <FakturTplBar tpl={tplF} setTpl={setTplF} bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={checkedCount === 0} />
         <div className="adm-modal-foot">
           <button className="adm-btn adm-btn-ghost" onClick={onClose}>Batal</button>
           <button className="adm-btn adm-btn-green" onClick={saveOnly} disabled={checkedCount === 0 || saving} data-testid="adm-invoice-save">
@@ -6490,9 +6492,15 @@ function useFakturTpl() {
   const set = (v) => { setT(v); try { localStorage.setItem(FAKTUR_TPL_KEY, v); } catch {} };
   return [t, set];
 }
-function FakturTplBar({ tpl, setTpl, onPreview, onImage, busy, disabled }) {
+function FakturTplBar({ tpl, setTpl, bank, setBank, onPreview, onImage, busy, disabled }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 16px", borderTop: "1px solid var(--border, #30363d)" }} data-testid="faktur-tplbar">
+      {setBank ? (<>
+        <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-3)" }}>Rekening Bayar</label>
+        <select className="adm-input" style={{ width: "auto", minWidth: 200 }} value={bank || "bca"} onChange={(e) => setBank(e.target.value)} data-testid="faktur-bank">
+          {Object.values(DOC_BANKS).map((b) => <option key={b.key} value={b.key}>{b.name} · {b.norek} (Cab. {b.cabang})</option>)}
+        </select>
+      </>) : null}
       <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-3)" }}>Template Faktur</label>
       <select className="adm-input" style={{ width: "auto", minWidth: 170 }} value={tpl} onChange={(e) => setTpl(e.target.value)} data-testid="faktur-template">
         {FAKTUR_TEMPLATES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -6571,6 +6579,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
 
   // ── Template "Corporate Signature": header lama (logo, nama PT, FAKTUR / INVOICE, alamat, telp, NPWP, garis) + bagian bawah gaya baru ──
   const tplCorp = extra.template === "corporate";
+  const bankDoc = docBank(extra.bank);       // rekening pembayaran yang dipilih (BCA / BRI); default BCA
   const pvCss = `.pv-bar { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 14px; background:#0F2A5C; color:#fff; font:600 13px Arial,sans-serif; }
     .pv-bar button { font:inherit; font-weight:800; padding:7px 14px; border:none; border-radius:8px; background:#fff; color:#0F2A5C; cursor:pointer; }
     @media print { .pv-bar { display:none; } }`;
@@ -6588,8 +6597,8 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     const tight = lvl >= 2, tiny = lvl >= 3;   // faktur banyak unit dipadatkan supaya tetap 1 halaman (tanda tangan tidak lompat ke halaman 2)
     const tdPad = !cmp ? 12 : [8, 5, 3, 2][lvl], tdFs = !cmp ? 12.5 : [11.5, 11, 10, 9.5][lvl];
     const payHtml = `<div class="cs-pay">
-      <div class="bank">${DOC_BRAND.bank.name}</div>
-      <div><div class="no">${DOC_BRAND.bank.norek}</div><div class="an">Cabang ${DOC_BRAND.bank.cabang} &middot; a.n. ${DOC_BRAND.bank.an}</div></div>
+      <div class="bank">${bankDoc.name}</div>
+      <div><div class="no">${bankDoc.norek}</div><div class="an">Cabang ${bankDoc.cabang} &middot; a.n. ${bankDoc.an}</div></div>
     </div>`;
     const signHtml = `<div class="cs-sign"><div class="cell">
       <div class="lbl">Hormat Kami,</div>
@@ -6848,10 +6857,10 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
       </tbody>
     </table>` : ""}
     <div class="inv-pay-box">
-      <div class="inv-pay-badge">${DOC_BRAND.bank.name}</div>
+      <div class="inv-pay-badge" style="background:${bankDoc.warna}">${bankDoc.name}</div>
       <div>
-        <div class="inv-pay-num">${DOC_BRAND.bank.norek}</div>
-        <div class="inv-pay-name">Cabang ${DOC_BRAND.bank.cabang} &middot; a.n. ${DOC_BRAND.bank.an}</div>
+        <div class="inv-pay-num">${bankDoc.norek}</div>
+        <div class="inv-pay-name">Cabang ${bankDoc.cabang} &middot; a.n. ${bankDoc.an}</div>
       </div>
     </div>
     <div class="inv-sign-row">
@@ -7533,6 +7542,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
 
   const [saving, setSaving] = useState(false);
   const [tplF, setTplF] = useFakturTpl();
+  const [bankF, setBankF] = useState("bca");
   const [imgBusy, setImgBusy] = useState(false);
   // Simpan arsip + tandai unit diinvoice + tutup. Dipakai baik saat Cetak maupun Simpan.
   const persistInvoice = (lines, extra, orderIds, cust, noInv) => {
@@ -7555,7 +7565,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
         ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) }));
     const orderIds = Array.from(new Set(rows.map((r) => r.order_id).filter(Boolean)));
     const cust = billTo.trim() || (customers.length === 1 ? customers[0] : `${customers.length} customer`);
-    const extra = { jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, customer_nama: cust, order_id: orderIds.join(", "), no_invoice: noInvoiceManual.trim() || undefined, template: tplF };
+    const extra = { jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, customer_nama: cust, order_id: orderIds.join(", "), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
     return { lines, orderIds, cust, extra };
   };
   const doPrint = async () => {
@@ -7717,7 +7727,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
             </div>
           )}
         </div>
-        <FakturTplBar tpl={tplF} setTpl={setTplF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={okCount === 0} />
+        <FakturTplBar tpl={tplF} setTpl={setTplF} bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={okCount === 0} />
         <div className="adm-modal-foot">
           <button className="adm-btn adm-btn-ghost" onClick={onClose}>Batal</button>
           <button className="adm-btn adm-btn-green" onClick={doSave} disabled={okCount === 0 || saving} data-testid="adm-invgab-save">{saving ? "Menyimpan…" : "💾 Simpan"}</button>
