@@ -15,6 +15,7 @@ from odoo_client import OdooClient
 from playwright.async_api import async_playwright
 import ship_master  # master kapal (panjang/lebar/tipe)
 import driver_name  # nama driver efektif (BASTK/tracking)
+import invoice_pw  # password cetak invoice (milik pemilik)
 import doc_duplikat  # nomor faktur dobel di Histori Dokumen
 import nama_kembar  # gabung nama pelanggan kembar (Langkah 2)
 import customer_name  # nama pelanggan tunggal (kunci & tulisan resmi)
@@ -1598,10 +1599,15 @@ async def doc_history_pricelist(limit: int = 5000):
 
 
 @api_router.post("/admin/doc-history", dependencies=[Depends(require_admin_pin)])
-async def add_doc_history(body: DocHistoryBody):
-    """Simpan 1 record arsip dokumen (dipanggil otomatis tiap cetak)."""
+async def add_doc_history(
+    body: DocHistoryBody,
+    x_invoice_token: Optional[str] = Header(default=None, alias="X-Invoice-Token"),
+):
+    """Simpan 1 record arsip dokumen (dipanggil otomatis tiap cetak). Arsip INVOICE butuh token password cetak invoice (bila password diset)."""
     if body.jenis not in DOC_JENIS:
         raise HTTPException(400, "Jenis dokumen tidak dikenal")
+    if body.jenis == "invoice" and not await invoice_pw.token_valid(db, x_invoice_token):
+        raise HTTPException(403, "PASSWORD_CETAK_INVOICE: masukkan password cetak invoice")
     now = datetime.now(timezone.utc).isoformat()
     doc = {
         "id": "DOC-" + uuid.uuid4().hex[:10],
@@ -2453,6 +2459,44 @@ async def admin_ais_uji_kapal(payload: dict):
                                imo=payload.get("imo") or "", live=bool(payload.get("live")))
 
 
+def _klien(request: Request) -> str:
+    xf = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return xf or (request.client.host if request.client else "?")
+
+
+class InvoicePwSet(BaseModel):
+    new_password: str
+    current_password: Optional[str] = None
+
+
+class InvoicePwVerify(BaseModel):
+    password: str
+
+
+@api_router.get("/admin/invoice-pw/status", dependencies=[Depends(require_admin_pin)])
+async def invoice_pw_status():
+    """Apakah password cetak invoice sudah diset (gerbang aktif)?"""
+    return {"set": await invoice_pw.is_set(db)}
+
+
+@api_router.post("/admin/invoice-pw/set", dependencies=[Depends(require_admin_pin)])
+async def invoice_pw_set(body: InvoicePwSet):
+    """Set pertama kali (belum ada password) atau ganti (wajib password lama)."""
+    ok, pesan = await invoice_pw.set_password(db, body.new_password, body.current_password)
+    if not ok:
+        raise HTTPException(400, pesan)
+    return {"ok": True, "message": pesan}
+
+
+@api_router.post("/admin/invoice-pw/verify", dependencies=[Depends(require_admin_pin)])
+async def invoice_pw_verify(body: InvoicePwVerify, request: Request):
+    """Tukar password benar dengan token 30 menit (dikirim sebagai header X-Invoice-Token). Percobaan salah dibatasi."""
+    ok, hasil, sisa = await invoice_pw.verify(db, body.password, _klien(request))
+    if not ok:
+        raise HTTPException(429 if sisa == 0 else 403, hasil)
+    return {"ok": True, "token": hasil, "berlaku_menit": invoice_pw.TOKEN_MENIT}
+
+
 @api_router.post("/admin/ais/uji-trip", dependencies=[Depends(require_admin_pin)])
 async def admin_ais_uji_trip(payload: dict):
     """Cek ujung-ke-ujung 1 pengiriman (nopol/trip_id) untuk tracking kapal. live=true menarik posisi sekarang (memakai kuota). Tidak mengubah data trip."""
@@ -3027,9 +3071,14 @@ class MarkInvoicedBody(BaseModel):
 
 
 @api_router.post("/admin/orders/{order_id}/units/mark-invoiced", dependencies=[Depends(require_admin_pin)])
-async def mark_units_invoiced(order_id: str, body: MarkInvoicedBody):
+async def mark_units_invoiced(
+    order_id: str, body: MarkInvoicedBody,
+    x_invoice_token: Optional[str] = Header(default=None, alias="X-Invoice-Token"),
+):
     """Set status_invoice pada unit terpilih (dipakai saat invoice dicetak).
-    Idempotent — set ke nilai yang sama tidak masalah."""
+    Idempotent — set ke nilai yang sama tidak masalah. Menandai "Sudah Diinvoice" butuh token password cetak invoice (bila password diset)."""
+    if (body.status or "Sudah Diinvoice").strip().lower().startswith("sudah") and not await invoice_pw.token_valid(db, x_invoice_token):
+        raise HTTPException(403, "PASSWORD_CETAK_INVOICE: masukkan password cetak invoice")
     order = await db.orders.find_one({"order_id": order_id})
     if not order:
         raise HTTPException(404, "Order not found")
@@ -3810,10 +3859,14 @@ async def admin_list_orders(
     async for d in cur:
         d.pop("_id", None)
         rows.append(d)
-    peta = belum_tagih.peta_status(rows, invoices)
+    peta = belum_tagih.detail_status(rows, invoices)
     items = []
     for d in rows:
-        d["tagih_status"] = peta.get(d.get("order_id"), "")
+        det = peta.get(d.get("order_id")) or {}
+        d["tagih_status"] = det.get("status", "")
+        d["tagih_pernah_dicetak"] = bool(det.get("pernah_dicetak"))
+        d["tagih_invoice"] = det.get("invoice", [])
+        d["tagih_petunjuk_rangka"] = bool(det.get("petunjuk_rangka"))
         if tagih and d["tagih_status"] != tagih:
             continue
         d = await _ensure_order_units(d)

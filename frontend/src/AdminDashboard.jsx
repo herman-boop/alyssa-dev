@@ -7,6 +7,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { createPortal } from "react-dom";
 import axios from "axios";
 import AisArmadaPanel from "./AisArmadaPanel";
+import InvoicePwCard from "./InvoicePwCard";
+import { ensureInvoiceAccess, setInvoiceAuthHeaders } from "./invoiceAccess";
 import { VEHICLE_TYPE_LIST, useVehicleTypes, hasVehicleSketch } from "@/VehicleSketches";
 import { ketBersih } from "./ketBersih";
 import CostCalculator from "@/CostCalculator";
@@ -288,6 +290,7 @@ function Dashboard({ pin, me, onLogout }) {
     axios.get(`${API}/admin/doc-stempel`, { headers }).then((r) => { DOC_DEFAULT_STEMPEL = r.data?.stempel || null; }).catch(() => {});
   }, [me?.role]); // eslint-disable-line
   const headers = useMemo(() => ({ "X-Admin-Pin": pin }), [pin]);
+  useEffect(() => { setInvoiceAuthHeaders(headers); }, [headers]);
   const [dark, setDark] = useState(() => document.documentElement.getAttribute("data-theme") === "dark");
   // Default: HP → Beranda (home mobile ala aplikasi), desktop → Dashboard/Pesanan.
   const [activeTab, setActiveTab] = useState(() => (typeof window !== "undefined" && window.innerWidth <= 640) ? "beranda" : "pesanan");
@@ -1317,14 +1320,14 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
     try {
       const r = await imageInvoiceDoc(lines, withTax, extra);
       if (r.hasil !== "batal") persist(lines, extra, r.noInvoice);
-    } catch (e) { alert("Gagal membuat gambar. Coba lagi."); }
+    } catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat gambar. Coba lagi."); }
     setImgBusy(false);
   };
   const doSave = async () => {
     if (!check()) return;
     const { lines, extra } = build();
     setSaving(true);
-    try { const noInv = extra.no_invoice || await nextDocNo("invoice", "INV"); persist(lines, extra, noInv); }
+    try { await ensureInvoiceAccess(); const noInv = extra.no_invoice || await nextDocNo("invoice", "INV"); persist(lines, extra, noInv); }
     finally { setSaving(false); }
   };
   const lbl = { display: "block", fontSize: 12, color: "var(--text-3)", fontWeight: 700, marginBottom: 6 };
@@ -2060,6 +2063,7 @@ function PengaturanPage({ dark, onToggleTheme, onLogout, fixHeicPhotos, fixingHe
           {dark ? "☀️ Mode Terang" : "🌙 Mode Gelap"}
         </button>
       </div>
+      <InvoicePwCard headers={headers} />
       <div style={row}>
         <div>
           <div style={{ fontSize: 13.5, fontWeight: 700, color: "#e6edf3" }}>Perbaiki Foto HEIC</div>
@@ -3067,7 +3071,13 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
             <span className="adm-mono" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--text)" }}>{order.order_id}</span>
             <span className={`adm-chip ${lbl.cls}`} data-testid={`adm-status-${order.order_id}`}>{lbl.txt}</span>
             {order.tagih_status === "belum_tagih" && <span className="adm-chip" style={{ background: "#3a2a0a", color: "#f0a742", border: "1px solid #f0a742" }} data-testid={`adm-tagih-${order.order_id}`}>BELUM TAGIH</span>}
-            {order.tagih_status === "selesai" && <span className="adm-chip" style={{ background: "#0f2a17", color: "#3fb950", border: "1px solid #3fb950" }} data-testid={`adm-tagih-${order.order_id}`}>SELESAI</span>}
+            {order.tagih_status === "selesai" && <span className="adm-chip" style={{ background: "#0f2a17", color: "#3fb950", border: "1px solid #3fb950" }} data-testid={`adm-tagih-${order.order_id}`}>SUDAH DITAGIH</span>}
+          </div>
+          <div style={{ fontSize: 10.5, marginTop: 3, color: order.tagih_pernah_dicetak ? "#3fb950" : "var(--text-dim)" }} data-testid={`adm-cetak-${order.order_id}`}>
+            {order.tagih_pernah_dicetak
+              ? `🖨 Invoice dicetak${(order.tagih_invoice || []).length ? ` · ${order.tagih_invoice.join(", ")}` : ""}`
+              : "🖨 Belum pernah dicetak invoice"}
+            {!order.tagih_pernah_dicetak && order.tagih_petunjuk_rangka ? <span style={{ color: "#f0a742" }} title="No. rangka unit ini muncul di invoice lain, tetapi invoice itu tidak mencantumkan nomor pesanan ini."> · ⚠ no. rangka ada di invoice lain, cek Histori</span> : null}
           </div>
           <div style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 4 }}>{order.customer_nama || "—"}</div>
           <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginTop: 1 }}>{order.customer_hp || "—"}</div>
@@ -3724,7 +3734,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
             }}
             onSave={async (lines, withTax, extra) => {
               // Simpan ke Tagihan Hari Ini tanpa cetak (nomor invoice tetap dibuat).
-              const noInv = (extra && extra.no_invoice) || await nextDocNo("invoice", "INV");
+              await ensureInvoiceAccess(); const noInv = (extra && extra.no_invoice) || await nextDocNo("invoice", "INV");
               saveDocHistory({
                 jenis: "invoice", no_dokumen: noInv, customer: order.customer_nama || "",
                 judul: `${order.customer_nama || "-"} · ${(lines || []).length} baris`,
@@ -4027,7 +4037,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     if (!lines.length) return;
     setImgBusy(true);
     try { const ok = await onImage(lines, withTax, buildExtra()); if (ok) markInvoiced(); }
-    catch (e) { alert("Gagal membuat gambar. Coba lagi."); }
+    catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat gambar. Coba lagi."); }
     setImgBusy(false);
   };
   const [saving, setSaving] = useState(false);
@@ -4669,7 +4679,10 @@ function saveDocHistory(rec, headers) {
     // Additive & aman: hanya ditambahkan kalau belum ada, tidak mengubah data lama.
     const meta = { ...(rec.meta || {}) };
     if (!meta.entity_id) meta.entity_id = getActiveEntityId();
-    axios.post(`${API}/admin/doc-history`, { ...rec, meta }, { headers }).catch(() => {});
+    const kirim = () => axios.post(`${API}/admin/doc-history`, { ...rec, meta }, { headers }).catch((e) => {
+      if (rec.jenis === "invoice" && e && e.response && e.response.status === 403) alert("Invoice TIDAK tersimpan di Histori: password cetak invoice diperlukan.");
+    });
+    if (rec.jenis === "invoice") { ensureInvoiceAccess().then(kirim).catch(() => {}); } else { kirim(); }
   } catch (e) { /* jangan sampai ganggu cetak */ }
 }
 
@@ -6489,6 +6502,7 @@ function normInvoiceLines(lines) {
 async function printInvoiceDoc(lines, withTax, extra) {
   lines = normInvoiceLines(lines);
   if (!lines.length) return "";
+  await ensureInvoiceAccess();   // password pemilik; dibatalkan -> melempar error: tidak ada nomor, tidak ada arsip
   const w = window.open("", "aal_print"); // buka dulu (gesture) biar nggak keblok popup
   const r = await buildInvoiceHtml(lines, withTax, extra, {});
   if (w) { w.document.write(r.html); w.document.close(); }
@@ -6506,6 +6520,7 @@ async function previewInvoiceDoc(lines, withTax, extra) {
 // Return { noInvoice, hasil } — hasil: "dibagikan" | "diunduh" | "batal".
 async function imageInvoiceDoc(lines, withTax, extra) {
   lines = normInvoiceLines(lines);
+  await ensureInvoiceAccess();
   const r = await buildInvoiceHtml(lines, withTax, extra, { forImage: true });
   const blob = await htmlKePng(r.html, r.contW, ".doc-sheet");
   if (!blob) throw new Error("gambar kosong");
@@ -7552,14 +7567,14 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
     try {
       const r = await imageInvoiceDoc(lines, withTax, extra);
       if (r.hasil !== "batal") persistInvoice(lines, extra, orderIds, cust, r.noInvoice);
-    } catch (e) { alert("Gagal membuat gambar. Coba lagi."); }
+    } catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat gambar. Coba lagi."); }
     setImgBusy(false);
   };
   const doSave = async () => {
     const { lines, orderIds, cust, extra } = buildGab();
     if (!lines.length) { alert("Isi harga minimal 1 unit dulu."); return; }
     setSaving(true);
-    try { const noInv = extra.no_invoice || await nextDocNo("invoice", "INV"); persistInvoice(lines, extra, orderIds, cust, noInv); }
+    try { await ensureInvoiceAccess(); const noInv = extra.no_invoice || await nextDocNo("invoice", "INV"); persistInvoice(lines, extra, orderIds, cust, noInv); }
     finally { setSaving(false); }
   };
 
