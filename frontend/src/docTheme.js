@@ -29,6 +29,14 @@ export const DOC_BRAND = {
   paperMist: "#f7f8fa",
 };
 
+/* Pilihan rekening pembayaran di FAKTUR (disimpan di meta faktur: extra.bank -> cetak ulang tetap memakai rekening yang sama).
+   Dokumen lain tetap memakai DOC_BRAND.bank (BCA). */
+export const DOC_BANKS = {
+  bca: { key: "bca", name: "BCA", cabang: "Tanjung Priok", norek: "0072-8902-71", an: "PT ALYSSA AUTO LOGISTIK", warna: "#0f2a5c" },
+  bri: { key: "bri", name: "BRI", cabang: "Tangerang", norek: "112901001435560", an: "PT ALYSSA AUTO LOGISTIK", warna: "#00529c" },
+};
+export const docBank = (key) => DOC_BANKS[String(key || "").toLowerCase()] || DOC_BANKS.bca;
+
 /* ============================================================
    ENTITAS PERUSAHAAN — kop/header/footer dokumen mengikuti entitas
    yang sedang aktif (JANGAN hard-code satu PT di semua laporan).
