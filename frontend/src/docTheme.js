@@ -33,7 +33,7 @@ export const DOC_BRAND = {
    Dokumen lain tetap memakai DOC_BRAND.bank (BCA). */
 export const DOC_BANKS = {
   bca: { key: "bca", name: "BCA", cabang: "Tanjung Priok", norek: "0072-8902-71", an: "PT ALYSSA AUTO LOGISTIK", warna: "#0f2a5c" },
-  bri: { key: "bri", name: "BRI", cabang: "Tangerang", norek: "112901001435560", an: "PT ALYSSA AUTO LOGISTIK", warna: "#00529c" },
+  bri: { key: "bri", name: "BRI", cabang: "Tangerang", norek: "112901001435560", an: "PT ALYSSA AUTO LOGISTIK", warna: "#00529c", logo: "/logos/bri.jpg" },
 };
 export const docBank = (key) => DOC_BANKS[String(key || "").toLowerCase()] || DOC_BANKS.bca;
 
