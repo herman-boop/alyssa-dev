@@ -109,6 +109,12 @@ class FakeColl:
                 r = dict(d); r.pop("_id", None); return r
         return None
 
+    async def delete_many(self, filt):
+        keep = [d for d in self.docs if not self._match(d, filt or {})]
+        n = len(self.docs) - len(keep)
+        self.docs[:] = keep
+        return types.SimpleNamespace(deleted_count=n)
+
     async def update_one(self, filt, update, upsert=False):
         for d in self.docs:
             if self._match(d, filt):

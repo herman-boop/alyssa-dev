@@ -132,29 +132,57 @@ def ke_xlsx(baris, judul, ring=None):
     return buf.getvalue()
 
 
+def _unit_sudah_cetak(u):
+    """Flag per unit yang diset otomatis saat invoice DICETAK dari PO ("Sudah Diinvoice")."""
+    st = str((u or {}).get("status_invoice") or "").strip().lower()
+    return bool(st) and "belum" not in st and "sudah" in st
+
+
 def peta_status(orders, invoices):
     """Status tagih per PO (semua pelanggan): {order_id: "selesai" | "belum_tagih"}.
-    "selesai" = SEMUA unit PO sudah tercantum di invoice Histori Dokumen (patokan sama dengan `hitung`);
-    "belum_tagih" = masih ada unit yang belum. PO Cancelled tidak diberi status."""
-    teks, oid_inv = [], set()
+    Patokan = NOMOR PESANAN + catatan cetak, BUKAN no. rangka/nopol:
+      "selesai"     = SEMUA unit PO tercatat sudah dicetak invoice-nya (flag unit "Sudah Diinvoice" diset saat cetak),
+                      atau PO 1 unit yang nomor pesanannya tercantum di `order_ids` sebuah invoice Histori Dokumen.
+      "belum_tagih" = selain itu. PO Cancelled tidak diberi status."""
+    return {oid: v["status"] for oid, v in detail_status(orders, invoices).items()}
+
+
+def detail_status(orders, invoices):
+    """{order_id: {status, pernah_dicetak, invoice: [no_dokumen], petunjuk_rangka}}.
+    pernah_dicetak = ada invoice tersimpan yang mencantumkan nomor pesanan ini ATAU ada unit yang ditandai sudah dicetak.
+    petunjuk_rangka = no. rangka unit muncul di invoice lain TANPA tautan nomor pesanan (hanya petunjuk, bukan status)."""
+    oid_inv = {}
+    teks = []
     for d in invoices:
         if d.get("jenis") not in (None, "invoice"):
             continue
+        no = d.get("no_dokumen") or d.get("id") or "(tanpa nomor)"
         for o in d.get("order_ids") or []:
-            oid_inv.add(str(o))
+            oid_inv.setdefault(str(o), []).append(no)
         for l in d.get("lines") or []:
             teks.append(_rangka_key(re.sub(r"<[^>]+>", " ", str(l.get("ket") or ""))))
     gabung = " ".join(teks)
     out = {}
     for o in orders:
-        if (o.get("status") or "").upper() == "CANCELLED" or not o.get("order_id"):
+        oid = o.get("order_id")
+        if (o.get("status") or "").upper() == "CANCELLED" or not oid:
             continue
-        semua = True
-        for u in (o.get("units") or [{}]):
-            rk = _rangka_key(u.get("no_rangka") or o.get("no_rangka"))
-            ok = (len(rk) >= 6 and rk in gabung) if rk else str(o["order_id"]) in oid_inv
-            if not ok:
-                semua = False
-                break
-        out[o["order_id"]] = "selesai" if semua else "belum_tagih"
+        units = o.get("units") or [{}]
+        terhubung = str(oid) in oid_inv
+        # unit "sudah": flag "Sudah Diinvoice" (diset saat cetak), atau flag KOSONG + nomor pesanan tercantum di invoice tersimpan.
+        # Flag eksplisit "Belum Ditagih" (mis. dibatalkan manual) menang atas tautan invoice.
+        def _sudah(u):
+            st = str((u or {}).get("status_invoice") or "").strip()
+            return _unit_sudah_cetak(u) or (not st and terhubung)
+        selesai = all(_sudah(u) for u in units)
+        ada_flag = any(_unit_sudah_cetak(u) for u in units)
+        petunjuk = False
+        if not (selesai or terhubung or ada_flag):
+            for u in units:
+                rk = _rangka_key((u or {}).get("no_rangka") or o.get("no_rangka"))
+                if len(rk) >= 6 and rk in gabung:
+                    petunjuk = True
+                    break
+        out[oid] = {"status": "selesai" if selesai else "belum_tagih", "pernah_dicetak": bool(terhubung or ada_flag),
+                    "invoice": oid_inv.get(str(oid), [])[:3], "petunjuk_rangka": petunjuk}
     return out

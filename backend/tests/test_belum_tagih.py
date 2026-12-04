@@ -30,8 +30,27 @@ def test_detail():
     assert b.ke_xlsx(rows, "t", s)[:2] == b"PK"
 
 
-def test_peta_status():
-    orders = [po("O1", "MHKA1234567890"), po("O2", "MHKB9999999999"), po("O3", "MHKC1111111111", st="CANCELLED"), po("O4", "")]
-    inv = [{"jenis": "invoice", "order_ids": ["O4"], "lines": [{"ket": "No. Rangka: MHKA1234567890"}]}]
-    m = b.peta_status(orders, inv)
-    assert m == {"O1": "selesai", "O2": "belum_tagih", "O4": "selesai"}, m
+def po_flag(oid, rk, flag, st="NEW"):
+    return {"order_id": oid, "customer_nama": "PT BRI", "status": st, "units": [{"no_rangka": rk, "status_invoice": flag}]}
+
+
+def test_peta_status_berdasar_nomor_pesanan_bukan_rangka():
+    # O1: rangka SAMA dengan unit di invoice lama, tapi PO ini belum pernah dicetak -> BUKAN selesai (kasus BRI baru)
+    # O2: invoice tersimpan mencantumkan O2 (flag unit masih kosong) -> selesai
+    # O3: flag unit "Sudah Diinvoice" (diset saat cetak) -> selesai
+    # O4: dibatalkan manual ("Belum Ditagih") walau ada tautan invoice -> belum_tagih
+    # O5: Cancelled -> tanpa status
+    orders = [po_flag("O1", "MHKA1234567890", "Belum Ditagih"), po_flag("O2", "MHKB9999999999", ""),
+              po_flag("O3", "MHKC1111111111", "Sudah Diinvoice"), po_flag("O4", "MHKD2222222222", "Belum Ditagih"),
+              po_flag("O5", "MHKE3333333333", "", st="CANCELLED")]
+    inv = [{"jenis": "invoice", "no_dokumen": "INV0001", "order_ids": ["O2", "O4", "OLD"], "lines": [{"ket": "No. Rangka: MHKA1234567890"}]}]
+    assert b.peta_status(orders, inv) == {"O1": "belum_tagih", "O2": "selesai", "O3": "selesai", "O4": "belum_tagih"}
+
+
+def test_detail_pernah_dicetak_dan_petunjuk():
+    orders = [po_flag("O1", "MHKA1234567890", "Belum Ditagih"), po_flag("O2", "MHKB9999999999", ""), po_flag("O3", "MHKZ0000000000", "Belum Ditagih")]
+    inv = [{"jenis": "invoice", "no_dokumen": "INV0001", "order_ids": ["O2"], "lines": [{"ket": "No. Rangka: MHKA1234567890"}]}]
+    d = b.detail_status(orders, inv)
+    assert d["O1"]["status"] == "belum_tagih" and not d["O1"]["pernah_dicetak"] and d["O1"]["petunjuk_rangka"]      # rangka ada di invoice lain: hanya petunjuk
+    assert d["O2"]["status"] == "selesai" and d["O2"]["pernah_dicetak"] and d["O2"]["invoice"] == ["INV0001"] and not d["O2"]["petunjuk_rangka"]
+    assert d["O3"]["status"] == "belum_tagih" and not d["O3"]["pernah_dicetak"] and not d["O3"]["petunjuk_rangka"]
