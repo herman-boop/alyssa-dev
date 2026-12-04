@@ -6597,7 +6597,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     const tight = lvl >= 2, tiny = lvl >= 3;   // faktur banyak unit dipadatkan supaya tetap 1 halaman (tanda tangan tidak lompat ke halaman 2)
     const tdPad = !cmp ? 12 : [8, 5, 3, 2][lvl], tdFs = !cmp ? 12.5 : [11.5, 11, 10, 9.5][lvl];
     const payHtml = `<div class="cs-pay">
-      <div class="bank">${bankDoc.name}</div>
+      ${bankDoc.logo ? `<img class="bank-logo" src="${bankDoc.logo}" alt="${bankDoc.name}" />` : `<div class="bank">${bankDoc.name}</div>`}
       <div><div class="no">${bankDoc.norek}</div><div class="an">Cabang ${bankDoc.cabang} &middot; a.n. ${bankDoc.an}</div></div>
     </div>`;
     const signHtml = `<div class="cs-sign"><div class="cell">
@@ -6653,6 +6653,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     .cs-tot .sisa { color:#0F2A5C; font-weight:800; border-top:1px solid #CBD2DC; margin-top:4px; padding-top:8px; font-size:15px; }
     .cs-paytitle { font-size:12px; font-weight:800; color:#0F2A5C; margin:0 0 6px; text-transform:uppercase; letter-spacing:.4px; }
     .cs-pay { display:flex; align-items:center; gap:16px; padding:${cmp ? 9 : 15}px 18px; background:#F3F5F8; border-radius:10px; margin:6px 0 ${cmp ? 10 : 24}px; break-inside:avoid; }
+    .cs-pay .bank-logo { height:32px; width:auto; border-radius:5px; display:block; flex-shrink:0; margin-right:4px; } .cs-bot .cs-pay .bank-logo { height:28px; }
     .cs-pay .bank { font-weight:900; font-style:italic; font-size:28px; color:#1565C0; padding-right:16px; border-right:2px solid #C9973A; line-height:1.1; }
     .cs-pay .no { font-size:21px; font-weight:800; letter-spacing:.5px; color:#1B2433; }
     .cs-pay .an { font-size:13px; color:#1B2433; margin-top:2px; }
@@ -6763,6 +6764,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     table.inv-pays { margin-bottom:18px; }
     table.inv-pays tr.inv-pays-sum td { background:#fff; border-bottom:1.5px solid ${DOC_BRAND.navy}; font-size:10.5px; }
     .inv-pay-box { display:flex; align-items:center; gap:12px; padding:12px 16px; background:${DOC_BRAND.paperMist}; border-radius:8px; margin-bottom:20px; }
+    .inv-pay-logo { height:40px; width:auto; border-radius:6px; display:block; flex-shrink:0; }
     .inv-pay-badge { width:40px; height:40px; border-radius:7px; background:${DOC_BRAND.navy}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:10px; flex-shrink:0; }
     .inv-pay-num { font-size:14px; font-weight:900; letter-spacing:.5px; color:${DOC_BRAND.ink}; }
     .inv-pay-name { font-size:10px; color:${DOC_BRAND.muted}; margin-top:1px; }
@@ -6857,7 +6859,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
       </tbody>
     </table>` : ""}
     <div class="inv-pay-box">
-      <div class="inv-pay-badge" style="background:${bankDoc.warna}">${bankDoc.name}</div>
+      ${bankDoc.logo ? `<img class="inv-pay-logo" src="${bankDoc.logo}" alt="${bankDoc.name}" />` : `<div class="inv-pay-badge" style="background:${bankDoc.warna}">${bankDoc.name}</div>`}
       <div>
         <div class="inv-pay-num">${bankDoc.norek}</div>
         <div class="inv-pay-name">Cabang ${bankDoc.cabang} &middot; a.n. ${bankDoc.an}</div>
