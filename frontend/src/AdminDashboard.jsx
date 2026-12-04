@@ -61,6 +61,11 @@ function vesselPublicUrl({ imo, mmsi, kapal } = {}) {
 }
 const PIN_KEY = "aal_admin_pin";
 
+/* Gerbang masuk form invoice: minta password cetak invoice dulu (bila sudah diset). Dibatalkan -> form tidak dibuka. */
+function gerbangInvoice(aksi) {
+  ensureInvoiceAccess().then(() => aksi(), () => {});
+}
+
 // navigator.clipboard.writeText() silently rejects on some mobile browsers /
 // in-app webviews (no permission prompt, no error shown) -- callers that
 // don't await it end up showing "✓ Copied" even though nothing was copied.
@@ -319,8 +324,11 @@ function Dashboard({ pin, me, onLogout }) {
   // Keranjang unit lintas-PO → Jadwal Pengiriman Gabungan
   const [jadwalCart, setJadwalCart] = useState([]); // [{order_id, customer_nama, asal_kota, tujuan_kota, unit}]
   const [showJadwalGab, setShowJadwalGab] = useState(false);
-  const [showInvoiceGab, setShowInvoiceGab] = useState(false);
-  const [showInvAsuransi, setShowInvAsuransi] = useState(false);
+  const [showInvoiceGab, setShowInvoiceGabRaw] = useState(false);
+  const [showInvAsuransi, setShowInvAsuransiRaw] = useState(false);
+  // Membuka form invoice butuh password cetak invoice (bila sudah diset); menutup tidak.
+  const setShowInvoiceGab = (v) => (v ? gerbangInvoice(() => setShowInvoiceGabRaw(true)) : setShowInvoiceGabRaw(false));
+  const setShowInvAsuransi = (v) => (v ? gerbangInvoice(() => setShowInvAsuransiRaw(true)) : setShowInvAsuransiRaw(false));
   const cartHas = useCallback((uid) => jadwalCart.some((c) => c.unit?.unit_id === uid), [jadwalCart]);
   const toggleCartUnit = useCallback((order, unit) => {
     setJadwalCart((c) => c.some((x) => x.unit?.unit_id === unit.unit_id)
@@ -2641,7 +2649,8 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
   // Auto-buka kartu saat filter pelanggan aktif (biar semua unit langsung kelihatan).
   useEffect(() => { setExpanded(forceExpand); }, [forceExpand]);
   const [copiedPo, setCopiedPo] = useState(false);
-  const [showInvoice, setShowInvoice] = useState(false);
+  const [showInvoice, setShowInvoiceRaw] = useState(false);
+  const setShowInvoice = (v) => (v ? gerbangInvoice(() => setShowInvoiceRaw(true)) : setShowInvoiceRaw(false));
   const [showJadwal, setShowJadwal] = useState(false);
   const [showTrip360, setShowTrip360] = useState(false);
   const [showSummary, setShowSummary] = useState(false); // kartu ringkasan siap bagikan
