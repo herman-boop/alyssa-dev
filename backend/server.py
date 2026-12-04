@@ -14,6 +14,7 @@ from datetime import datetime, timezone, timedelta
 from odoo_client import OdooClient
 from playwright.async_api import async_playwright
 import ship_master  # master kapal (panjang/lebar/tipe)
+import driver_name  # nama driver efektif (BASTK/tracking)
 import doc_duplikat  # nomor faktur dobel di Histori Dokumen
 import nama_kembar  # gabung nama pelanggan kembar (Langkah 2)
 import customer_name  # nama pelanggan tunggal (kunci & tulisan resmi)
@@ -2381,6 +2382,19 @@ async def public_trip(trip_id: str):
         real_trip_id = doc.get("trip_id")
     await _merge_task_media(real_trip_id, view)
     await _merge_task_checkpoints(real_trip_id, view)
+    # Nama driver untuk BASTK/tracking: bila trip belum membawa nama, ambil dari sumber lain yang sudah diinput (read-only, tidak mengubah data).
+    try:
+        if doc and not str(view.get("nama_driver") or "").strip():
+            ord_ = await db.orders.find_one({"trip_id": real_trip_id}, {"_id": 0, "nama_driver": 1, "driver_id": 1}) or {}
+            master = ""
+            for did in (doc.get("driver_id"), ord_.get("driver_id")):
+                if did and re.match(r"^DRV-[A-Z0-9]+$", str(did).strip(), re.I):
+                    master = await _driver_master_nama(did)
+                    if master:
+                        break
+            view["nama_driver"] = driver_name.resolve_nama_driver(doc, ord_, master)
+    except Exception as e:
+        logger.warning(f"[driver] resolve nama driver gagal: {e}")
     # Posisi AIS kapal — SCOPED ke trip ini saja (dari leg kapal milik trip).
     # Tidak menerima query MMSI bebas; hanya kapal pada trip/resi pemilik link.
     try:
@@ -2405,6 +2419,9 @@ async def public_trip_ais_refresh(trip_id: str):
     doc = await db.trips.find_one({"trip_id": trip_id})
     if not doc:
         raise HTTPException(404, "Trip not found")
+    if ais.trip_selesai(doc):      # pengiriman selesai: tombol tidak memakai kuota provider
+        return {"status": "selesai", "retry_after": 0,
+                "message": "Pengiriman ini sudah selesai; posisi kapal tidak diperbarui lagi. Posisi terakhir tetap tersimpan."}
     return await ais.manual_refresh(db, doc.get("legs") or [])
 
 
@@ -2421,6 +2438,25 @@ async def admin_trip_ais_refresh(trip_id: str):
 async def admin_ais_armada():
     """Audit semua kapal aktif: identitas MMSI/IMO, umur posisi, percobaan refresh terakhir."""
     return await ais.armada(db)
+
+
+@api_router.get("/admin/ais/kuota", dependencies=[Depends(require_admin_pin)])
+async def admin_ais_kuota():
+    """Monitoring pemakaian API provider: total/berhasil/gagal per kelas (bulan & hari ini), sisa kuota bila tersedia."""
+    return await ais.kuota(db)
+
+
+@api_router.post("/admin/ais/uji-kapal", dependencies=[Depends(require_admin_pin)])
+async def admin_ais_uji_kapal(payload: dict):
+    """Uji 1 kapal berdasarkan nama (mis. FAJAR BAHARI II) atau IMO/MMSI. live=true menembak provider sekarang (memakai kuota)."""
+    return await ais.uji_kapal(db, nama=payload.get("nama") or "", mmsi=payload.get("mmsi") or "",
+                               imo=payload.get("imo") or "", live=bool(payload.get("live")))
+
+
+@api_router.post("/admin/ais/uji-trip", dependencies=[Depends(require_admin_pin)])
+async def admin_ais_uji_trip(payload: dict):
+    """Cek ujung-ke-ujung 1 pengiriman (nopol/trip_id) untuk tracking kapal. live=true menarik posisi sekarang (memakai kuota). Tidak mengubah data trip."""
+    return await ais.uji_trip(db, q=payload.get("q") or "", live=bool(payload.get("live")))
 
 
 @api_router.get("/admin/ship-master", dependencies=[Depends(require_admin_pin)])

@@ -749,3 +749,9 @@
 .fs-refresh-btn:disabled { opacity:.6; cursor:default; }
 .fs-refresh-msg { font-size:11px; color:#475569; flex:1 1 140px; }
 @media (prefers-reduced-motion: reduce) { .ship-svg { transition:none; } }
+
+/* Kapal ada tetapi belum ada posisi: penyebab ditampilkan di peta (checkpoint driver tetap terpisah) */
+.trk-ship-nodata { position:absolute; z-index:1000; left:54px; right:8px; top:8px; display:flex; flex-direction:column; gap:2px; padding:8px 10px;
+  background:#fff; color:#0f172a; border:1px solid #f0d59b; border-left:4px solid #d97706; border-radius:8px; box-shadow:0 4px 16px rgba(15,23,42,.22);
+  font:12px/1.35 Inter,system-ui,sans-serif; box-sizing:border-box; }
+.trk-ship-nodata small { color:#64748b; font-size:10.5px; }
