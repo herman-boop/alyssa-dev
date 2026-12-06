@@ -16,6 +16,7 @@ from playwright.async_api import async_playwright
 import ship_master  # master kapal (panjang/lebar/tipe)
 import driver_name  # nama driver efektif (BASTK/tracking)
 import invoice_pw  # password cetak invoice (milik pemilik)
+import kompensasi_tagihan  # kelompok rincian kompensasi per No. Invoice
 import doc_duplikat  # nomor faktur dobel di Histori Dokumen
 import nama_kembar  # gabung nama pelanggan kembar (Langkah 2)
 import customer_name  # nama pelanggan tunggal (kunci & tulisan resmi)
@@ -10665,6 +10666,14 @@ def _kompensasi_totals(doc: dict) -> dict:
     return doc
 
 
+def _kompensasi_view(doc: dict) -> dict:
+    """_kompensasi_totals + pengelompokan per tagihan (No. Invoice) untuk halaman Kompensasi.
+    Rincian lama (tanpa tagihan) dikelompokkan virtual per Keterangan; data tidak diubah."""
+    out = _kompensasi_totals(doc)
+    out["tagihan_grup"] = kompensasi_tagihan.kelompokkan(out)
+    return out
+
+
 class KompensasiCreateBody(BaseModel):
     nama: str      # nama rekanan/pihak
     no_hp: str = ""
@@ -10723,7 +10732,7 @@ async def get_kompensasi_pihak(pihak_id: str):
     doc = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Rekanan tidak ditemukan")
-    return _kompensasi_totals(doc)
+    return _kompensasi_view(doc)
 
 
 @api_router.patch("/admin/kompensasi/{pihak_id}", dependencies=[Depends(require_admin_pin)])
@@ -10747,6 +10756,43 @@ async def delete_kompensasi_pihak(pihak_id: str):
     return {"ok": True}
 
 
+class KompTagihanBody(BaseModel):
+    no_invoice: str
+    catatan: str = ""
+
+
+@api_router.post("/admin/kompensasi/{pihak_id}/tagihan", dependencies=[Depends(require_admin_pin)])
+async def add_kompensasi_tagihan(pihak_id: str, body: KompTagihanBody):
+    """Tagihan baru (No. Invoice diketik manual) yang menampung unit/rincian — sama seperti tab Selisih Harga."""
+    no = " ".join((body.no_invoice or "").split())[:80]
+    if not no:
+        raise HTTPException(400, "No. Invoice wajib diisi")
+    doc = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Rekanan tidak ditemukan")
+    if any(kompensasi_tagihan.norm_ket(t.get("no_invoice")) == kompensasi_tagihan.norm_ket(no) for t in (doc.get("tagihan") or [])):
+        raise HTTPException(400, "No. Invoice itu sudah ada di supplier ini")
+    t = {"id": _gen_kompensasi_id(), "no_invoice": no, "catatan": (body.catatan or "").strip()[:200],
+         "created_at": datetime.utcnow().isoformat()}
+    await db.kompensasi_profiles.update_one({"id": pihak_id}, {"$push": {"tagihan": t}})
+    updated = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
+    return _kompensasi_view(updated)
+
+
+@api_router.delete("/admin/kompensasi/{pihak_id}/tagihan/{tagihan_id}", dependencies=[Depends(require_admin_pin)])
+async def delete_kompensasi_tagihan(pihak_id: str, tagihan_id: str):
+    """Hapus tagihan beserta unit/rincian di dalamnya (konfirmasi di UI). Rincian lama (tanpa tagihan) tidak terpengaruh."""
+    doc = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Rekanan tidak ditemukan")
+    if not any(t.get("id") == tagihan_id for t in (doc.get("tagihan") or [])):
+        raise HTTPException(404, "Tagihan tidak ditemukan")
+    await db.kompensasi_profiles.update_one(
+        {"id": pihak_id}, {"$pull": {"tagihan": {"id": tagihan_id}, "items": {"tagihan_id": tagihan_id}}})
+    updated = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
+    return _kompensasi_view(updated)
+
+
 @api_router.post("/admin/kompensasi/{pihak_id}/items", dependencies=[Depends(require_admin_pin)])
 async def add_kompensasi_item(
     pihak_id: str,
@@ -10759,6 +10805,7 @@ async def add_kompensasi_item(
     tujuan_kota: str = Form(""),
     nilai: int = Form(...),
     catatan: str = Form(""),
+    tagihan_id: str = Form(""),
     bukti: Optional[UploadFile] = File(None),
 ):
     """1 baris rincian kompensasi -- 'kita_ke_mereka' = unit/kewajiban yang kita
@@ -10771,6 +10818,9 @@ async def add_kompensasi_item(
     doc = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Rekanan tidak ditemukan")
+    tagihan_id = (tagihan_id or "").strip()
+    if tagihan_id and not any(t.get("id") == tagihan_id for t in (doc.get("tagihan") or [])):
+        raise HTTPException(400, "Tagihan tidak ditemukan")
 
     bukti_url = None
     if bukti is not None and bukti.filename:
@@ -10793,9 +10843,11 @@ async def add_kompensasi_item(
         "catatan": catatan.strip(),
         "bukti_url": bukti_url,
     }
+    if tagihan_id:
+        item["tagihan_id"] = tagihan_id
     await db.kompensasi_profiles.update_one({"id": pihak_id}, {"$push": {"items": item}})
     updated = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
-    return _kompensasi_totals(updated)
+    return _kompensasi_view(updated)
 
 
 @api_router.delete("/admin/kompensasi/{pihak_id}/items/{item_id}", dependencies=[Depends(require_admin_pin)])
@@ -10806,7 +10858,7 @@ async def delete_kompensasi_item(pihak_id: str, item_id: str):
     if result.modified_count == 0:
         raise HTTPException(404, "Item tidak ditemukan")
     updated = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
-    return _kompensasi_totals(updated)
+    return _kompensasi_view(updated)
 
 
 @api_router.post("/admin/kompensasi/{pihak_id}/payments", dependencies=[Depends(require_admin_pin)])
@@ -10848,7 +10900,7 @@ async def add_kompensasi_payment(
     }
     await db.kompensasi_profiles.update_one({"id": pihak_id}, {"$push": {"payments": payment}})
     updated = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
-    return _kompensasi_totals(updated)
+    return _kompensasi_view(updated)
 
 
 @api_router.delete("/admin/kompensasi/{pihak_id}/payments/{payment_id}", dependencies=[Depends(require_admin_pin)])
@@ -10859,7 +10911,7 @@ async def delete_kompensasi_payment(pihak_id: str, payment_id: str):
     if result.modified_count == 0:
         raise HTTPException(404, "Pembayaran tidak ditemukan")
     updated = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
-    return _kompensasi_totals(updated)
+    return _kompensasi_view(updated)
 
 
 @api_router.get("/admin/kompensasi/{pihak_id}/ringkasan")
@@ -10873,7 +10925,7 @@ async def kompensasi_ringkasan_data(pihak_id: str, pin: str = Query(...)):
     doc = await db.kompensasi_profiles.find_one({"id": pihak_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Rekanan tidak ditemukan")
-    return _kompensasi_totals(doc)
+    return _kompensasi_view(doc)
 
 
 @api_router.get("/admin/kompensasi/{pihak_id}/ringkasan/image", dependencies=[Depends(require_admin_pin)])
