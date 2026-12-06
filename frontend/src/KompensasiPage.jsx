@@ -1,95 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import axios from "axios";
-import { DOC_BASE_CSS, DOC_BRAND, docHeader, docFooter } from "./docTheme";
+import { printKompensasiA4 } from "./kompensasiReport";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 const API = `${BACKEND_URL}/api`;
-
-/* Cetak Ringkasan Kompensasi (hutang-piutang 2 arah) sebagai A4 vektor —
-   tajam walau di-screenshot & kirim WhatsApp. itemsKita/itemsMereka = baris yg
-   dicetak (hasil filter centang; kalau kosong dilempar semua dari pemanggil). */
-function printKompensasiA4(rk, itemsKita, itemsMereka) {
-  if (!rk) return;
-  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const rp = (n) => "Rp " + (Number(n) || 0).toLocaleString("id-ID");
-  const fd = (s) => { if (!s) return "-"; const [y, m, d] = String(s).slice(0, 10).split("-"); return (y && m && d) ? `${d}/${m}/${y}` : s; };
-  const now = new Date();
-  const tgl = now.toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
-  const noDoc = `KMP/AAL/${String(now.getDate()).padStart(2, "0")}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getFullYear()).slice(2)}/${now.getFullYear()}`;
-  const totKita = itemsKita.reduce((s, i) => s + (i.nilai || 0), 0);
-  const totMereka = itemsMereka.reduce((s, i) => s + (i.nilai || 0), 0);
-  const sisa = totKita - totMereka;
-  const sisaTxt = sisa === 0 ? "LUNAS / IMPAS"
-    : sisa > 0 ? `Alyssa Logistik masih wajib bayar ${rp(sisa)} ke ${esc(rk.nama || "-")}`
-              : `${esc(rk.nama || "-")} masih wajib bayar ${rp(-sisa)} ke Alyssa Logistik`;
-  const rowsHtml = (items) => items.length ? items.map((it, i) => {
-    const ket = it.keterangan || it.vehicle_type || "Rincian kompensasi";
-    const unit = it.no_unit ? ` · ${esc(it.no_unit)}` : "";
-    const rute = (it.asal_kota || it.tujuan_kota) ? `${esc(it.asal_kota || "?")} → ${esc(it.tujuan_kota || "?")}` : "-";
-    return `<tr>
-      <td class="c">${i + 1}</td>
-      <td>${fd(it.tanggal)}</td>
-      <td><b>${esc(ket)}</b>${unit}${it.catatan ? `<div class="rp-note">${esc(it.catatan)}</div>` : ""}</td>
-      <td>${rute}</td>
-      <td class="r"><b>${rp(it.nilai)}</b></td>
-    </tr>`;
-  }).join("") : `<tr><td class="c" colspan="5" style="color:${DOC_BRAND.muted};padding:8px">Tidak ada rincian.</td></tr>`;
-  const tableFor = (title, items, tot, accent) => `
-    <div class="kmp-sec-title" style="border-left:3px solid ${accent}">${title}</div>
-    <table class="rps">
-      <thead><tr>
-        <th class="c" style="width:24px">No</th><th style="width:70px">Tanggal</th><th>Keterangan / Unit</th><th style="width:150px">Rute</th><th class="r" style="width:100px">Nilai</th>
-      </tr></thead>
-      <tbody>${rowsHtml(items)}</tbody>
-      <tfoot><tr class="tot"><td class="lbl" colspan="4">TOTAL</td><td class="r">${rp(tot)}</td></tr></tfoot>
-    </table>`;
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${noDoc}</title>
-  <style>
-    ${DOC_BASE_CSS}
-    body { font-size: 11px; }
-    .doc-sheet { padding: 0; max-width: 210mm; }
-    .rps-meta-row { display:flex; justify-content:space-between; gap:24px; margin-bottom:14px; }
-    .rps-billto .lbl { font-size:10px; font-weight:700; text-transform:uppercase; color:${DOC_BRAND.muted}; letter-spacing:.5px; margin-bottom:4px; }
-    .rps-billto .val { font-size:15px; font-weight:800; color:${DOC_BRAND.ink}; }
-    .rps-meta-table { border-collapse:collapse; font-size:11px; }
-    .rps-meta-table td { padding:3px 0; } .rps-meta-table td:first-child { color:${DOC_BRAND.muted}; padding-right:18px; white-space:nowrap; }
-    .rps-meta-table td:last-child { font-weight:700; text-align:right; }
-    .kmp-sec-title { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; padding:4px 0 4px 8px; margin:6px 0 6px; }
-    table.rps { width:100%; border-collapse:collapse; margin-bottom:14px; }
-    table.rps tr { break-inside:avoid; page-break-inside:avoid; }
-    table.rps th { text-align:left; font-size:8.5px; text-transform:uppercase; letter-spacing:.3px; color:#fff; background:${DOC_BRAND.navy}; font-weight:700; padding:5px 7px; white-space:nowrap; }
-    table.rps th.r { text-align:right; } table.rps th.c { text-align:center; }
-    table.rps td { padding:4px 7px; font-size:9px; line-height:1.35; border-bottom:1px solid ${DOC_BRAND.line}; vertical-align:top; }
-    table.rps tbody tr:nth-child(even) td { background:${DOC_BRAND.paperMist}; }
-    table.rps td.c { text-align:center; } table.rps td.r { text-align:right; white-space:nowrap; }
-    table.rps .rp-note { font-size:8px; color:${DOC_BRAND.muted}; margin-top:2px; }
-    table.rps tfoot .tot td { border-top:2px solid ${DOC_BRAND.navy}; border-bottom:none; padding:7px 7px; font-size:10px; font-weight:800; background:#fff; }
-    table.rps tfoot .tot .lbl { text-align:right; }
-    .kmp-net { border:2px solid ${DOC_BRAND.navy}; border-radius:6px; padding:9px 12px; font-size:12px; font-weight:800; color:${DOC_BRAND.ink}; margin-bottom:12px; }
-    .rps-note { font-size:10px; color:${DOC_BRAND.muted}; line-height:1.7; }
-    @page { size:A4 portrait; margin:8mm; }
-    @media print { @page { size:A4 portrait; margin:8mm; } }
-  </style></head><body>
-  <div class="doc-sheet">
-    ${docHeader({ docTitle: "RINGKASAN KOMPENSASI" })}
-    <div class="rps-meta-row">
-      <div class="rps-billto"><div class="lbl">Rekanan / Supplier</div><div class="val">${esc(rk.nama || "-")}</div></div>
-      <table class="rps-meta-table">
-        <tr><td>No. Dokumen</td><td>${noDoc}</td></tr>
-        <tr><td>Tanggal</td><td>${tgl}</td></tr>
-        <tr><td>Jumlah Rincian</td><td>${itemsKita.length + itemsMereka.length}</td></tr>
-      </table>
-    </div>
-    ${tableFor(`Kewajiban Alyssa Logistik &rarr; ${esc(rk.nama || "-")}`, itemsKita, totKita, DOC_BRAND.navy)}
-    ${tableFor(`Kewajiban ${esc(rk.nama || "-")} &rarr; Alyssa Logistik`, itemsMereka, totMereka, DOC_BRAND.navy)}
-    <div class="kmp-net">SISA KEWAJIBAN: ${sisaTxt}</div>
-    <div class="rps-note"><b>Catatan:</b> Sisa kewajiban = Total kewajiban Alyssa Logistik &minus; Total kewajiban ${esc(rk.nama || "-")}. Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
-    ${docFooter({ docNo: `Ringkasan ${noDoc}` })}
-  </div>
-  <script>window.onload=()=>window.print()<\/script>
-  </body></html>`;
-  const w = window.open("", "_blank"); w.document.write(html); w.document.close();
-}
 
 function fRp(n) {
   n = Number(n) || 0;
@@ -202,8 +116,37 @@ export default function KompensasiPage() {
   const [itemSaving, setItemSaving] = useState(false);
   const fileRef = useRef();
 
-  const addItem = async () => {
+  // ── Tagihan (No. Invoice manual) — sama seperti tab Selisih Harga ──
+  const [tagihanForm, setTagihanForm] = useState({ no_invoice: "", catatan: "" });
+  const [tagihanSaving, setTagihanSaving] = useState(false);
+  const [bukaFormId, setBukaFormId] = useState(""); // id tagihan yang form "Tambah Unit"-nya terbuka
+  const addTagihan = async () => {
+    if (!selected) return;
+    if (!tagihanForm.no_invoice.trim()) { flash("No. Invoice wajib diisi"); return; }
+    setTagihanSaving(true);
+    try {
+      const r = await axios.post(`${API}/admin/kompensasi/${selected.id}/tagihan`, { no_invoice: tagihanForm.no_invoice.trim(), catatan: tagihanForm.catatan.trim() }, { headers });
+      setSelected(r.data);
+      setTagihanForm({ no_invoice: "", catatan: "" });
+      const baru = (r.data.tagihan || []).slice(-1)[0];
+      if (baru) setBukaFormId(baru.id);
+      flash("Tagihan dibuat — tambahkan unitnya");
+    } catch (e) { flash(e?.response?.data?.detail || "Gagal buat tagihan"); }
+    finally { setTagihanSaving(false); }
+  };
+  const deleteTagihan = async (g) => {
+    if (!window.confirm(`Hapus tagihan ${g.no_invoice} beserta ${g.jumlah_unit} unit di dalamnya?`)) return;
+    try {
+      const r = await axios.delete(`${API}/admin/kompensasi/${selected.id}/tagihan/${g.id}`, { headers });
+      setSelected(r.data);
+      setListRefreshTick((t) => t + 1);
+      flash("Tagihan dihapus");
+    } catch (e) { flash(e?.response?.data?.detail || "Gagal hapus tagihan"); }
+  };
+
+  const addItem = async (tagihanId) => {
     if (!selected) { flash("Pilih supplier/kompensasi dulu di atas"); return; }
+    if (!tagihanId) { flash("Pilih tagihan dulu"); return; }
     const nilai = pNum(itemForm.nilai);
     if (nilai <= 0) { flash("Nilai wajib diisi"); return; }
     setItemSaving(true);
@@ -218,13 +161,14 @@ export default function KompensasiPage() {
       fd.append("tujuan_kota", itemForm.tujuan_kota.trim());
       fd.append("nilai", nilai);
       fd.append("catatan", itemForm.catatan.trim());
+      fd.append("tagihan_id", tagihanId);
       if (itemFile) fd.append("bukti", itemFile);
       await axios.post(`${API}/admin/kompensasi/${selected.id}/items`, fd, { headers });
       setItemForm({ ...blankItemForm, arah: itemForm.arah });
       setItemFile(null);
       await reloadSelected(selected.id);
       setListRefreshTick((t) => t + 1);
-      flash("Rincian kompensasi ditambahkan");
+      flash("Unit ditambahkan ke tagihan");
     } catch (e) { flash(e?.response?.data?.detail || "Gagal tambah rincian"); }
     finally { setItemSaving(false); }
   };
@@ -240,6 +184,7 @@ export default function KompensasiPage() {
 
   // ── Tarik unit dari Order (kaya Invoice Gabungan / Selisih): unit & rute auto, tinggal isi Nilai ──
   const [tarikOpen, setTarikOpen] = useState(false);
+  const [tarikTagihan, setTarikTagihan] = useState("");
   const [tarikOrders, setTarikOrders] = useState([]);
   const [tarikQ, setTarikQ] = useState("");
   const [tarikLoading, setTarikLoading] = useState(false);
@@ -264,8 +209,9 @@ export default function KompensasiPage() {
     }));
   };
 
-  const openTarik = async () => {
-    if (!selected) return;
+  const openTarik = async (tagihanId) => {
+    if (!selected || !tagihanId) return;
+    setTarikTagihan(tagihanId);
     setTarikOpen(true); setTarikSel({}); setTarikQ(""); setTarikLoading(true);
     try {
       const [ro, rp] = await Promise.all([
@@ -302,12 +248,13 @@ export default function KompensasiPage() {
         fd.append("tujuan_kota", r.tujuan_kota || "");
         fd.append("nilai", pNum(r.nilai));
         fd.append("catatan", "");
+        fd.append("tagihan_id", tarikTagihan);
         await axios.post(`${API}/admin/kompensasi/${selected.id}/items`, fd, { headers });
       }
       setTarikOpen(false); setTarikSel({});
       await reloadSelected(selected.id);
       setListRefreshTick((t) => t + 1);
-      flash(`${valid.length} unit ditarik ke rincian`);
+      flash(`${valid.length} unit ditarik ke tagihan`);
     } catch (e) { flash(e?.response?.data?.detail || "Gagal tarik unit"); }
     finally { setTarikSaving(false); }
   };
@@ -384,17 +331,18 @@ export default function KompensasiPage() {
     finally { setRingkasanBusy(false); }
   };
 
-  const itemsKita = (selected?.items || []).filter((i) => i.arah === "kita_ke_mereka");
-  const itemsMereka = (selected?.items || []).filter((i) => i.arah === "mereka_ke_kita");
+  const grupAll = selected?.tagihan_grup || [];
   const allItems = selected?.items || [];
   const allChecked = allItems.length > 0 && allItems.every((i) => sel[i.id]);
   const anyChecked = allItems.some((i) => sel[i.id]);
   const toggleSel = (id) => setSel((s) => ({ ...s, [id]: !s[id] }));
   const toggleSelAll = () => { if (allChecked) { setSel({}); return; } const n = {}; allItems.forEach((i) => { n[i.id] = true; }); setSel(n); };
-  // Cetak A4: kalau ada yg dicentang → cetak yang dicentang aja; kalau nggak ada → semua.
+  // Cetak A4 (template Ringkasan Kompensasi, sama seperti Ringkasan Selisih Harga): yang dicentang saja, atau semua bila tidak ada yang dicentang.
   const cetakA4 = () => {
-    const pick = (arr) => anyChecked ? arr.filter((i) => sel[i.id]) : arr;
-    printKompensasiA4(selected, pick(itemsKita), pick(itemsMereka));
+    const grup = grupAll
+      .map((g) => ({ ...g, items: anyChecked ? (g.items || []).filter((i) => sel[i.id]) : (g.items || []) }))
+      .filter((g) => (g.items || []).length > 0 || (!anyChecked && !g.legacy));
+    printKompensasiA4(selected, grup, anyChecked ? null : (selected.payments || []), { termasukKosong: !anyChecked });
   };
 
   const renderItemRow = (it) => (
@@ -402,7 +350,8 @@ export default function KompensasiPage() {
       <input type="checkbox" checked={!!sel[it.id]} onChange={() => toggleSel(it.id)} style={{ width: 16, height: 16, marginTop: 2, flexShrink: 0 }} data-testid={`komp-item-check-${it.id}`} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ color: "#e6edf3", fontWeight: 700 }}>
-          {it.keterangan || (it.vehicle_type ? it.vehicle_type : "Rincian kompensasi")}
+          <span style={{ fontSize: 10, fontWeight: 800, padding: "1px 7px", borderRadius: 10, marginRight: 6, border: `1px solid ${it.arah === "kita_ke_mereka" ? "#EF9F27" : "#58a6ff"}`, color: it.arah === "kita_ke_mereka" ? "#EF9F27" : "#58a6ff" }}>{it.arah === "kita_ke_mereka" ? "Alyssa → Supplier" : "Supplier → Alyssa"}</span>
+          {it.vehicle_type || it.keterangan || "Rincian kompensasi"}
           {it.no_unit && <span style={{ color: "#8b949e", fontWeight: 400 }}> · {it.no_unit}</span>}
         </div>
         <div style={{ color: "#8b949e", fontSize: 11, marginTop: 2 }}>
@@ -552,50 +501,17 @@ export default function KompensasiPage() {
             )}
           </div>
 
-          {/* Form tambah rincian kompensasi */}
+          {/* Tagihan Baru (No. Invoice manual) — sama seperti tab Selisih Harga */}
           <div style={{ background: "#0d1117", border: "1px solid #21262d", borderRadius: 10, padding: 14, marginBottom: 16 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10, color: "#EF9F27" }}>+ Tambah Rincian Kompensasi</div>
-            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-              <button type="button" onClick={() => setItemForm((f) => ({ ...f, arah: "kita_ke_mereka" }))}
-                style={{ flex: 1, padding: "8px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: "pointer",
-                  border: itemForm.arah === "kita_ke_mereka" ? "2px solid #EF9F27" : "1px solid #30363d",
-                  background: itemForm.arah === "kita_ke_mereka" ? "#2a1f0d" : "none", color: itemForm.arah === "kita_ke_mereka" ? "#EF9F27" : "#8b949e" }}
-                data-testid="komp-arah-kita">
-                📤 Alyssa Logistik → Supplier
-              </button>
-              <button type="button" onClick={() => setItemForm((f) => ({ ...f, arah: "mereka_ke_kita" }))}
-                style={{ flex: 1, padding: "8px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: "pointer",
-                  border: itemForm.arah === "mereka_ke_kita" ? "2px solid #58a6ff" : "1px solid #30363d",
-                  background: itemForm.arah === "mereka_ke_kita" ? "#0d1b2a" : "none", color: itemForm.arah === "mereka_ke_kita" ? "#58a6ff" : "#8b949e" }}
-                data-testid="komp-arah-mereka">
-                📥 Supplier → Alyssa Logistik
-              </button>
+            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10, color: "#EF9F27" }}>+ Tagihan Baru (No Invoice)</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+              <input style={I} placeholder="No. Invoice" value={tagihanForm.no_invoice} onChange={(e) => setTagihanForm((f) => ({ ...f, no_invoice: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") addTagihan(); }} data-testid="komp-tagihan-noinv" />
+              <input style={I} placeholder="Catatan (opsional)" value={tagihanForm.catatan} onChange={(e) => setTagihanForm((f) => ({ ...f, catatan: e.target.value }))} data-testid="komp-tagihan-catatan" />
             </div>
-            <div style={{ marginBottom: 10 }}>
-              <button type="button" style={{ ...BTN_GHOST, fontSize: 12, borderColor: "#EF9F27", color: "#EF9F27" }} onClick={openTarik} data-testid="komp-tarik-open">
-                📥 Tarik dari Order (isi otomatis dari PO)
-              </button>
-              <span style={{ fontSize: 11, color: "#8b949e", marginLeft: 8 }}>← cara cepat dari PO. <b style={{ color: "#c9d1d9" }}>Atau isi manual langsung di bawah</b> (tanpa tarik PO).</span>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
-              <input style={I} placeholder="Keterangan / No. Invoice" value={itemForm.keterangan} onChange={(e) => setItemForm((f) => ({ ...f, keterangan: e.target.value }))} data-testid="komp-item-keterangan" />
-              <input type="date" style={I} value={itemForm.tanggal} onChange={(e) => setItemForm((f) => ({ ...f, tanggal: e.target.value }))} data-testid="komp-item-tanggal" />
-              <input style={I} placeholder="Tipe kendaraan (opsional)" value={itemForm.vehicle_type} onChange={(e) => setItemForm((f) => ({ ...f, vehicle_type: e.target.value }))} />
-              <input style={I} placeholder="No. Pol / No. Rangka (opsional)" value={itemForm.no_unit} onChange={(e) => setItemForm((f) => ({ ...f, no_unit: e.target.value.toUpperCase() }))} />
-              <input style={I} placeholder="Kota asal (opsional)" value={itemForm.asal_kota} onChange={(e) => setItemForm((f) => ({ ...f, asal_kota: e.target.value }))} />
-              <input style={I} placeholder="Kota tujuan (opsional)" value={itemForm.tujuan_kota} onChange={(e) => setItemForm((f) => ({ ...f, tujuan_kota: e.target.value }))} />
-              <input style={I} inputMode="numeric" placeholder="Nilai kompensasi (Rp) — wajib" value={itemForm.nilai ? Number(pNum(itemForm.nilai)).toLocaleString("id-ID") : ""} onChange={(e) => setItemForm((f) => ({ ...f, nilai: e.target.value.replace(/[^0-9]/g, "") }))} data-testid="komp-item-nilai" />
-              <input style={I} placeholder="Catatan (opsional)" value={itemForm.catatan} onChange={(e) => setItemForm((f) => ({ ...f, catatan: e.target.value }))} />
-            </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <input ref={fileRef} type="file" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => setItemFile(e.target.files?.[0] || null)} />
-              <button style={BTN_GHOST} onClick={() => fileRef.current?.click()}>
-                {itemFile ? `📎 ${itemFile.name.slice(0, 20)}` : "📎 Upload Bukti (opsional)"}
-              </button>
-              <button style={BTN} onClick={addItem} disabled={itemSaving} data-testid="komp-item-save">
-                {itemSaving ? "Menyimpan..." : "Simpan Rincian"}
-              </button>
-            </div>
+            <button style={BTN} onClick={addTagihan} disabled={tagihanSaving} data-testid="komp-tagihan-save">
+              {tagihanSaving ? "Menyimpan..." : "Simpan Tagihan"}
+            </button>
+            <div style={{ fontSize: 11, color: "#8b949e", marginTop: 8 }}>Setelah dibuat, tambahkan unit di dalam tagihan (isi manual atau tarik dari PO). Rincian lama tanpa tagihan tetap tampil di grup "Data lama".</div>
           </div>
 
           {/* Bar: pilih semua + cetak A4 (kaya di Supplier) */}
@@ -611,29 +527,84 @@ export default function KompensasiPage() {
             </div>
           )}
 
-          {/* Dua daftar rincian, per arah */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 12, color: "#EF9F27", marginBottom: 4 }}>📤 Kewajiban Alyssa Logistik → {selected.nama}</div>
-              {itemsKita.length === 0 && <div style={{ fontSize: 12, color: "#8b949e", padding: "8px 0" }}>Belum ada rincian.</div>}
-              {itemsKita.map(renderItemRow)}
-              {itemsKita.length > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "2px solid #21262d", fontWeight: 800, fontSize: 12 }}>
-                  <span>Total</span><span>{fRp(selected.total_kita)}</span>
+          {/* Daftar tagihan (per No. Invoice) */}
+          {grupAll.length === 0 && <div style={{ fontSize: 12, color: "#8b949e", padding: "8px 0" }}>Belum ada tagihan. Buat tagihan baru di atas.</div>}
+          {grupAll.map((g) => (
+            <div key={g.id} style={{ background: "#0d1117", border: "1px solid #21262d", borderRadius: 10, padding: 14, marginBottom: 12 }} data-testid={`komp-tagihan-${g.id}`}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
+                <div style={{ fontWeight: 800, fontSize: 13 }}>
+                  🧾 {g.no_invoice || "(tanpa nomor)"}
+                  {g.legacy && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: "#8b949e", border: "1px solid #30363d", borderRadius: 10, padding: "1px 8px" }} title="Rincian lama, dikelompokkan otomatis dari kolom Keterangan / No. Invoice">Data lama</span>}
+                  <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, color: "#8b949e" }}>{g.jumlah_unit} unit{g.catatan ? ` · ${g.catatan}` : ""}</span>
+                </div>
+                {!g.legacy && (
+                  <button style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer", fontSize: 11 }} onClick={() => deleteTagihan(g)} data-testid={`komp-tagihan-del-${g.id}`}>Hapus Tagihan</button>
+                )}
+              </div>
+              {(g.items || []).length === 0 && <div style={{ fontSize: 12, color: "#8b949e", padding: "6px 0" }}>Belum ada unit.</div>}
+              {(g.items || []).map(renderItemRow)}
+              {(g.items || []).length > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", padding: "8px 0 2px", borderTop: "2px solid #21262d", fontWeight: 800, fontSize: 12 }}>
+                  <span>Subtotal</span>
+                  <span>
+                    <span style={{ color: "#EF9F27" }}>Alyssa → Supplier {fRp(g.total_kita)}</span>
+                    <span style={{ color: "#8b949e" }}>{"  ·  "}</span>
+                    <span style={{ color: "#58a6ff" }}>Supplier → Alyssa {fRp(g.total_mereka)}</span>
+                  </span>
+                </div>
+              )}
+              {!g.legacy && (
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button style={BTN_GHOST} onClick={() => setBukaFormId(bukaFormId === g.id ? "" : g.id)} data-testid={`komp-unit-open-${g.id}`}>
+                      {bukaFormId === g.id ? "✕ Tutup" : "+ Tambah Unit"}
+                    </button>
+                    <button style={{ ...BTN_GHOST, borderColor: "#EF9F27", color: "#EF9F27" }} onClick={() => openTarik(g.id)} data-testid={`komp-tarik-open-${g.id}`}>
+                      📥 Tarik dari Order
+                    </button>
+                  </div>
+                  {bukaFormId === g.id && (
+                    <div style={{ marginTop: 10, border: "1px solid #21262d", borderRadius: 8, padding: 12 }}>
+                      <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                        <button type="button" onClick={() => setItemForm((f) => ({ ...f, arah: "kita_ke_mereka" }))}
+                          style={{ flex: 1, padding: "8px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: "pointer",
+                            border: itemForm.arah === "kita_ke_mereka" ? "2px solid #EF9F27" : "1px solid #30363d",
+                            background: itemForm.arah === "kita_ke_mereka" ? "#2a1f0d" : "none", color: itemForm.arah === "kita_ke_mereka" ? "#EF9F27" : "#8b949e" }}
+                          data-testid="komp-arah-kita">
+                          📤 Alyssa Logistik → Supplier
+                        </button>
+                        <button type="button" onClick={() => setItemForm((f) => ({ ...f, arah: "mereka_ke_kita" }))}
+                          style={{ flex: 1, padding: "8px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: "pointer",
+                            border: itemForm.arah === "mereka_ke_kita" ? "2px solid #58a6ff" : "1px solid #30363d",
+                            background: itemForm.arah === "mereka_ke_kita" ? "#0d1b2a" : "none", color: itemForm.arah === "mereka_ke_kita" ? "#58a6ff" : "#8b949e" }}
+                          data-testid="komp-arah-mereka">
+                          📥 Supplier → Alyssa Logistik
+                        </button>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+                        <input type="date" style={I} value={itemForm.tanggal} onChange={(e) => setItemForm((f) => ({ ...f, tanggal: e.target.value }))} data-testid="komp-item-tanggal" />
+                        <input style={I} placeholder="Tipe kendaraan (opsional)" value={itemForm.vehicle_type} onChange={(e) => setItemForm((f) => ({ ...f, vehicle_type: e.target.value }))} />
+                        <input style={I} placeholder="No. Pol / No. Rangka (opsional)" value={itemForm.no_unit} onChange={(e) => setItemForm((f) => ({ ...f, no_unit: e.target.value.toUpperCase() }))} />
+                        <input style={I} inputMode="numeric" placeholder="Nilai kompensasi (Rp) — wajib" value={itemForm.nilai ? Number(pNum(itemForm.nilai)).toLocaleString("id-ID") : ""} onChange={(e) => setItemForm((f) => ({ ...f, nilai: e.target.value.replace(/[^0-9]/g, "") }))} data-testid="komp-item-nilai" />
+                        <input style={I} placeholder="Kota asal (opsional)" value={itemForm.asal_kota} onChange={(e) => setItemForm((f) => ({ ...f, asal_kota: e.target.value }))} />
+                        <input style={I} placeholder="Kota tujuan (opsional)" value={itemForm.tujuan_kota} onChange={(e) => setItemForm((f) => ({ ...f, tujuan_kota: e.target.value }))} />
+                        <input style={{ ...I, gridColumn: "1 / span 2" }} placeholder="Catatan (opsional)" value={itemForm.catatan} onChange={(e) => setItemForm((f) => ({ ...f, catatan: e.target.value }))} />
+                      </div>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <input ref={fileRef} type="file" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => setItemFile(e.target.files?.[0] || null)} />
+                        <button style={BTN_GHOST} onClick={() => fileRef.current?.click()}>
+                          {itemFile ? `📎 ${itemFile.name.slice(0, 20)}` : "📎 Upload Bukti (opsional)"}
+                        </button>
+                        <button style={BTN} onClick={() => addItem(g.id)} disabled={itemSaving} data-testid="komp-item-save">
+                          {itemSaving ? "Menyimpan..." : "Simpan Unit"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 12, color: "#58a6ff", marginBottom: 4 }}>📥 Kewajiban {selected.nama} → Alyssa Logistik</div>
-              {itemsMereka.length === 0 && <div style={{ fontSize: 12, color: "#8b949e", padding: "8px 0" }}>Belum ada rincian.</div>}
-              {itemsMereka.map(renderItemRow)}
-              {itemsMereka.length > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "2px solid #21262d", fontWeight: 800, fontSize: 12 }}>
-                  <span>Total</span><span>{fRp(selected.total_mereka)}</span>
-                </div>
-              )}
-            </div>
-          </div>
+          ))}
         </div>
       )}
 
@@ -646,10 +617,17 @@ export default function KompensasiPage() {
               <button style={{ ...BTN_GHOST, padding: "4px 10px" }} onClick={() => setTarikOpen(false)}>✕</button>
             </div>
             <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>
-              Masuk ke arah: {itemForm.arah === "kita_ke_mereka"
-                ? <b style={{ color: "#EF9F27" }}>📤 Alyssa Logistik → {selected?.nama}</b>
-                : <b style={{ color: "#58a6ff" }}>📥 {selected?.nama} → Alyssa Logistik</b>}
-              {" "}· ganti arah dulu di form kalau salah.
+              Masuk ke tagihan: <b style={{ color: "#e6edf3" }}>{(grupAll.find((x) => x.id === tarikTagihan) || {}).no_invoice || "-"}</b>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+              <button type="button" onClick={() => setItemForm((f) => ({ ...f, arah: "kita_ke_mereka" }))}
+                style={{ flex: 1, padding: "7px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: "pointer", border: itemForm.arah === "kita_ke_mereka" ? "2px solid #EF9F27" : "1px solid #30363d", background: itemForm.arah === "kita_ke_mereka" ? "#2a1f0d" : "none", color: itemForm.arah === "kita_ke_mereka" ? "#EF9F27" : "#8b949e" }}>
+                📤 Alyssa Logistik → {selected?.nama}
+              </button>
+              <button type="button" onClick={() => setItemForm((f) => ({ ...f, arah: "mereka_ke_kita" }))}
+                style={{ flex: 1, padding: "7px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: "pointer", border: itemForm.arah === "mereka_ke_kita" ? "2px solid #58a6ff" : "1px solid #30363d", background: itemForm.arah === "mereka_ke_kita" ? "#0d1b2a" : "none", color: itemForm.arah === "mereka_ke_kita" ? "#58a6ff" : "#8b949e" }}>
+                📥 {selected?.nama} → Alyssa Logistik
+              </button>
             </div>
             <input style={{ ...I, marginBottom: 10 }} placeholder="🔎 cari nopol / no rangka / customer / asal / tujuan…" value={tarikQ} onChange={(e) => setTarikQ(e.target.value)} data-testid="komp-tarik-search" />
             <div style={{ maxHeight: 340, overflowY: "auto", border: "1px solid #21262d", borderRadius: 8 }}>
