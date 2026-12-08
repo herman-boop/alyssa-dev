@@ -18,7 +18,9 @@ export default function DanaPage() {
   const [data, setData] = useState({ pengajuan: [], investor: [], pengaju: "Ulpah", penyetuju: "Hermansyah", pw_set: null });
   const [msg, setMsg] = useState({ t: "", err: false });
   const [busy, setBusy] = useState(false);
-  const [fi, setFi] = useState({ account_id: "", investor: "", amount: "", tanggal: "", catatan: "", file: null });
+  const [fi, setFi] = useState({ account_id: "", investor: "", amount: "", tanggal: "", catatan: "", jenis: "pinjaman", rate: "4", file: null });
+  const [loans, setLoans] = useState([]);
+  const [pa, setPa] = useState(null);           // aksi pinjaman { id, mode: "imbal"|"notice"|"lunasi", periode, account_id, tanggal, password }
   const [fp, setFp] = useState({ from_id: "", to_id: "", amount: "", keperluan: "", tanggal: "" });
   const [aksi, setAksi] = useState(null);       // { id, mode: "acc"|"tolak"|"transfer"|"batal", ... }
   const [lap, setLap] = useState({ dari: "", sampai: "" });
@@ -26,8 +28,8 @@ export default function DanaPage() {
 
   const load = useCallback(async () => {
     try {
-      const [a, d] = await Promise.all([axios.get(`${API}/admin/kas/accounts`, { headers }), axios.get(`${API}/admin/dana`, { headers })]);
-      setAccs((a.data.items || []).filter((x) => x.aktif !== false)); setData(d.data);
+      const [a, d, l] = await Promise.all([axios.get(`${API}/admin/kas/accounts`, { headers }), axios.get(`${API}/admin/dana`, { headers }), axios.get(`${API}/admin/dana/pinjaman`, { headers })]);
+      setAccs((a.data.items || []).filter((x) => x.aktif !== false)); setData(d.data); setLoans(l.data.items || []);
     } catch (e) { setMsg({ t: e.response?.data?.detail || "Gagal memuat", err: true }); }
   }, [headers]);
   useEffect(() => { load(); }, [load]);
@@ -41,10 +43,10 @@ export default function DanaPage() {
 
   const simpanInvestor = () => run(async () => {
     const fd = new FormData();
-    Object.entries({ account_id: fi.account_id, investor: fi.investor, amount: fi.amount, tanggal: fi.tanggal, catatan: fi.catatan }).forEach(([k, v]) => fd.append(k, v || ""));
+    Object.entries({ account_id: fi.account_id, investor: fi.investor, amount: fi.amount, tanggal: fi.tanggal, catatan: fi.catatan, jenis: fi.jenis, rate_pct: fi.jenis === "pinjaman" ? fi.rate : "" }).forEach(([k, v]) => fd.append(k, v || ""));
     if (fi.file) fd.append("bukti", fi.file);
     await axios.post(`${API}/admin/dana/investor`, fd, { headers, timeout: 60000 });
-    setFi({ account_id: fi.account_id, investor: "", amount: "", tanggal: "", catatan: "", file: null });
+    setFi({ account_id: fi.account_id, investor: "", amount: "", tanggal: "", catatan: "", jenis: fi.jenis, rate: fi.rate, file: null });
   }, "Dana investor tercatat masuk.");
 
   const ajukan = () => run(async () => {
@@ -65,6 +67,15 @@ export default function DanaPage() {
       }
     }, a.mode === "acc" ? "Pengajuan di-ACC." : a.mode === "tolak" ? "Pengajuan ditolak." : a.mode === "batal" ? "Pengajuan dibatalkan." : "Transfer dikonfirmasi — saldo rekening sudah berpindah.");
     if (ok) setAksi(null);
+  };
+
+  const kirimPa = async () => {
+    const a = pa; if (!a) return;
+    const path = a.mode === "imbal" ? "imbal" : a.mode === "notice" ? "pemberitahuan" : "lunasi";
+    const ok = await run(async () => {
+      await axios.post(`${API}/admin/dana/pinjaman/${a.id}/${path}`, { periode: a.periode, account_id: a.account_id, tanggal: a.tanggal, password: a.password }, { headers });
+    }, a.mode === "imbal" ? "Imbal hasil dibayar dan tercatat di Kas & Bank serta Biaya." : a.mode === "notice" ? "Pemberitahuan pelunasan dicatat. Pokok bisa dikembalikan 1 bulan setelah tanggal ini." : "Pokok dikembalikan 100%. Pinjaman lunas.");
+    if (ok) setPa(null);
   };
 
   const buatLaporan = async () => {
@@ -99,11 +110,13 @@ export default function DanaPage() {
           <div><label style={lbl}>Nama investor</label><input style={inp} value={fi.investor} onChange={(e) => setFi({ ...fi, investor: e.target.value })} /></div>
           <div><label style={lbl}>Nominal (Rp)</label><input style={inp} inputMode="numeric" value={fi.amount} onChange={(e) => setFi({ ...fi, amount: e.target.value })} placeholder="300000000" /></div>
           <div><label style={lbl}>Tanggal</label><input style={inp} type="date" value={fi.tanggal} onChange={(e) => setFi({ ...fi, tanggal: e.target.value })} /></div>
+          <div><label style={lbl}>Jenis dana</label><select style={inp} value={fi.jenis} onChange={(e) => setFi({ ...fi, jenis: e.target.value })}><option value="pinjaman">Pinjaman (imbal hasil bulanan, pokok dikembalikan)</option><option value="modal">Modal / penyertaan</option></select></div>
+          {fi.jenis === "pinjaman" ? <div><label style={lbl}>Imbal hasil (% per bulan dari pokok)</label><input style={inp} inputMode="decimal" value={fi.rate} onChange={(e) => setFi({ ...fi, rate: e.target.value })} /></div> : null}
           <div><label style={lbl}>Catatan</label><input style={inp} value={fi.catatan} onChange={(e) => setFi({ ...fi, catatan: e.target.value })} /></div>
           <div><label style={lbl}>Bukti (opsional)</label><input style={inp} type="file" accept="image/*,.pdf" onChange={(e) => setFi({ ...fi, file: e.target.files?.[0] || null })} /></div>
         </div>
         <button style={{ ...btn("#238636", "#fff"), marginTop: 10 }} disabled={busy || !fi.account_id || !fi.investor || !fi.amount} onClick={simpanInvestor}>Catat dana masuk</button>
-        <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 6 }}>Dicatat sebagai mutasi masuk (bukan pendapatan), tidak memengaruhi Laba Rugi.</div>
+        <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 6 }}>Dicatat sebagai mutasi masuk (bukan pendapatan). {fi.jenis === "pinjaman" ? "Jadwal imbal hasil dibuat otomatis: tiap bulan pada tanggal yang sama dengan tanggal dana masuk." : ""}</div>
         {data.investor.length ? <div style={{ marginTop: 10, fontSize: 12.5 }}>{data.investor.slice(0, 8).map((t) => <div key={t.id} style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #21262d", padding: "5px 0" }}><span>{fTgl(t.tanggal)} · {t.ref?.investor || t.keterangan}</span><b>{rp(t.amount)}</b></div>)}</div> : null}
       </div>
 
@@ -161,7 +174,50 @@ export default function DanaPage() {
       </div>
 
       <div style={card}>
-        <div style={{ fontWeight: 800, marginBottom: 8 }}>4. Laporan Mutasi Dana</div>
+        <div style={{ fontWeight: 800, marginBottom: 8 }}>4. Pinjaman Investor</div>
+        {!loans.length ? <div style={{ color: "#8b949e", fontSize: 13 }}>Belum ada pinjaman investor. Catat dana masuk dengan jenis “Pinjaman” di langkah 1.</div> : null}
+        {loans.map((l) => (
+          <div key={l.id} style={{ borderTop: "1px solid #21262d", padding: "10px 0" }} data-testid={`pinjaman-${l.id}`}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <div><b>{l.investor}</b> · pokok <b>{rp(l.principal)}</b> · {l.rate_pct}%/bulan = <b>{rp(l.imbal_bulanan)}</b>/bulan
+                <div style={{ fontSize: 12, color: "#8b949e" }}>Masuk {fTgl(l.tanggal_masuk)} · imbal tiap tanggal {String(l.tanggal_masuk).slice(8, 10)} · sudah dibayar {rp(l.imbal_dibayar)}</div>
+                {l.status === "pemberitahuan" ? <div style={{ fontSize: 12, color: "#d29922" }}>Investor diberi tahu {fTgl(l.notice_date)} · pokok bisa dikembalikan mulai {fTgl(l.earliest_return)}</div> : null}
+                {l.status === "lunas" ? <div style={{ fontSize: 12, color: "#3fb950" }}>Lunas {fTgl(l.tanggal_lunas)} · pokok dikembalikan 100%</div> : null}
+              </div>
+              <span style={{ alignSelf: "flex-start", fontSize: 11, fontWeight: 800, padding: "3px 10px", borderRadius: 20, border: `1px solid ${l.status === "lunas" ? "#3fb950" : l.n_terutang ? "#f85149" : "#58a6ff"}`, color: l.status === "lunas" ? "#3fb950" : l.n_terutang ? "#f85149" : "#58a6ff" }}>{l.status === "lunas" ? "Lunas" : l.n_terutang ? `${l.n_terutang} imbal jatuh tempo` : l.status === "pemberitahuan" ? "Proses pelunasan" : "Aktif"}</span>
+            </div>
+            <div style={{ marginTop: 6, fontSize: 12.5 }}>
+              {l.jadwal.slice(-4).map((x) => (
+                <div key={x.periode} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "3px 0" }}>
+                  <span>{fTgl(x.due)} · {rp(x.amount)}</span>
+                  {x.status === "dibayar" ? <span style={{ color: "#3fb950" }}>✔ dibayar {fTgl(x.dibayar?.tanggal)}</span>
+                    : x.status === "akan_datang" ? <span style={{ color: "#8b949e" }}>akan datang</span>
+                    : <button style={btn(x.status === "terlambat" ? "#da3633" : "#d29922", "#fff")} onClick={() => setPa({ id: l.id, mode: "imbal", periode: x.periode, account_id: "", tanggal: "", password: "" })}>{x.status === "terlambat" ? "Terlambat — bayar" : "Bayar imbal"}</button>}
+                </div>
+              ))}
+            </div>
+            {l.status === "aktif" ? <button style={{ ...btn("#30363d", "#e6edf3"), marginTop: 8 }} onClick={() => setPa({ id: l.id, mode: "notice", tanggal: "" })}>Beri tahu investor: pokok akan dikembalikan</button> : null}
+            {l.status === "pemberitahuan" ? <button style={{ ...btn("#1f6feb", "#fff"), marginTop: 8 }} onClick={() => setPa({ id: l.id, mode: "lunasi", account_id: "", tanggal: "", password: "" })}>Kembalikan pokok 100%</button> : null}
+            {pa && pa.id === l.id ? (
+              <div style={{ background: "#0d1117", borderRadius: 8, padding: 10, marginTop: 8 }}>
+                <div style={{ fontSize: 12.5, marginBottom: 8 }}>{pa.mode === "imbal" ? `Bayar imbal hasil periode ${pa.periode}` : pa.mode === "notice" ? "Catat tanggal investor diberi tahu. Pokok baru boleh dikembalikan 1 bulan setelahnya." : `Kembalikan pokok ${rp(l.principal)}`}</div>
+                <div style={grid}>
+                  {pa.mode !== "notice" ? <div><label style={lbl}>Dibayar dari rekening</label><select style={inp} value={pa.account_id} onChange={(e) => setPa({ ...pa, account_id: e.target.value })}><option value="">Pilih…</option>{optRek}</select></div> : null}
+                  <div><label style={lbl}>Tanggal</label><input style={inp} type="date" value={pa.tanggal} onChange={(e) => setPa({ ...pa, tanggal: e.target.value })} /></div>
+                  {pa.mode !== "notice" ? <div><label style={lbl}>Password ACC Dana</label><input style={inp} type="password" autoComplete="off" value={pa.password} onChange={(e) => setPa({ ...pa, password: e.target.value })} /></div> : null}
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <button style={btn("#1f6feb", "#fff")} disabled={busy || (pa.mode !== "notice" && !pa.account_id)} onClick={kirimPa}>Kirim</button>
+                  <button style={btn("#30363d", "#e6edf3")} onClick={() => setPa(null)}>Tutup</button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      <div style={card}>
+        <div style={{ fontWeight: 800, marginBottom: 8 }}>5. Laporan Mutasi Dana</div>
         <div style={grid}>
           <div><label style={lbl}>Dari tanggal</label><input style={inp} type="date" value={lap.dari} onChange={(e) => setLap({ ...lap, dari: e.target.value })} /></div>
           <div><label style={lbl}>Sampai tanggal</label><input style={inp} type="date" value={lap.sampai} onChange={(e) => setLap({ ...lap, sampai: e.target.value })} /></div>

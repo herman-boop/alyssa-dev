@@ -5515,12 +5515,34 @@ async def dana_transfer(rid: str, tanggal: str = Form(""), biaya_admin: str = Fo
 
 @api_router.post("/admin/dana/investor", dependencies=[Depends(require_admin_pin)])
 async def dana_investor(account_id: str = Form(...), investor: str = Form(...), amount: str = Form(...), tanggal: str = Form(""),
-                        catatan: str = Form(""), bukti: Optional[UploadFile] = File(None)):
+                        catatan: str = Form(""), jenis: str = Form("modal"), rate_pct: str = Form(""), bukti: Optional[UploadFile] = File(None)):
     url, warn = None, None
     if bukti is not None and bukti.filename:
         url, warn = _save_upload_soft("dana", account_id, bukti, ALLOWED_IMG | ALLOWED_DOC)
-    t = await _cb_guard(dana.investor_masuk(db, account_id, investor, amount, tanggal, catatan, url, today_wib()))
+    t = await _cb_guard(dana.investor_masuk(db, account_id, investor, amount, tanggal, catatan, url, today_wib(), jenis=jenis, rate_pct=rate_pct))
     return dict(t, bukti_warning=warn)
+
+
+@api_router.get("/admin/dana/pinjaman", dependencies=[Depends(require_admin_pin)])
+async def dana_pinjaman_list():
+    return {"items": await investor_loan.list_loans(db, today_wib())}
+
+
+@api_router.post("/admin/dana/pinjaman/{lid}/imbal", dependencies=[Depends(require_admin_pin)])
+async def dana_pinjaman_imbal(lid: str, request: Request, body: dict = Body(...)):
+    await _dana_pw_cek(body.get("password"), request)
+    return await _cb_guard(investor_loan.bayar_imbal(db, lid, body.get("periode"), body.get("account_id"), body.get("tanggal"), today_wib()))
+
+
+@api_router.post("/admin/dana/pinjaman/{lid}/pemberitahuan", dependencies=[Depends(require_admin_pin)])
+async def dana_pinjaman_notice(lid: str, body: dict = Body(...)):
+    return await _cb_guard(investor_loan.pemberitahuan(db, lid, body.get("tanggal"), today_wib()))
+
+
+@api_router.post("/admin/dana/pinjaman/{lid}/lunasi", dependencies=[Depends(require_admin_pin)])
+async def dana_pinjaman_lunasi(lid: str, request: Request, body: dict = Body(...)):
+    await _dana_pw_cek(body.get("password"), request)
+    return await _cb_guard(investor_loan.lunasi(db, lid, body.get("account_id"), body.get("tanggal"), today_wib()))
 
 
 @api_router.get("/admin/dana/laporan", dependencies=[Depends(require_admin_pin)])
