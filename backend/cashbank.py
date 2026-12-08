@@ -147,7 +147,7 @@ async def void_txn(db, txn_id, alasan, allow_auto=False):
     if t.get("void"):
         raise ValueError("Mutasi sudah dibatalkan")
     if t.get("key") and not allow_auto:
-        raise ValueError("Mutasi otomatis dari Insentif Driver. Batalkan lewat menu Insentif Driver (Buka lagi)")
+        raise ValueError("Mutasi otomatis (Insentif Driver / Pembayaran Pelanggan). Batalkan dari sumbernya: menu Insentif Driver (Buka lagi) atau hapus pembayaran di faktur")
     alasan = _s(alasan, 200)
     if not alasan:
         raise ValueError("Alasan pembatalan wajib diisi")
@@ -191,6 +191,28 @@ async def post_incentive(db, item, account_id, today, bukti_url=None):
 
 async def void_incentive(db, item_id, alasan="Insentif dibuka lagi"):
     t = await db[TXNS].find_one({"key": ins_key(item_id), "void": False})
+    if not t:
+        return {"voided": 0}
+    return await void_txn(db, t["id"], alasan, allow_auto=True)
+
+
+# ── Integrasi Pembayaran Pelanggan (faktur) ─────────────────────────────────
+def cp_key(doc_id, pay_id):
+    return f"cp:{doc_id}:{pay_id}"
+
+
+async def post_customer_payment(db, account_id, doc, pay, today):
+    """Pembayaran faktur dicatat -> mutasi MASUK di rekening penerima. Idempoten per pembayaran.
+    Laba Rugi tidak berubah (pendapatan sudah diakui dari faktur); ini hanya mencatat uangnya masuk ke rekening mana."""
+    ket = f"Pembayaran {doc.get('no_dokumen') or doc.get('id') or ''} {doc.get('customer') or ''}".strip()
+    return await add_txn(db, account_id, "masuk", pay.get("amount") or 0, (pay.get("tanggal") or "")[:10] or today, ket, today,
+                         None, "pembayaran_pelanggan",
+                         {"type": "pembayaran_pelanggan", "doc_id": doc.get("id"), "payment_id": pay.get("id"), "no_dokumen": doc.get("no_dokumen")},
+                         cp_key(doc.get("id"), pay.get("id")))
+
+
+async def void_customer_payment(db, doc_id, pay_id, alasan="Pembayaran faktur dihapus"):
+    t = await db[TXNS].find_one({"key": cp_key(doc_id, pay_id), "void": False})
     if not t:
         return {"voided": 0}
     return await void_txn(db, t["id"], alasan, allow_auto=True)

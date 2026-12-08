@@ -124,3 +124,26 @@ def test_password_acc_terpisah_dari_password_invoice():
         assert (await invoice_pw.verify(db, "invoice123", "c"))[0] is True
 
     run(go())
+
+
+def test_pembayaran_pelanggan_masuk_rekening_dan_void():
+    async def go():
+        db = FakeDB()
+        bri, bca, her = await _akun(db)
+        doc = {"id": "D1", "no_dokumen": "INV/1", "customer": "PT X"}
+        pay = {"id": "PAY-1", "amount": 5_000_000, "tanggal": "2026-12-08"}
+        await cashbank.post_customer_payment(db, bri, doc, pay, "2026-12-08")
+        await cashbank.post_customer_payment(db, bri, doc, pay, "2026-12-08")   # idempoten
+        accs = {a["id"]: a for a in (await cashbank.list_accounts(db))["items"]}
+        assert accs[bri]["saldo"] == 5_000_000
+        t = (await cashbank.list_txns(db, bri))["items"][0]
+        assert t["kategori"] == "pembayaran_pelanggan" and t["arah"] == "masuk"
+        try:
+            await cashbank.void_txn(db, t["id"], "x"); assert False       # otomatis: tidak boleh dibatalkan manual
+        except ValueError:
+            pass
+        assert (await cashbank.void_customer_payment(db, "D1", "PAY-1"))["voided"] == 1
+        accs = {a["id"]: a for a in (await cashbank.list_accounts(db))["items"]}
+        assert accs[bri]["saldo"] == 0
+
+    run(go())
