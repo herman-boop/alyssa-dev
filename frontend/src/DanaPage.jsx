@@ -5,7 +5,7 @@ import { printDanaPengajuan, printDanaLaporan, STATUS_LABEL } from "./danaReport
 /* Dana & Mutasi: dana investor masuk + pindah dana antar rekening dengan alur Diajukan (Ulpah) → ACC (Hermansyah, password khusus) → Ditransfer. */
 const API = (process.env.REACT_APP_BACKEND_URL || "") + "/api";
 const rp = (n) => (Number(n) < 0 ? "-" : "") + "Rp " + Math.abs(Number(n) || 0).toLocaleString("id-ID");
-const card = { background: "#161b22", border: "1px solid #30363d", borderRadius: 12, padding: 14, marginBottom: 12 };
+const card = { color: "#e6edf3", background: "#161b22", border: "1px solid #30363d", borderRadius: 12, padding: 14, marginBottom: 12 };
 const inp = { background: "#0d1117", border: "1px solid #30363d", borderRadius: 8, padding: "8px 12px", color: "#e6edf3", fontSize: 13, width: "100%", boxSizing: "border-box", fontFamily: "inherit" };
 const lbl = { fontSize: 11, color: "#8b949e", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", display: "block", marginBottom: 4 };
 const btn = (bg, fg) => ({ padding: "8px 14px", borderRadius: 8, border: "none", background: bg, color: fg, fontWeight: 800, fontSize: 12.5, cursor: "pointer" });
@@ -83,7 +83,7 @@ export default function DanaPage() {
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 10 };
 
   return (
-    <div data-testid="dana-page">
+    <div data-testid="dana-page" style={{ color: "#e6edf3" }}>
       {msg.t ? <div style={{ ...card, color: msg.err ? "#f85149" : "#3fb950", fontSize: 13 }}>{msg.t}</div> : null}
 
       <div style={card}>
