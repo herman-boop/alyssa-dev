@@ -18,6 +18,7 @@ import driver_name  # nama driver efektif (BASTK/tracking)
 import invoice_pw  # password cetak invoice (milik pemilik)
 import kompensasi_tagihan  # kelompok rincian kompensasi per No. Invoice
 import dana  # mutasi dana antar rekening + dana investor (pengajuan -> ACC -> transfer)
+import investor_loan  # pinjaman investor: imbal hasil bulanan + pengembalian pokok
 import doc_duplikat  # nomor faktur dobel di Histori Dokumen
 import nama_kembar  # gabung nama pelanggan kembar (Langkah 2)
 import customer_name  # nama pelanggan tunggal (kunci & tulisan resmi)

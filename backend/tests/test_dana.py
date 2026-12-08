@@ -210,3 +210,14 @@ def test_tambah_bulan_akhir_bulan():
     assert IL.add_months("2026-12-31", 2) == "2027-02-28"
     assert IL.add_months("2027-01-31", 1) == "2027-02-28"
     assert IL.add_months("2026-12-07", 1) == "2027-01-07"
+
+
+def test_server_mengimpor_modul_pinjaman_dan_endpoint_jalan():
+    """Pernah lolos: endpoint /admin/dana/pinjaman error NameError karena server.py lupa `import investor_loan`."""
+    os.environ.setdefault("MONGO_URL", "mongodb://localhost:1")
+    os.environ.setdefault("DB_NAME", "t")
+    import server
+    server.db = FakeDB()
+    r = run(server.dana_pinjaman_list())
+    assert r == {"items": []}
+    assert run(server.dana_overview())["pengaju"]
