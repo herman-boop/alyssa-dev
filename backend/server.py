@@ -1634,6 +1634,7 @@ class DocPaymentBody(BaseModel):
     tanggal: Optional[str] = ""
     metode: Optional[str] = ""
     catatan: Optional[str] = ""
+    account_id: Optional[str] = ""      # rekening penerima (Kas & Bank); kosong = tidak dicatat di Kas & Bank
 
 
 @api_router.post("/admin/doc-history/{doc_id}/payments", dependencies=[Depends(require_admin_pin)])
@@ -1646,13 +1647,23 @@ async def add_invoice_payment(doc_id: str, body: DocPaymentBody):
             body.amount, body.tanggal or "", body.metode or "", body.catatan or "", today_wib())
     except ValueError as e:
         raise HTTPException(400, str(e))
+    acc_id = (body.account_id or "").strip()
+    if acc_id and not await db[cashbank.ACCOUNTS].find_one({"id": acc_id}):
+        raise HTTPException(400, "Rekening penerima tidak ditemukan")
     res = await db.doc_history.update_one(
         {"id": doc_id, "jenis": "invoice"}, {"$push": {"payments": pay}})
     if res.matched_count == 0:
         raise HTTPException(404, "Faktur tidak ditemukan")
+    cash_warn = None
+    if acc_id:
+        try:
+            ddoc = await db.doc_history.find_one({"id": doc_id}, {"_id": 0, "id": 1, "no_dokumen": 1, "customer": 1}) or {"id": doc_id}
+            await cashbank.post_customer_payment(db, acc_id, ddoc, pay, today_wib())
+        except Exception as e:   # pembayaran faktur tetap tersimpan; Kas & Bank bisa dicatat manual
+            cash_warn = f"Pembayaran tercatat, tetapi gagal masuk Kas & Bank: {e}"
     d = await db.doc_history.find_one({"id": doc_id}, {"_id": 0, "payments": 1})
     pays = (d or {}).get("payments") or []
-    return {"ok": True, "payment": pay, "payments": pays,
+    return {"ok": True, "payment": pay, "payments": pays, "kas_warning": cash_warn,
             "total_diterima": invoice_payments.total_paid(pays)}
 
 
@@ -1665,6 +1676,10 @@ async def delete_invoice_payment(doc_id: str, payment_id: str):
         raise HTTPException(404, "Faktur tidak ditemukan")
     if res.modified_count == 0:
         raise HTTPException(404, "Pembayaran tidak ditemukan")
+    try:
+        await cashbank.void_customer_payment(db, doc_id, payment_id)   # mutasi Kas & Bank ikut dibatalkan (bila ada)
+    except Exception:
+        pass
     d = await db.doc_history.find_one({"id": doc_id}, {"_id": 0, "payments": 1})
     pays = (d or {}).get("payments") or []
     return {"ok": True, "payments": pays, "total_diterima": invoice_payments.total_paid(pays)}

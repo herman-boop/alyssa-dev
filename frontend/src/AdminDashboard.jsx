@@ -5390,6 +5390,9 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
   const [catatan, setCatatan] = useState("");
   const [bukti, setBukti] = useState(null);          // file bukti transfer (opsional) untuk pembayaran baru
   const buktiRef = useRef(null);
+  const [rekening, setRekening] = useState([]);       // rekening Kas & Bank untuk "Masuk ke rekening"
+  const [rekId, setRekId] = useState(() => { try { return localStorage.getItem("aal_pay_rek") || ""; } catch { return ""; } });
+  useEffect(() => { axios.get(`${API}/admin/kas/accounts`, { headers }).then((r) => setRekening((r.data.items || []).filter((a) => a.jenis === "bank" || a.jenis === "kas"))).catch(() => {}); /* eslint-disable-next-line */ }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -5408,10 +5411,11 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
     if (sisa <= 0 && !window.confirm("Faktur ini sudah lunas. Tetap catat pembayaran tambahan?")) return;
     setBusy(true); setErr("");
     try {
-      const { data } = await axios.post(`${API}/admin/doc-history/${rec.id}/payments`, { amount: nominal, tanggal, metode, catatan }, { headers });
+      const { data } = await axios.post(`${API}/admin/doc-history/${rec.id}/payments`, { amount: nominal, tanggal, metode, catatan, account_id: rekId || "" }, { headers });
       let next = data.payments || [];
       const file = bukti;
       setPays(next); setAmount(""); setCatatan(""); setBukti(null);
+      if (data.kas_warning) setErr(data.kas_warning);
       if (buktiRef.current) buktiRef.current.value = "";
       onChanged && onChanged(rec.id, next);
       // Bukti transfer (kalau ada) diupload setelah pembayaran tercatat. Kalau gagal,
@@ -5535,6 +5539,14 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
                 </datalist>
               </label>
             </div>
+            <label style={{ display: "block", marginBottom: 10 }}>
+              <span style={lblS}>Masuk ke rekening (Kas &amp; Bank)</span>
+              <select className="adm-input" value={rekId} data-testid="invpay-rek"
+                onChange={(e) => { setRekId(e.target.value); try { localStorage.setItem("aal_pay_rek", e.target.value); } catch {} }}>
+                <option value="">— Jangan catat di Kas &amp; Bank —</option>
+                {rekening.map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}
+              </select>
+            </label>
             <label style={{ display: "block", marginBottom: 10 }}>
               <span style={lblS}>Keterangan (opsional)</span>
               <input className="adm-input" placeholder="mis. DP awal / pelunasan tahap 2" value={catatan} onChange={(e) => setCatatan(e.target.value)} data-testid="invpay-catatan" />
