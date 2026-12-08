@@ -511,6 +511,7 @@ export function PenawaranCetakButton({ rows, namaPt, style, adminPin }) {
   const [optMap, setOptMap] = useState({});
   const [selMap, setSelMap] = useState({});          // index opsi terpilih per rute (mode final)
   const [expanded, setExpanded] = useState(() => new Set());
+  const [atur, setAtur] = useState(null);               // satu rute yang kolom jumlah unit & asuransinya sedang dibuka (yang lain diringkas)
   const pNum = (s) => Number(String(s || "").replace(/[^0-9]/g, "")) || 0;
   const optOf = (i) => optMap[i] || [];
   const selOf = (i) => { const o = optOf(i); if (!o.length) return -1; const s = selMap[i]; return (typeof s === "number" && s >= 0 && s < o.length) ? s : 0; };
@@ -626,7 +627,7 @@ export function PenawaranCetakButton({ rows, namaPt, style, adminPin }) {
                   <div key={i} style={{ borderBottom: "1px solid #f1f5f9", background: on ? "#f0fdf4" : "#fff" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px" }}>
                       <input type="checkbox" checked={on}
-                        onChange={() => setSelIdx((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; })}
+                        onChange={() => { const was = selIdx.has(i); setSelIdx((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; }); setAtur(was ? (atur === i ? null : atur) : i); }}
                         style={{ width: 16, height: 16, flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1f2937", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.rute || "-"}</div>
@@ -639,6 +640,15 @@ export function PenawaranCetakButton({ rows, namaPt, style, adminPin }) {
                     </div>
                     {on && (
                       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px 8px 36px", flexWrap: "wrap" }}>
+                        <button type="button" onClick={() => setAtur(atur === i ? null : i)} data-testid={`pnw-atur-${i}`}
+                          style={{ fontSize: 10.5, fontWeight: 700, color: navy, background: "#eff6ff", border: `1px solid ${border}`, borderRadius: 6, padding: "4px 8px", cursor: "pointer" }}>
+                          {atur === i ? "▲ Tutup" : "✎ Atur unit & asuransi"}
+                        </button>
+                        <span style={{ fontSize: 10.5, color: gray }}>{qtyOf(i, e)} unit{rowPremiPv(i) > 0 ? ` · 🛡️ premi ${fRp(rowPremiPv(i))}` : ""}</span>
+                      </div>
+                    )}
+                    {on && atur === i && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px 8px 36px", flexWrap: "wrap" }}>
                         <span style={{ fontSize: 10.5, color: gray, fontWeight: 700, whiteSpace: "nowrap" }}>🚗 Jumlah unit</span>
                         <input inputMode="numeric" value={qtyMap[i] ?? ""} onChange={(ev) => setQtyMap((m) => ({ ...m, [i]: onlyDigits0(ev.target.value) }))}
                           placeholder="1" data-testid={`pnw-qty-${i}`}
@@ -646,7 +656,7 @@ export function PenawaranCetakButton({ rows, namaPt, style, adminPin }) {
                         <span style={{ fontSize: 10.5, color: gray }}>unit{qtyOf(i, e) > 1 ? ` · harga dikalikan ${qtyOf(i, e)}` : ""}</span>
                       </div>
                     )}
-                    {on && (mode === "final" || opts.length === 0) && (
+                    {on && atur === i && (mode === "final" || opts.length === 0) && (
                       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 10px 8px 36px", flexWrap: "wrap" }}>
                         <span style={{ fontSize: 10.5, color: gray, fontWeight: 700, whiteSpace: "nowrap" }}>🛡️ Asuransi — nilai pertanggungan</span>
                         <input inputMode="numeric" value={insMap[i] ? Number(onlyDigits(insMap[i])).toLocaleString("id-ID") : ""}
