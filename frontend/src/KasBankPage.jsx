@@ -36,6 +36,12 @@ export default function KasBankPage() {
   }, [headers]);
   useEffect(() => { loadAccs(); }, [loadAccs]);
   useEffect(() => { loadTx(sel); }, [sel, loadTx]);
+  // Form muncul di atas daftar rekening: geser layar ke form begitu dibuka (di HP tombolnya ada jauh di bawah).
+  useEffect(() => {
+    if (!form) return;
+    const t = setTimeout(() => { try { document.querySelector('[data-testid="kas-form"]')?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch {} }, 60);
+    return () => clearTimeout(t);
+  }, [form?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = async () => { await loadAccs(); await loadTx(sel); };
   const err = (e, d) => setMsg({ t: e.response?.data?.detail || d, err: true });
