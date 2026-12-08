@@ -72,6 +72,24 @@ async def create_account(db, nama, jenis="bank", saldo_awal=0, entity_id="", sis
     return doc
 
 
+async def set_saldo_awal(db, account_id, saldo_awal, alasan, oleh="admin"):
+    """Koreksi saldo awal akun (saldo pembuka). Alasan wajib; perubahan tercatat di `saldo_awal_log`. Tidak untuk akun otomatis (Saldo Flip).
+    Mutasi tidak disentuh; saldo = saldo awal baru + masuk - keluar."""
+    a = await db[ACCOUNTS].find_one({"id": account_id})
+    if not a:
+        raise KeyError("Akun tidak ditemukan")
+    if a.get("sistem"):
+        raise ValueError("Akun otomatis (mis. Saldo Flip) tidak bisa dikoreksi saldo awalnya")
+    al = _s(alasan, 200)
+    if not al:
+        raise ValueError("Alasan koreksi wajib diisi")
+    baru = _amount(saldo_awal if str(saldo_awal).strip() != "" else 0, "Saldo awal", allow_zero=True)
+    lama = int(a.get("saldo_awal") or 0)
+    log = list(a.get("saldo_awal_log") or []) + [{"at": _now(), "dari": lama, "ke": baru, "alasan": al, "oleh": oleh}]
+    await db[ACCOUNTS].update_one({"id": account_id}, {"$set": {"saldo_awal": baru, "saldo_awal_log": log}})
+    return {"id": account_id, "nama": a.get("nama"), "saldo_awal_lama": lama, "saldo_awal": baru}
+
+
 async def ensure_system_account(db, sistem, nama, jenis="ewallet"):
     """Akun bawaan sistem (mis. 'flip' = Saldo Flip). Dibuat sekali saat dibutuhkan, saldo awal 0."""
     async for a in db[ACCOUNTS].find({"sistem": sistem}):
