@@ -5456,6 +5456,13 @@ async def kas_transfer(from_id: str = Form(...), to_id: str = Form(...), amount:
     return dict(res, bukti_warning=warn)
 
 
+@api_router.post("/admin/kas/accounts/{account_id}/saldo-awal", dependencies=[Depends(require_admin_pin)])
+async def kas_saldo_awal(account_id: str, request: Request, body: dict = Body(...)):
+    """Koreksi saldo awal: wajib alasan + password ACC Dana (uang pembuka rekening tidak boleh diubah sembarangan)."""
+    await _dana_pw_cek(body.get("password"), request)
+    return await _cb_guard(cashbank.set_saldo_awal(db, account_id, body.get("saldo_awal"), body.get("alasan")))
+
+
 @api_router.post("/admin/kas/txns/{txn_id}/void", dependencies=[Depends(require_admin_pin)])
 async def kas_void(txn_id: str, body: dict = Body(...)):
     return await _cb_guard(cashbank.void_txn(db, txn_id, body.get("alasan")))

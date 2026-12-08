@@ -221,3 +221,26 @@ def test_server_mengimpor_modul_pinjaman_dan_endpoint_jalan():
     r = run(server.dana_pinjaman_list())
     assert r == {"items": []}
     assert run(server.dana_overview())["pengaju"]
+
+
+def test_koreksi_saldo_awal():
+    async def go():
+        db = FakeDB()
+        bri, bca, her = await _akun(db)
+        a = await cashbank.create_account(db, "BRI Lama", "bank", "280000000")
+        try:
+            await cashbank.set_saldo_awal(db, a["id"], "0", "  "); assert False
+        except ValueError as e:
+            assert "Alasan" in str(e)
+        r = await cashbank.set_saldo_awal(db, a["id"], "0", "sudah termasuk dana investor")
+        assert r["saldo_awal_lama"] == 280_000_000 and r["saldo_awal"] == 0
+        accs = {x["id"]: x for x in (await cashbank.list_accounts(db))["items"]}
+        assert accs[a["id"]]["saldo"] == 0
+        assert accs[a["id"]]["saldo_awal_log"][0]["dari"] == 280_000_000
+        flip = await cashbank.ensure_system_account(db, "flip", "Saldo Flip")
+        try:
+            await cashbank.set_saldo_awal(db, flip["id"], "0", "x"); assert False
+        except ValueError:
+            pass
+
+    run(go())

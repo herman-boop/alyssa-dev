@@ -46,6 +46,8 @@ export default function KasBankPage() {
       if (form.mode === "akun") {
         const r = await axios.post(`${API}/admin/kas/accounts`, { nama: form.nama, jenis: form.jenis, saldo_awal: form.saldo_awal }, { headers });
         setSel(r.data.id);
+      } else if (form.mode === "saldo") {
+        await axios.post(`${API}/admin/kas/accounts/${sel}/saldo-awal`, { saldo_awal: form.saldo_awal, alasan: form.alasan, password: form.password }, { headers });
       } else if (form.mode === "pindah") {
         const fd = new FormData();
         fd.append("from_id", form.from_id); fd.append("to_id", form.to_id); fd.append("amount", form.amount || "");
@@ -73,7 +75,7 @@ export default function KasBankPage() {
 
   const F = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const active = accs.items.find((a) => a.id === sel);
-  const title = { akun: "Akun baru", masuk: "Catat uang masuk", keluar: "Catat uang keluar", pindah: "Pindah saldo antar akun" };
+  const title = { akun: "Akun baru", masuk: "Catat uang masuk", keluar: "Catat uang keluar", pindah: "Pindah saldo antar akun", saldo: "Koreksi saldo awal" };
 
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", color: "#e6edf3" }} data-testid="kas-page">
@@ -95,7 +97,13 @@ export default function KasBankPage() {
         <div style={{ ...card, marginBottom: 12, borderColor: "#1D4ED8" }} data-testid="kas-form">
           <div style={{ fontWeight: 800, marginBottom: 10 }}>{title[form.mode]}{form.mode !== "akun" && form.mode !== "pindah" && active ? ` · ${active.nama}` : ""}</div>
           <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-            {form.mode === "akun" ? (
+            {form.mode === "saldo" ? (
+              <>
+                <label><span style={lbl}>Saldo awal yang benar (Rp)</span><input style={inp} inputMode="numeric" value={form.saldo_awal} onChange={F("saldo_awal")} placeholder="0" data-testid="kas-f-saldoawal" /></label>
+                <label><span style={lbl}>Password ACC Dana</span><input style={inp} type="password" autoComplete="off" value={form.password} onChange={F("password")} /></label>
+                <label style={{ gridColumn: "1 / -1" }}><span style={lbl}>Alasan koreksi (wajib)</span><input style={inp} value={form.alasan} onChange={F("alasan")} placeholder="mis. saldo awal sebelumnya sudah termasuk dana investor" /></label>
+              </>
+            ) : form.mode === "akun" ? (
               <>
                 <label><span style={lbl}>Nama akun</span><input style={inp} value={form.nama} onChange={F("nama")} placeholder="mis. BCA PT Alyssa" data-testid="kas-f-nama" /></label>
                 <label><span style={lbl}>Jenis</span><select style={inp} value={form.jenis} onChange={F("jenis")} data-testid="kas-f-jenis">{JENIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -146,7 +154,9 @@ export default function KasBankPage() {
               <button type="button" style={btn("#21262d", "#d2a8ff")} onClick={() => setForm({ mode: "keluar", amount: "", tanggal: "", keterangan: "" })} data-testid="kas-btn-keluar">+ Keluar</button>
             </div>
           </div>
-          <div style={{ fontSize: 12.5, color: "#8b949e", marginBottom: 8 }}>Saldo awal {rp(active.saldo_awal)}</div>
+          <div style={{ fontSize: 12.5, color: "#8b949e", marginBottom: 8 }}>Saldo awal {rp(active.saldo_awal)}
+            {!active.sistem ? <button type="button" style={{ ...btn("#21262d", "#c9d1d9"), padding: "3px 10px", marginLeft: 8 }} onClick={() => setForm({ mode: "saldo", saldo_awal: "", alasan: "", password: "" })} data-testid="kas-btn-koreksi">Koreksi saldo awal</button> : null}
+          </div>
           {tx.items.length === 0 ? <div style={{ ...card, color: "#8b949e", textAlign: "center" }}>Belum ada mutasi.</div> : (
             <div style={{ display: "grid", gap: 8 }}>
               {tx.items.map((t) => (
