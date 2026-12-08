@@ -27,10 +27,16 @@ export default function DanaPage() {
   const [pw, setPw] = useState({ cur: "", nw: "", nw2: "" });
 
   const load = useCallback(async () => {
-    try {
-      const [a, d, l] = await Promise.all([axios.get(`${API}/admin/kas/accounts`, { headers }), axios.get(`${API}/admin/dana`, { headers }), axios.get(`${API}/admin/dana/pinjaman`, { headers })]);
-      setAccs((a.data.items || []).filter((x) => x.aktif !== false)); setData(d.data); setLoans(l.data.items || []);
-    } catch (e) { setMsg({ t: e.response?.data?.detail || "Gagal memuat", err: true }); }
+    // Tiap data dimuat sendiri-sendiri: satu yang gagal tidak mengosongkan yang lain.
+    const [a, d, l] = await Promise.allSettled([axios.get(`${API}/admin/kas/accounts`, { headers }), axios.get(`${API}/admin/dana`, { headers }), axios.get(`${API}/admin/dana/pinjaman`, { headers })]);
+    const gagal = [];
+    if (a.status === "fulfilled") setAccs((a.value.data.items || []).filter((x) => x.aktif !== false)); else gagal.push("rekening");
+    if (d.status === "fulfilled") setData(d.value.data); else gagal.push("pengajuan");
+    if (l.status === "fulfilled") setLoans(l.value.data.items || []); else gagal.push("pinjaman investor");
+    if (gagal.length) {
+      const e = [a, d, l].find((x) => x.status === "rejected")?.reason;
+      setMsg({ t: `Gagal memuat ${gagal.join(", ")}${e?.response?.status ? ` (kode ${e.response.status})` : ""}. ${e?.response?.data?.detail || "Coba muat ulang."}`, err: true });
+    }
   }, [headers]);
   useEffect(() => { load(); }, [load]);
 
