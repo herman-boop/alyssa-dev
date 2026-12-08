@@ -22,6 +22,7 @@ import NamaKembarPage from "@/NamaKembarPage";
 import KpiPage from "@/KpiPage";
 import DriverIncentivePage from "@/DriverIncentivePage";
 import KasBankPage from "@/KasBankPage";
+import DanaPage from "@/DanaPage";
 import "@/OrderCardBright.css";
 import OrderSummaryShare from "@/OrderSummaryShare";
 import { categoryOfGroupTitle, categoryOfTab } from "@/categoryColors";
@@ -528,6 +529,7 @@ function Dashboard({ pin, me, onLogout }) {
     selisih:      { title: "Selisih Harga", sub: "Bandingkan HPP vs harga deal pelanggan" },
     biaya:        { title: "Biaya / Beban", sub: "Biaya operasional (non-HPP) per PT/CV — terpisah dari tagihan supplier" },
     "kas-bank":   { title: "Kas & Bank", sub: "Saldo bank, kas, dan Saldo Flip; mutasi dan pindah saldo" },
+    "dana":       { title: "Dana & Mutasi", sub: "Dana investor, pengajuan pindah dana antar rekening, ACC, dan laporan" },
     "laba-rugi":  { title: "Laba Rugi", sub: "Pendapatan − HPP − Biaya per PT/CV & periode (dari transaksi aktual)" },
     "rekap-supplier": { title: "Rekap Supplier", sub: "Rekap per nomor invoice, riwayat pembayaran, alokasi transfer, rekonsiliasi saldo & PDF A4" },
     "pembayaran-vendor": { title: "Pembayaran Vendor", sub: "Bayar beberapa PO per vendor sekaligus (Keuangan)" },
@@ -628,6 +630,10 @@ function Dashboard({ pin, me, onLogout }) {
 
       {activeTab === "kas-bank" && (
         <KasBankPage />
+      )}
+
+      {activeTab === "dana" && (
+        <DanaPage />
       )}
 
       {activeTab === "insentif-driver" && (
@@ -1030,7 +1036,7 @@ const SIDEBAR_ICON = {
   beranda: "🏠", "rekap-tagih": "💰", kontak: "📇",
   pesanan: "▦", "route-leg": "🧭", drivers: "👤", supplier: "🌿", koordinator: "🧑‍💼",
   kendaraan: "🚙", "master-kapal": "🚢", dokumen: "📄", histori: "🗂️", laporan: "📑", kalkulator: "🧮", selisih: "📊",
-  kompensasi: "🔄", "minta-harga": "📩", pengaturan: "⚙️", "pembayaran-vendor": "🏢", "rekap-supplier": "📊", "insentif-driver": "🎯", "kas-bank": "🏦",
+  kompensasi: "🔄", "minta-harga": "📩", pengaturan: "⚙️", "pembayaran-vendor": "🏢", "rekap-supplier": "📊", "insentif-driver": "🎯", "kas-bank": "🏦", dana: "💸",
   biaya: "🧾", "laba-rugi": "📈", pengguna: "👥", "nama-kembar": "🧬", kpi: "🏅",
 };
 
@@ -1485,7 +1491,7 @@ function CreateSheet({ onClose, onJadwalGab, onInvoiceGab, onInvoiceAsuransi, on
 let CURRENT_ROLE = null;
 let DOC_DEFAULT_STEMPEL = null;   // gambar TTD+stempel+materai bawaan (dimuat sekali oleh Dashboard)
 const roleCanInvoice = () => !CURRENT_ROLE || CURRENT_ROLE === "pemilik" || CURRENT_ROLE === "keuangan";
-const FINANCE_TABS = ["kas-bank", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "pembayaran-vendor", "rekap-supplier", "histori", "dokumen", "laporan"];
+const FINANCE_TABS = ["kas-bank", "dana", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "pembayaran-vendor", "rekap-supplier", "histori", "dokumen", "laporan"];
 const OPS1_TABS = ["pesanan", "minta-harga", "supplier", "kalkulator", "kontak", "kpi"];
 const OPS2_TABS = ["pesanan", "route-leg", "drivers", "koordinator", "kendaraan", "master-kapal", "kontak", "kpi"];
 function tabAllowedForRole(role, key) {
@@ -1527,6 +1533,7 @@ const SIDEBAR_GROUPS = [
   ] },
   { title: "Keuangan", items: [
     { key: "kas-bank", label: "Kas & Bank" },
+    { key: "dana", label: "Dana & Mutasi" },
     { key: "laba-rugi", label: "Laba Rugi" },
   ] },
   { title: "Kerja Saya", items: [

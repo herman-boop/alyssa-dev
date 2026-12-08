@@ -1,0 +1,126 @@
+import asyncio, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+import cashbank
+import dana
+import invoice_pw
+from test_felis_rekon import FakeDB
+
+
+def run(c):
+    return asyncio.run(c)
+
+
+async def _akun(db):
+    bri = await cashbank.create_account(db, "BRI PT (Induk)", "bank", 0)
+    bca = await cashbank.create_account(db, "BCA PT", "bank", 0)
+    her = await cashbank.create_account(db, "BCA Hermansyah", "bank", 0)
+    return bri["id"], bca["id"], her["id"]
+
+
+def test_alur_pengajuan_acc_transfer_dan_saldo():
+    async def go():
+        db = FakeDB()
+        bri, bca, her = await _akun(db)
+        await dana.investor_masuk(db, bri, "Investor A", "300000000", "2026-12-08", "modal kerja", None, "2026-12-08")
+        accs = {a["id"]: a for a in (await cashbank.list_accounts(db))["items"]}
+        assert accs[bri]["saldo"] == 300_000_000
+        r = await dana.create_request(db, bri, bca, "100000000", "Bayar supplier HPP", "2026-12-08", "2026-12-08", 1)
+        assert r["status"] == "diajukan" and r["no_dokumen"].startswith("PD/AAL/") and r["diajukan_oleh"] == "Ulpah"
+        # belum ACC: tidak bisa ditransfer
+        try:
+            await dana.konfirmasi_transfer(db, r["id"], "2026-12-08", "0", None, "2026-12-08"); assert False
+        except ValueError as e:
+            assert "di-ACC" in str(e)
+        r = await dana.acc(db, r["id"], "oke")
+        assert r["status"] == "disetujui" and r["acc_oleh"] == "Hermansyah" and r["acc_at"]
+        r = await dana.konfirmasi_transfer(db, r["id"], "2026-12-09", "2500", None, "2026-12-09")
+        assert r["status"] == "ditransfer" and r["transfer"]["biaya_admin"] == 2500
+        accs = {a["id"]: a for a in (await cashbank.list_accounts(db))["items"]}
+        assert accs[bri]["saldo"] == 300_000_000 - 100_000_000 - 2500 and accs[bca]["saldo"] == 100_000_000
+        # tidak bisa diulang
+        try:
+            await dana.konfirmasi_transfer(db, r["id"], "", "0", None, "2026-12-09"); assert False
+        except ValueError:
+            pass
+        assert [x["aksi"] for x in r["riwayat"]] == ["diajukan", "disetujui (ACC)", "ditransfer"]
+
+    run(go())
+
+
+def test_validasi_tolak_batal_dan_saldo_kurang():
+    async def go():
+        db = FakeDB()
+        bri, bca, her = await _akun(db)
+        for kwargs in [dict(from_id=bri, to_id=bri), dict(from_id=bri, to_id="X")]:
+            try:
+                await dana.create_request(db, kwargs["from_id"], kwargs["to_id"], "1000", "x", "", "2026-12-08", 1); assert False
+            except (ValueError, KeyError):
+                pass
+        try:
+            await dana.create_request(db, bri, bca, "1000", "  ", "", "2026-12-08", 1); assert False
+        except ValueError:
+            pass
+        r = await dana.create_request(db, bri, her, "5000000", "Biaya operasional", "", "2026-12-08", 2)
+        r = await dana.acc(db, r["id"])
+        try:
+            await dana.konfirmasi_transfer(db, r["id"], "", "0", None, "2026-12-08"); assert False    # BRI masih Rp 0
+        except ValueError as e:
+            assert "tidak cukup" in str(e)
+        r = await dana.batalkan(db, r["id"], "salah nominal")
+        assert r["status"] == "dibatalkan"
+        r2 = await dana.create_request(db, bri, her, "1000", "y", "", "2026-12-08", 3)
+        try:
+            await dana.tolak(db, r2["id"], ""); assert False
+        except ValueError:
+            pass
+        r2 = await dana.tolak(db, r2["id"], "belum perlu")
+        assert r2["status"] == "ditolak" and r2["ditolak_alasan"] == "belum perlu"
+        try:
+            await dana.acc(db, r2["id"]); assert False
+        except ValueError:
+            pass
+
+    run(go())
+
+
+def test_laporan_periode():
+    async def go():
+        db = FakeDB()
+        bri, bca, her = await _akun(db)
+        await dana.investor_masuk(db, bri, "Investor A", "300000000", "2026-12-01", "", None, "2026-12-01")
+        a = await dana.create_request(db, bri, bca, "100000000", "HPP", "2026-12-02", "2026-12-02", 1)
+        a = await dana.acc(db, a["id"]); await dana.konfirmasi_transfer(db, a["id"], "2026-12-02", "0", None, "2026-12-02")
+        b = await dana.create_request(db, bri, her, "50000000", "Biaya lain", "2026-12-03", "2026-12-03", 2)
+        await dana.acc(db, b["id"])
+        c = await dana.create_request(db, bri, her, "1000", "x", "2026-12-04", "2026-12-04", 3)
+        lap = await dana.laporan(db, "2026-12-01", "2026-12-31")
+        rg = lap["ringkas"]
+        assert rg["investor_masuk"] == 300_000_000 and rg["ditransfer"] == 100_000_000
+        assert rg["disetujui_belum_transfer"] == 50_000_000 and rg["menunggu_acc"] == 1000
+        assert rg["per_tujuan"] == [{"dari": "BRI PT (Induk)", "ke": "BCA PT", "total": 100_000_000}]
+        akun = {x["nama"]: x for x in lap["akun"]}
+        assert akun["BRI PT (Induk)"]["saldo_awal"] == 0 and akun["BRI PT (Induk)"]["saldo_akhir"] == 200_000_000
+        assert akun["BCA PT"]["saldo_akhir"] == 100_000_000
+        assert lap["pengaju"] == "Ulpah" and lap["penyetuju"] == "Hermansyah"
+        # periode lain: tidak ada
+        kosong = await dana.laporan(db, "2027-01-01", "2027-01-31")
+        assert kosong["ringkas"]["investor_masuk"] == 0 and kosong["pengajuan"] == []
+
+    run(go())
+
+
+def test_password_acc_terpisah_dari_password_invoice():
+    async def go():
+        db = FakeDB()
+        ok, _ = await invoice_pw.set_password(db, "invoice123")
+        assert ok and not await invoice_pw.is_set(db, dana.PW_SETTING_ID)
+        ok, _ = await invoice_pw.set_password(db, "dana-acc-1", sid=dana.PW_SETTING_ID, tcoll=dana.PW_TOKENS)
+        assert ok and await invoice_pw.is_set(db, dana.PW_SETTING_ID)
+        kw = dict(sid=dana.PW_SETTING_ID, tcoll=dana.PW_TOKENS, acoll=dana.PW_ATTEMPTS)
+        assert (await invoice_pw.verify(db, "invoice123", "c", **kw))[0] is False      # password invoice tidak bisa ACC
+        assert (await invoice_pw.verify(db, "dana-acc-1", "c", **kw))[0] is True
+        assert (await invoice_pw.verify(db, "dana-acc-1", "c"))[0] is False             # sebaliknya juga
+        assert (await invoice_pw.verify(db, "invoice123", "c"))[0] is True
+
+    run(go())
