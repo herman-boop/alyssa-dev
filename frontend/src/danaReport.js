@@ -84,6 +84,8 @@ export function danaLaporanHtml(lap) {
       <tr><td>Periode</td><td>${p.dari || p.date_from ? fTgl(p.dari || p.date_from) : "Awal"} s/d ${p.sampai || p.date_to ? fTgl(p.sampai || p.date_to) : "Sekarang"}</td></tr>
       <tr><td>Dana investor masuk</td><td>${rp(rg.investor_masuk)}</td></tr>
       <tr><td>Dana ditransfer antar rekening</td><td>${rp(rg.ditransfer)}${rg.biaya_admin ? ` · biaya admin ${rp(rg.biaya_admin)}` : ""}</td></tr>
+      ${rg.imbal_dibayar ? `<tr><td>Imbal hasil investor dibayar</td><td>${rp(rg.imbal_dibayar)}</td></tr>` : ""}
+      ${rg.pokok_dikembalikan ? `<tr><td>Pokok investor dikembalikan</td><td>${rp(rg.pokok_dikembalikan)}</td></tr>` : ""}
       <tr><td>Disetujui, belum ditransfer</td><td>${rp(rg.disetujui_belum_transfer)}</td></tr>
       <tr><td>Menunggu ACC</td><td>${rp(rg.menunggu_acc)}</td></tr>
     </table>

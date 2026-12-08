@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime, timezone
 
 import cashbank
+import investor_loan
 
 REQ = "dana_requests"
 PENGAJU = os.environ.get("DANA_PENGAJU") or "Ulpah"
@@ -148,14 +149,27 @@ async def list_requests(db, status=None):
     return rows
 
 
-async def investor_masuk(db, account_id, investor, amount, tanggal, catatan, bukti_url, today, oleh=PENGAJU):
-    """Dana investor masuk ke rekening (mis. BRI induk). Bukan pendapatan; kategori `dana_investor`."""
+async def investor_masuk(db, account_id, investor, amount, tanggal, catatan, bukti_url, today, oleh=PENGAJU, jenis="modal", rate_pct=None):
+    """Dana investor masuk ke rekening (mis. BRI induk). Bukan pendapatan; kategori `dana_investor`.
+    jenis "pinjaman" -> dibuat jadwal imbal hasil bulanan (investor_loan); "modal" -> hanya dicatat masuk."""
     inv = _s(investor, 80)
     if not inv:
         raise ValueError("Nama investor wajib diisi")
-    ket = f"Dana investor {inv}" + (f" · {_s(catatan, 120)}" if _s(catatan, 120) else "")
+    if jenis not in ("modal", "pinjaman"):
+        raise ValueError("Jenis dana harus modal atau pinjaman")
+    rate = None
+    if jenis == "pinjaman":
+        try:
+            rate = float(rate_pct) if str(rate_pct or "").strip() else investor_loan.RATE_DEFAULT
+        except (TypeError, ValueError):
+            raise ValueError("Imbal hasil (%) tidak valid")
+        if rate <= 0 or rate > 100:
+            raise ValueError("Imbal hasil (%) harus antara 0 dan 100")
+    ket = f"Dana investor {inv} ({jenis})" + (f" · {_s(catatan, 120)}" if _s(catatan, 120) else "")
     doc, _ = await cashbank.add_txn(db, account_id, "masuk", amount, tanggal, ket, today, bukti_url, "dana_investor",
-                                    {"type": "dana_investor", "investor": inv, "oleh": oleh})
+                                    {"type": "dana_investor", "investor": inv, "oleh": oleh, "jenis": jenis})
+    if jenis == "pinjaman":
+        await investor_loan.create_loan(db, inv, account_id, doc["amount"], rate, doc["tanggal"], doc["id"], today)
     return doc
 
 
@@ -197,6 +211,8 @@ async def laporan(db, date_from, date_to):
         awal = _saldo_pada(a, txns, _hari_sebelum(df)) if df else int(a.get("saldo_awal") or 0)
         akhir = _saldo_pada(a, txns, dt or "9999-12-31")
         akun.append({"id": a["id"], "nama": a.get("nama"), "saldo_awal": awal, "saldo_akhir": akhir})
+    imbal = sum(t["amount"] for t in txns if t.get("kategori") == "imbal_investor" and not t.get("void") and inrange(t.get("tanggal")))
+    pokok = sum(t["amount"] for t in txns if t.get("kategori") == "pokok_investor" and not t.get("void") and inrange(t.get("tanggal")))
     per_tujuan = {}
     for r in ditransfer:
         k = (r["from_nama"], r["to_nama"])
@@ -208,6 +224,7 @@ async def laporan(db, date_from, date_to):
         "ringkas": {
             "investor_masuk": sum(t["amount"] for t in investor),
             "ditransfer": sum(r["amount"] for r in ditransfer),
+            "imbal_dibayar": imbal, "pokok_dikembalikan": pokok,
             "biaya_admin": sum(((r.get("transfer") or {}).get("biaya_admin") or 0) for r in ditransfer),
             "menunggu_acc": sum(r["amount"] for r in reqs if r["status"] == "diajukan"),
             "disetujui_belum_transfer": sum(r["amount"] for r in reqs if r["status"] == "disetujui"),

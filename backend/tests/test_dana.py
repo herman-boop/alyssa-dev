@@ -147,3 +147,66 @@ def test_pembayaran_pelanggan_masuk_rekening_dan_void():
         assert accs[bri]["saldo"] == 0
 
     run(go())
+
+
+def test_pinjaman_investor_imbal_4persen_dan_pelunasan():
+    import investor_loan as IL
+
+    async def go():
+        db = FakeDB()
+        bri, bca, her = await _akun(db)
+        await dana.investor_masuk(db, bri, "BIBI SRI", "100000000", "2026-12-07", "", None, "2026-12-07", jenis="pinjaman")
+        await dana.investor_masuk(db, bri, "BIBI SRI", "200000000", "2026-12-08", "", None, "2026-12-08", jenis="pinjaman", rate_pct="4")
+        await dana.investor_masuk(db, bri, "X", "1000", "2026-12-08", "", None, "2026-12-08")       # modal: tanpa jadwal
+        loans = await IL.list_loans(db, "2026-12-08")
+        assert len(loans) == 2
+        l1 = next(x for x in loans if x["principal"] == 100_000_000)
+        assert l1["imbal_bulanan"] == 4_000_000 and l1["jadwal"][0]["status"] == "akan_datang" and l1["n_terutang"] == 0 and l1["rate_pct"] == 4.0
+        # sebelum jatuh tempo tidak bisa dibayar
+        try:
+            await IL.bayar_imbal(db, l1["id"], "2027-01", bri, "", "2026-12-08"); assert False
+        except ValueError as e:
+            assert "Belum jatuh tempo" in str(e)
+        # 7 Jan 2027: jatuh tempo pertama
+        j = (await IL.list_loans(db, "2027-01-07"))[0]["jadwal"]
+        assert j[0]["due"] == "2027-01-07" and j[0]["status"] == "jatuh_tempo" and j[0]["amount"] == 4_000_000
+        v = await IL.bayar_imbal(db, l1["id"], "2027-01", bri, "2027-01-07", "2027-01-07")
+        assert v["imbal_dibayar"] == 4_000_000
+        try:
+            await IL.bayar_imbal(db, l1["id"], "2027-01", bri, "2027-01-07", "2027-01-07"); assert False
+        except ValueError as e:
+            assert "sudah dibayar" in str(e)
+        accs = {a["id"]: a for a in (await cashbank.list_accounts(db))["items"]}
+        assert accs[bri]["saldo"] == 300_001_000 - 4_000_000
+        # biaya masuk Laba Rugi (expenses), satu kali
+        exs = [e async for e in db["expenses"].find({})]
+        assert len(exs) == 1 and exs[0]["kategori"] == "Bunga Investor" and exs[0]["nominal"] == 4_000_000
+        # pelunasan: wajib pemberitahuan dulu, lalu 1 bulan
+        try:
+            await IL.lunasi(db, l1["id"], bri, "2027-02-10", "2027-02-10"); assert False
+        except ValueError as e:
+            assert "Beri tahu" in str(e)
+        await IL.pemberitahuan(db, l1["id"], "2027-01-10", "2027-01-10")
+        try:
+            await IL.lunasi(db, l1["id"], bri, "2027-02-05", "2027-02-05"); assert False
+        except ValueError as e:
+            assert "2027-02-10" in str(e)
+        try:
+            await IL.lunasi(db, l1["id"], bri, "2027-02-10", "2027-02-10"); assert False      # imbal 7 Feb belum dibayar
+        except ValueError as e:
+            assert "2027-02" in str(e)
+        await IL.bayar_imbal(db, l1["id"], "2027-02", bri, "2027-02-07", "2027-02-10")
+        v = await IL.lunasi(db, l1["id"], bri, "2027-02-10", "2027-02-10")
+        assert v["status"] == "lunas"
+        accs = {a["id"]: a for a in (await cashbank.list_accounts(db))["items"]}
+        assert accs[bri]["saldo"] == 300_001_000 - 8_000_000 - 100_000_000
+        assert len([e async for e in db["expenses"].find({})]) == 2          # pokok bukan biaya
+
+    run(go())
+
+
+def test_tambah_bulan_akhir_bulan():
+    import investor_loan as IL
+    assert IL.add_months("2026-12-31", 2) == "2027-02-28"
+    assert IL.add_months("2027-01-31", 1) == "2027-02-28"
+    assert IL.add_months("2026-12-07", 1) == "2027-01-07"
