@@ -110,10 +110,13 @@ def normalize_row(raw):
 
 def row_key(row):
     """Kunci duplikat: unit yang SAMA di rute yang SAMA (unit sama rute beda = perjalanan lain, bukan dobel).
-    Identitas lemah (hanya angka) ikut menyertakan tanggal agar tidak salah menandai ganda."""
+    Identitas lemah (hanya angka) ikut menyertakan tanggal agar tidak salah menandai ganda.
+    Identitas tanpa angka sama sekali (kata/nama jenis) bukan identitas: tidak dipakai menandai duplikat (tetap ada peringatan 'perlu konfirmasi')."""
     ident = nk(row.get("nopol")) or nk(row.get("no_rangka"))
     if not ident:
         return None
+    if not any(ch.isdigit() for ch in ident):
+        return None      # tanpa satu angka pun = nama jenis/merek yang salah terbaca (mis. "PROVIT"), bukan nopol/noka: tidak bisa membuktikan duplikat
     rute = (nk(row.get("asal_kota")), nk(row.get("tujuan_kota")))
     lemah = nk(row.get("no_rangka")).isdigit() and not nk(row.get("nopol"))
     return (ident, rute, row.get("tanggal") or "") if lemah else (ident, rute)
