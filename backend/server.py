@@ -17,6 +17,7 @@ import ship_master  # master kapal (panjang/lebar/tipe)
 import driver_name  # nama driver efektif (BASTK/tracking)
 import invoice_pw  # password cetak invoice (milik pemilik)
 import kompensasi_tagihan  # kelompok rincian kompensasi per No. Invoice
+import dana  # mutasi dana antar rekening + dana investor (pengajuan -> ACC -> transfer)
 import doc_duplikat  # nomor faktur dobel di Histori Dokumen
 import nama_kembar  # gabung nama pelanggan kembar (Langkah 2)
 import customer_name  # nama pelanggan tunggal (kunci & tulisan resmi)
@@ -5442,6 +5443,88 @@ async def kas_transfer(from_id: str = Form(...), to_id: str = Form(...), amount:
 @api_router.post("/admin/kas/txns/{txn_id}/void", dependencies=[Depends(require_admin_pin)])
 async def kas_void(txn_id: str, body: dict = Body(...)):
     return await _cb_guard(cashbank.void_txn(db, txn_id, body.get("alasan")))
+
+
+# ══════════════════════════════════════════════════════
+# DANA & MUTASI (dana.py): dana investor masuk + pindah dana antar rekening dengan pengajuan (Ulpah) -> ACC (Hermansyah, password khusus) -> transfer.
+# ══════════════════════════════════════════════════════
+async def _dana_pw_cek(password: str, request: Request):
+    """ACC / tolak wajib password khusus ACC Dana. Belum diset = ditolak (gerbang ini tidak boleh mati)."""
+    if not await invoice_pw.is_set(db, dana.PW_SETTING_ID):
+        raise HTTPException(400, "Password ACC Dana belum diatur. Atur dulu di halaman Dana & Mutasi.")
+    ok, hasil, sisa = await invoice_pw.verify(db, password or "", _klien(request), sid=dana.PW_SETTING_ID,
+                                             tcoll=dana.PW_TOKENS, acoll=dana.PW_ATTEMPTS)
+    if not ok:
+        raise HTTPException(429 if sisa == 0 else 403, hasil)
+
+
+@api_router.get("/admin/dana", dependencies=[Depends(require_admin_pin)])
+async def dana_overview():
+    return {"pengajuan": await dana.list_requests(db), "investor": [t for t in await dana.investor_list(db) if not t.get("void")],
+            "pengaju": dana.PENGAJU, "penyetuju": dana.PENYETUJU, "pw_set": await invoice_pw.is_set(db, dana.PW_SETTING_ID)}
+
+
+@api_router.post("/admin/dana/pengajuan", dependencies=[Depends(require_admin_pin)])
+async def dana_pengajuan(body: dict = Body(...)):
+    await db.doc_counters.update_one({"_id": "dana"}, {"$inc": {"seq": 1}}, upsert=True)
+    seq = int(((await db.doc_counters.find_one({"_id": "dana"})) or {}).get("seq") or 1)
+    return await _cb_guard(dana.create_request(db, body.get("from_id"), body.get("to_id"), body.get("amount"),
+                                               body.get("keperluan"), body.get("tanggal"), today_wib(), seq))
+
+
+@api_router.post("/admin/dana/{rid}/acc", dependencies=[Depends(require_admin_pin)])
+async def dana_acc(rid: str, request: Request, body: dict = Body(...)):
+    await _dana_pw_cek(body.get("password"), request)
+    return await _cb_guard(dana.acc(db, rid, body.get("catatan") or ""))
+
+
+@api_router.post("/admin/dana/{rid}/tolak", dependencies=[Depends(require_admin_pin)])
+async def dana_tolak(rid: str, request: Request, body: dict = Body(...)):
+    await _dana_pw_cek(body.get("password"), request)
+    return await _cb_guard(dana.tolak(db, rid, body.get("alasan")))
+
+
+@api_router.post("/admin/dana/{rid}/batal", dependencies=[Depends(require_admin_pin)])
+async def dana_batal(rid: str, body: dict = Body(...)):
+    return await _cb_guard(dana.batalkan(db, rid, body.get("alasan")))
+
+
+@api_router.post("/admin/dana/{rid}/transfer", dependencies=[Depends(require_admin_pin)])
+async def dana_transfer(rid: str, tanggal: str = Form(""), biaya_admin: str = Form("0"), bukti: Optional[UploadFile] = File(None)):
+    url, warn = None, None
+    if bukti is not None and bukti.filename:
+        url, warn = _save_upload_soft("dana", rid, bukti, ALLOWED_IMG | ALLOWED_DOC)
+    r = await _cb_guard(dana.konfirmasi_transfer(db, rid, tanggal, biaya_admin, url, today_wib()))
+    return dict(r, bukti_warning=warn)
+
+
+@api_router.post("/admin/dana/investor", dependencies=[Depends(require_admin_pin)])
+async def dana_investor(account_id: str = Form(...), investor: str = Form(...), amount: str = Form(...), tanggal: str = Form(""),
+                        catatan: str = Form(""), bukti: Optional[UploadFile] = File(None)):
+    url, warn = None, None
+    if bukti is not None and bukti.filename:
+        url, warn = _save_upload_soft("dana", account_id, bukti, ALLOWED_IMG | ALLOWED_DOC)
+    t = await _cb_guard(dana.investor_masuk(db, account_id, investor, amount, tanggal, catatan, url, today_wib()))
+    return dict(t, bukti_warning=warn)
+
+
+@api_router.get("/admin/dana/laporan", dependencies=[Depends(require_admin_pin)])
+async def dana_laporan(dari: str = "", sampai: str = ""):
+    return await dana.laporan(db, dari, sampai)
+
+
+@api_router.get("/admin/dana-pw/status", dependencies=[Depends(require_admin_pin)])
+async def dana_pw_status():
+    return {"set": await invoice_pw.is_set(db, dana.PW_SETTING_ID)}
+
+
+@api_router.post("/admin/dana-pw/set", dependencies=[Depends(require_admin_pin)])
+async def dana_pw_set(body: dict = Body(...)):
+    ok, pesan = await invoice_pw.set_password(db, body.get("new_password"), body.get("current_password"), by="dana",
+                                              sid=dana.PW_SETTING_ID, tcoll=dana.PW_TOKENS)
+    if not ok:
+        raise HTTPException(400, pesan)
+    return {"ok": True, "message": pesan}
 
 
 # ══════════════════════════════════════════════════════
