@@ -531,7 +531,7 @@ function Dashboard({ pin, me, onLogout }) {
     biaya:        { title: "Biaya / Beban", sub: "Biaya operasional (non-HPP) per PT/CV — terpisah dari tagihan supplier" },
     "kas-bank":   { title: "Kas & Bank", sub: "Saldo bank, kas, dan Saldo Flip; mutasi dan pindah saldo" },
     "dana":       { title: "Dana & Mutasi", sub: "Dana investor, pengajuan pindah dana antar rekening, ACC, dan laporan" },
-    "rekon-audit": { title: "Rekon-Audit", sub: "Audit pembayaran supplier, rekonsiliasi bank, dan audit Mekari (sistem Felis)" },
+    "rekon-audit": { title: "Rekon-Audit", sub: "Unggah rekening koran BCA (PDF), riwayat impor, dan cari transaksi bank — \"supplier ini sudah saya transfer belum\"" },
     "laba-rugi":  { title: "Laba Rugi", sub: "Pendapatan − HPP − Biaya per PT/CV & periode (dari transaksi aktual)" },
     "rekap-supplier": { title: "Rekap Supplier", sub: "Rekap per nomor invoice, riwayat pembayaran, alokasi transfer, rekonsiliasi saldo & PDF A4" },
     "pembayaran-vendor": { title: "Pembayaran Vendor", sub: "Bayar beberapa PO per vendor sekaligus (Keuangan)" },

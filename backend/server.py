@@ -54,6 +54,7 @@ import riwayat_clear  # clear/arsip Riwayat Pembayaran Supplier — aditif, tanp
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
+import rekon_bank  # Rekon Bank (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi
 import expenses as expenses_mod  # Biaya Umum & Administratif (Fase 3, isolated, terpisah dari HPP)
 import ledger_status  # status tagihan supplier (Belum/Sebagian/Lunas) dari ledger — pure
 import pnl  # Laporan Laba Rugi (Pendapatan − HPP − Biaya) — bagian pure/agregasi
@@ -248,6 +249,10 @@ async def _rekon_startup():
         await rekon_sync.ensure_indexes(db)
     except Exception as e:
         logger.warning(f"[startup] gagal bikin index rekon: {e}")
+    try:
+        await rekon_bank.ensure_indexes(db)
+    except Exception as e:
+        logger.warning(f"[startup] gagal bikin index rekon bank: {e}")
 
 
 @app.on_event("startup")
@@ -5570,6 +5575,70 @@ async def dana_pw_set(body: dict = Body(...)):
     if not ok:
         raise HTTPException(400, pesan)
     return {"ok": True, "message": pesan}
+
+
+# ══════════════════════════════════════════════════════════════════════
+# REKON BANK (rekon_bank.py, port dari Felis): rekening koran BCA (PDF) -> simpan tanpa duplikat -> cari. Tab "Rekon-Audit".
+# ══════════════════════════════════════════════════════════════════════
+def _rb_guard_http(e):
+    if isinstance(e, rekon_bank.KonflikRekening):
+        return HTTPException(409, str(e))
+    if isinstance(e, (rekon_bank.GalatInput, rekon_bank.P.GalatFormat)):
+        return HTTPException(422 if isinstance(e, rekon_bank.P.GalatFormat) else 400, str(e))
+    return None
+
+
+async def _rb_baca(berkas: UploadFile) -> bytes:
+    data = await berkas.read()
+    if len(data) > rekon_bank.P.BATAS_UKURAN:
+        raise HTTPException(413, f"Berkas melebihi {rekon_bank.P.BATAS_UKURAN // 1024 // 1024} MB.")
+    return data
+
+
+@api_router.get("/admin/rekon-bank/entitas", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_entitas():
+    return {"items": rekon_bank.daftar_entitas()}
+
+
+@api_router.post("/admin/rekon-bank/periode", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_periode(berkas: UploadFile = File(...)):
+    """Baca periode & jumlah transaksi TANPA menyimpan apa pun (untuk mengurutkan batch & memeriksa batas)."""
+    try:
+        return await rekon_bank.periksa_berkas(await _rb_baca(berkas), berkas.filename or "berkas.pdf")
+    except Exception as e:
+        h = _rb_guard_http(e)
+        if h:
+            raise h
+        raise
+
+
+@api_router.post("/admin/rekon-bank/unggah", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_unggah(entitas: str = Form(""), berkas: UploadFile = File(...)):
+    try:
+        return await rekon_bank.simpan_unggahan(db, await _rb_baca(berkas), berkas.filename or "berkas.pdf", entitas)
+    except Exception as e:
+        h = _rb_guard_http(e)
+        if h:
+            raise h
+        raise
+
+
+@api_router.get("/admin/rekon-bank/riwayat", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_riwayat(entitas: str = ""):
+    try:
+        return await rekon_bank.riwayat(db, entitas or None)
+    except rekon_bank.GalatInput as e:
+        raise HTTPException(400, str(e))
+
+
+@api_router.get("/admin/rekon-bank/transaksi", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_transaksi(cari: str = "", entitas: str = "", bulan: str = "", tahun: str = "", dari: str = "", sampai: str = "",
+                               hanya_debit: str = "", limit: int = 200, skip: int = 0):
+    try:
+        return await rekon_bank.cari_transaksi(db, {"cari": cari, "entitas": entitas, "bulan": bulan, "tahun": tahun, "dari": dari,
+                                                    "sampai": sampai, "hanya_debit": hanya_debit}, limit, skip)
+    except rekon_bank.GalatInput as e:
+        raise HTTPException(400, str(e))
 
 
 # ══════════════════════════════════════════════════════
