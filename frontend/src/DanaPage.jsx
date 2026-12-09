@@ -20,6 +20,7 @@ export default function DanaPage() {
   const [busy, setBusy] = useState(false);
   const [fi, setFi] = useState({ account_id: "", investor: "", amount: "", tanggal: "", catatan: "", jenis: "pinjaman", rate: "4", file: null });
   const [loans, setLoans] = useState([]);
+  const [kontak, setKontak] = useState([]);       // nama dari menu Pelanggan & Kontak (saran saat mengetik nama investor)
   const [pa, setPa] = useState(null);           // aksi pinjaman { id, mode: "imbal"|"notice"|"lunasi", periode, account_id, tanggal, password }
   const [fp, setFp] = useState({ from_id: "", to_id: "", amount: "", keperluan: "", tanggal: "" });
   const [aksi, setAksi] = useState(null);       // { id, mode: "acc"|"tolak"|"transfer"|"batal", ... }
@@ -39,6 +40,16 @@ export default function DanaPage() {
     }
   }, [headers]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { axios.get(`${API}/admin/contacts`, { headers }).then((r) => setKontak((r.data.items || []).map((c) => c.nama).filter(Boolean))).catch(() => {}); }, [headers]);
+  // Saran nama: investor yang pernah dicatat (otomatis tersimpan lewat dana masuk/pinjaman) lebih dulu, lalu nama dari Kontak.
+  const saranNama = useMemo(() => {
+    const seen = new Set(), out = [];
+    const tambah = (n) => { const t = String(n || "").trim(), k = t.toUpperCase(); if (t && !seen.has(k)) { seen.add(k); out.push(t); } };
+    (data.investor || []).forEach((t) => tambah(t.ref?.investor));
+    loans.forEach((l) => tambah(l.investor));
+    kontak.forEach(tambah);
+    return out;
+  }, [data.investor, loans, kontak]);
 
   const run = async (fn, ok) => {
     setBusy(true); setMsg({ t: "", err: false });
@@ -113,7 +124,8 @@ export default function DanaPage() {
         <div style={{ fontWeight: 800, marginBottom: 8 }}>1. Dana Investor Masuk</div>
         <div style={grid}>
           <div><label style={lbl}>Masuk ke rekening</label><select style={inp} value={fi.account_id} onChange={(e) => setFi({ ...fi, account_id: e.target.value })}><option value="">Pilih…</option>{optRek}</select></div>
-          <div><label style={lbl}>Nama investor</label><input style={inp} value={fi.investor} onChange={(e) => setFi({ ...fi, investor: e.target.value })} /></div>
+          <div><label style={lbl}>Nama investor</label><input style={inp} list="dana-saran-nama" autoComplete="off" value={fi.investor} onChange={(e) => setFi({ ...fi, investor: e.target.value })} placeholder="ketik, nama yang pernah ada muncul" />
+            <datalist id="dana-saran-nama">{saranNama.map((n) => <option key={n} value={n} />)}</datalist></div>
           <div><label style={lbl}>Nominal (Rp)</label><input style={inp} inputMode="numeric" value={fi.amount} onChange={(e) => setFi({ ...fi, amount: e.target.value })} placeholder="300000000" /></div>
           <div><label style={lbl}>Tanggal</label><input style={inp} type="date" value={fi.tanggal} onChange={(e) => setFi({ ...fi, tanggal: e.target.value })} /></div>
           <div><label style={lbl}>Jenis dana</label><select style={inp} value={fi.jenis} onChange={(e) => setFi({ ...fi, jenis: e.target.value })}><option value="pinjaman">Pinjaman (imbal hasil bulanan, pokok dikembalikan)</option><option value="modal">Modal / penyertaan</option></select></div>
