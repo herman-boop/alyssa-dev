@@ -62,7 +62,7 @@ def keterangan_filter(kriteria: dict):
     if k.get("arah"):
         teks.append(("Jenis", "Hanya uang keluar" if k["arah"] == "keluar" else "Hanya uang masuk"))
     if k.get("tautan"):
-        teks.append(("Tautan supplier", "Sudah ditautkan" if k["tautan"] == "sudah" else "Uang keluar yang belum ditautkan"))
+        teks.append(("Tautan supplier", "Sudah ditautkan" if k["tautan"] == "sudah" else "Belum ditautkan"))
     return teks
 
 

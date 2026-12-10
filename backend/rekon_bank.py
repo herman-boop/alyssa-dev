@@ -365,8 +365,6 @@ def _kriteria(kr: dict) -> dict:
     if taut:
         if taut not in ("sudah", "belum"):
             raise GalatInput("Filter tautan hanya boleh 'sudah' atau 'belum'.")
-        if taut == "belum" and out.get("arah") == "masuk":
-            raise GalatInput("'Belum ditautkan' hanya bermakna untuk uang keluar. Pilih jenis 'Semua' atau 'Uang keluar'.")
         out["tautan"] = taut
     return out
 
@@ -418,7 +416,9 @@ async def _saring(db, k: dict):
                 flt["id"] = {"$in": ids}
             else:
                 flt["id"] = {"$nin": ids}
-                flt["debit"] = {"$gt": 0}   # "belum ditautkan" hanya bermakna untuk uang keluar
+                # Tanpa pilihan jenis, "belum ditautkan" berarti uang keluar (kredit pelanggan dan setoran bukan urusan supplier);
+                # pengembalian dana yang belum ditautkan dicari dengan memilih jenis "uang masuk".
+                flt["kredit" if k.get("arah") == "masuk" else "debit"] = {"$gt": 0}
     fp["tanggal"] = None
     return f, fp
 

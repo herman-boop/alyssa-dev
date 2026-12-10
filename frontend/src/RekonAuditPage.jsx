@@ -320,8 +320,9 @@ export default function RekonAuditPage() {
         <div style={{ marginTop: 10, maxWidth: 260 }}>
           <label style={lbl}>Tautan supplier</label>
           <select style={inp} value={f.tautan} onChange={set("tautan")} data-testid="rekon-filter-tautan">
-            <option value="">Semua</option><option value="sudah">Sudah ditautkan</option><option value="belum">Uang keluar yang belum ditautkan</option>
+            <option value="">Semua</option><option value="sudah">Sudah ditautkan</option><option value="belum">Belum ditautkan</option>
           </select>
+          <div style={{ fontSize: 11, color: "#8b949e", marginTop: 3 }}>"Belum ditautkan" menghitung uang keluar. Untuk pengembalian dana yang belum ditautkan, pilih jenis "Uang masuk".</div>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
           <button style={btn("#238636", "#fff")} onClick={cari} disabled={loading} data-testid="rekon-cari-btn">{loading ? "⏳ Mencari…" : "Cari / Terapkan Filter"}</button>
@@ -383,13 +384,14 @@ export default function RekonAuditPage() {
                       <td style={{ ...td, minWidth: 150 }} data-testid="rekon-sel-tautan">
                         {t.tautan ? (
                           <div>
-                            <span style={{ background: "#12261e", border: "1px solid #238636", color: "#3fb950", borderRadius: 999, padding: "2px 8px", fontSize: 11.5, fontWeight: 700 }}>✓ {t.tautan.supplier_nama}</span>
+                            <span style={{ background: "#12261e", border: "1px solid #238636", color: "#3fb950", borderRadius: 999, padding: "2px 8px", fontSize: 11.5, fontWeight: 700 }}>{t.tautan.arah === "masuk" ? "↩ " : "✓ "}{t.tautan.supplier_nama}</span>
+                            {t.tautan.arah === "masuk" ? <div style={{ fontSize: 10.5, color: "#3fb950", marginTop: 2 }}>pengembalian dana</div> : null}
                             <div style={{ fontSize: 11, marginTop: 3 }}>
                               <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer", padding: 0, marginRight: 8 }} onClick={() => bukaAksi("ubah", t)}>Ubah</button>
                               <button style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer", padding: 0 }} onClick={() => bukaAksi("lepas", t)}>Lepas</button>
                             </div>
                           </div>
-                        ) : (t.debit > 0 && t.tanggal ? (
+                        ) : ((t.debit > 0 || t.kredit > 0) && t.tanggal ? (
                           <button style={{ ...btn("#21262d", "#58a6ff"), padding: "4px 10px", fontSize: 11.5, border: "1px solid #30363d" }} onClick={() => bukaAksi("tautkan", t)}>Hubungkan</button>
                         ) : null)}
                       </td>
@@ -414,7 +416,7 @@ export default function RekonAuditPage() {
           <div style={{ ...card, width: "100%", maxWidth: 460, marginBottom: 0, maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontWeight: 800, marginBottom: 4 }}>{aksi.mode === "tautkan" ? "Hubungkan ke supplier" : aksi.mode === "ubah" ? "Ubah supplier" : "Lepas tautan"}</div>
             <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8 }}>
-              {fTgl(aksi.t.tanggal)} · <b style={{ color: "#f85149" }}>{rp(aksi.t.debit)}</b> · {labelEnt(aksi.t.entitas)}
+              {fTgl(aksi.t.tanggal)} · {aksi.t.debit > 0 ? <b style={{ color: "#f85149" }}>− {rp(aksi.t.debit)} (keluar)</b> : <b style={{ color: "#3fb950" }}>+ {rp(aksi.t.kredit)} (masuk)</b>} · {labelEnt(aksi.t.entitas)}
               <div style={{ marginTop: 2 }}>{aksi.t.keterangan}</div>
             </div>
             {aksi.t.tautan ? <div style={{ fontSize: 12, marginBottom: 8 }}>Sekarang: <b>{aksi.t.tautan.supplier_nama}</b> <span style={{ color: "#8b949e" }}>({aksi.t.tautan.supplier_id})</span></div> : null}
@@ -435,7 +437,7 @@ export default function RekonAuditPage() {
             ) : null}
             {aksi.mode === "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Catatan (opsional)</label><input style={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={300} placeholder="mis. DP unit B 1234 XX" /></>) : null}
             {aksi.mode !== "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Alasan (wajib)</label><input style={inp} value={alasan} onChange={(e) => setAlasan(e.target.value)} maxLength={300} placeholder={aksi.mode === "ubah" ? "mis. salah pilih supplier" : "mis. salah transaksi"} data-testid="rekon-alasan" /></>) : null}
-            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Tautan ini hanya bukti. Tagihan, pembayaran, dan sisa transfer supplier tidak berubah.</div>
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Tautan ini hanya bukti{aksi.t.kredit > 0 && !(aksi.t.debit > 0) ? " (uang masuk dicatat sebagai pengembalian dana dari supplier ini)" : ""}. Tagihan, pembayaran, dan sisa transfer supplier tidak berubah.</div>
             {galatAksi ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 8 }} data-testid="rekon-galat-aksi">{galatAksi}</div> : null}
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : "Simpan"}</button>

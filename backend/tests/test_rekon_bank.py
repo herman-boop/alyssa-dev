@@ -423,5 +423,3 @@ def test_filter_jenis_transaksi_keluar_masuk_dan_pengembalian_dana(db):
     assert run(RB.cari_transaksi(db, {"arah": "masuk"}))["ringkasan"]["jumlah"] == 2            # pengembalian + setoran tunai
     with pytest.raises(RB.GalatInput):
         run(RB.cari_transaksi(db, {"arah": "dua-duanya"}))                                       # nilai asing ditolak, bukan jatuh ke Semua
-    with pytest.raises(RB.GalatInput):
-        run(RB.cari_transaksi(db, {"arah": "masuk", "tautan": "belum"}))                         # 'belum ditautkan' hanya untuk uang keluar
