@@ -1,6 +1,7 @@
-/* Tab Rekon-Audit (Tahap 1, port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, dan pencarian transaksi.
+/* Tab Rekon-Audit (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi, dan (Tahap 2)
+   menautkan transfer keluar ke supplier SEBAGAI BUKTI. Tautan tidak mengubah tagihan, pembayaran, atau sisa transfer supplier.
    Jawaban yang dicari: "supplier ini sudah saya transfer belum". Pencarian adalah alur utama; pencocokan tagihan & Audit Mekari
-   masih di Felis (Tahap 2/3).
+   masih di Felis (Tahap 3).
 
    Dua hal yang tidak boleh dilonggarkan:
    - Hasil KOSONG tidak pernah dinyatakan "belum dibayar": nama di keterangan bank sering berbeda dari nama resmi supplier.
@@ -25,7 +26,7 @@ const btn = (bg, fg) => ({ padding: "9px 16px", borderRadius: 8, border: "none",
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 };
 const th = { textAlign: "left", fontSize: 11, color: "#8b949e", fontWeight: 700, padding: "6px 8px", borderBottom: "1px solid #30363d", whiteSpace: "nowrap" };
 const td = { fontSize: 12.5, padding: "6px 8px", borderBottom: "1px solid #21262d", verticalAlign: "top" };
-const KOSONG = { cari: "", entitas: "", bulan: "", tahun: "", dari: "", sampai: "", hanya_debit: false };
+const KOSONG = { cari: "", entitas: "", bulan: "", tahun: "", dari: "", sampai: "", hanya_debit: false, tautan: "" };
 
 export default function RekonAuditPage() {
   const headers = { "x-admin-pin": typeof window !== "undefined" ? (localStorage.getItem("aal_admin_pin") || "") : "" };
@@ -100,7 +101,7 @@ export default function RekonAuditPage() {
   };
 
   /* ───────── pencarian ───────── */
-  const params = (kr) => ({ cari: kr.cari, entitas: kr.entitas, bulan: kr.bulan, tahun: kr.tahun, dari: kr.dari, sampai: kr.sampai, hanya_debit: kr.hanya_debit ? "1" : "" });
+  const params = (kr) => ({ cari: kr.cari, entitas: kr.entitas, bulan: kr.bulan, tahun: kr.tahun, dari: kr.dari, sampai: kr.sampai, hanya_debit: kr.hanya_debit ? "1" : "", tautan: kr.tautan });
 
   const cari = async () => {
     const kr = { ...f, cari: f.cari.replace(/\s+/g, " ").trim() };   // spasi ganda dirapatkan: pencocokan harfiah
@@ -135,6 +136,60 @@ export default function RekonAuditPage() {
   const kosongkan = () => { giliran.current += 1; setF(KOSONG); setBerlaku(null); setHasil(null); setGalat(""); setLoading(false); };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const labelEnt = (k) => entitas.find((x) => x.kode === k)?.label || k;
+
+  /* ───────── tautan ke supplier (bukti saja) ───────── */
+  const [aksi, setAksi] = useState(null);            // { mode: "tautkan"|"ubah"|"lepas", t }
+  const [qSup, setQSup] = useState("");
+  const [opsi, setOpsi] = useState([]);
+  const [pilih, setPilih] = useState(null);          // supplier terpilih {id, nama}
+  const [alasan, setAlasan] = useState("");
+  const [catatan, setCatatan] = useState("");
+  const [sibuk, setSibuk] = useState(false);
+  const [galatAksi, setGalatAksi] = useState("");
+
+  const bukaAksi = (mode, t) => { setAksi({ mode, t }); setQSup(""); setOpsi([]); setPilih(null); setAlasan(""); setCatatan(""); setGalatAksi(""); };
+  const tutupAksi = () => { if (!sibuk) setAksi(null); };
+
+  useEffect(() => {
+    if (!aksi || aksi.mode === "lepas") return undefined;
+    let batal = false;
+    const t = setTimeout(async () => {
+      try {
+        const r = await axios.get(`${API}/admin/rekon-bank/supplier`, { headers, params: { q: qSup } });
+        if (!batal) setOpsi(r.data.items || []);
+      } catch (e) { if (!batal) setGalatAksi(detail(e)); }
+    }, 250);
+    return () => { batal = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aksi, qSup]);
+
+  const setTautanLokal = (id, tautan) => setHasil((h) => h && ({
+    ...h,
+    items: h.items.map((x) => (x.id === id ? { ...x, tautan } : x)),
+    pending: h.pending ? { ...h.pending, items: h.pending.items.map((x) => (x.id === id ? { ...x, tautan } : x)) } : h.pending,
+  }));
+
+  const kirimAksi = async () => {
+    if (!aksi) return;
+    const { mode, t } = aksi;
+    if (mode !== "lepas" && !pilih) { setGalatAksi("Pilih supplier dari daftar dulu."); return; }
+    if (mode !== "tautkan" && !alasan.trim()) { setGalatAksi("Alasan wajib diisi."); return; }
+    setSibuk(true); setGalatAksi("");
+    try {
+      if (mode === "tautkan") {
+        const r = await axios.post(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, catatan }, { headers });
+        setTautanLokal(t.id, r.data);
+      } else if (mode === "ubah") {
+        const r = await axios.patch(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, alasan }, { headers });
+        setTautanLokal(t.id, r.data);
+      } else {
+        await axios.delete(`${API}/admin/rekon-bank/tautan/${encodeURIComponent(t.id)}`, { headers, params: { alasan } });
+        setTautanLokal(t.id, null);
+      }
+      setAksi(null);
+    } catch (e) { setGalatAksi(detail(e)); }
+    finally { setSibuk(false); }
+  };
 
   const ring = hasil?.ringkasan; const pend = hasil?.pending;
 
@@ -222,6 +277,12 @@ export default function RekonAuditPage() {
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, marginTop: 10 }}>
           <input type="checkbox" checked={f.hanya_debit} onChange={set("hanya_debit")} /> Hanya uang keluar (debit)
         </label>
+        <div style={{ marginTop: 10, maxWidth: 260 }}>
+          <label style={lbl}>Tautan supplier</label>
+          <select style={inp} value={f.tautan} onChange={set("tautan")} data-testid="rekon-filter-tautan">
+            <option value="">Semua</option><option value="sudah">Sudah ditautkan</option><option value="belum">Uang keluar yang belum ditautkan</option>
+          </select>
+        </div>
         <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
           <button style={btn("#238636", "#fff")} onClick={cari} disabled={loading} data-testid="rekon-cari-btn">{loading ? "⏳ Mencari…" : "Cari / Terapkan Filter"}</button>
           <button style={btn("#30363d", "#e6edf3")} onClick={kosongkan}>Kosongkan</button>
@@ -232,7 +293,7 @@ export default function RekonAuditPage() {
       {hasil && berlaku ? (
         <div style={card} data-testid="rekon-hasil">
           <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 8 }}>
-            Filter berlaku: {[berlaku.cari && `“${berlaku.cari}”`, berlaku.entitas && labelEnt(berlaku.entitas), berlaku.bulan && namaBulan(berlaku.bulan), berlaku.tahun, berlaku.dari && `dari ${fTgl(berlaku.dari)}`, berlaku.sampai && `s/d ${fTgl(berlaku.sampai)}`, berlaku.hanya_debit && "uang keluar saja"].filter(Boolean).join(" · ") || "tanpa filter (semua)"}
+            Filter berlaku: {[berlaku.cari && `“${berlaku.cari}”`, berlaku.entitas && labelEnt(berlaku.entitas), berlaku.bulan && namaBulan(berlaku.bulan), berlaku.tahun, berlaku.dari && `dari ${fTgl(berlaku.dari)}`, berlaku.sampai && `s/d ${fTgl(berlaku.sampai)}`, berlaku.hanya_debit && "uang keluar saja", berlaku.tautan === "sudah" && "sudah ditautkan", berlaku.tautan === "belum" && "belum ditautkan"].filter(Boolean).join(" · ") || "tanpa filter (semua)"}
           </div>
 
           {pend && pend.jumlah > 0 ? (
@@ -264,7 +325,7 @@ export default function RekonAuditPage() {
           ) : (
             <div style={{ overflowX: "auto" }}>
               <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 620 }}>
-                <thead><tr>{["Tanggal", "Keterangan", "Debit", "Kredit", "Saldo"].map((h) => <th key={h} style={th}>{h}</th>)}{!berlaku.entitas ? <th style={th}>Rekening</th> : null}</tr></thead>
+                <thead><tr>{["Tanggal", "Keterangan", "Debit", "Kredit", "Saldo", "Supplier"].map((h) => <th key={h} style={th}>{h}</th>)}{!berlaku.entitas ? <th style={th}>Rekening</th> : null}</tr></thead>
                 <tbody>
                   {hasil.items.map((t) => (
                     <tr key={t.id}>
@@ -273,6 +334,19 @@ export default function RekonAuditPage() {
                       <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap", color: t.debit ? "#f85149" : undefined }}>{t.debit ? rp(t.debit) : ""}</td>
                       <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap", color: t.kredit ? "#3fb950" : undefined }}>{t.kredit ? rp(t.kredit) : ""}</td>
                       <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{t.saldo == null ? "" : rp(t.saldo)}</td>
+                      <td style={{ ...td, minWidth: 150 }} data-testid="rekon-sel-tautan">
+                        {t.tautan ? (
+                          <div>
+                            <span style={{ background: "#12261e", border: "1px solid #238636", color: "#3fb950", borderRadius: 999, padding: "2px 8px", fontSize: 11.5, fontWeight: 700 }}>✓ {t.tautan.supplier_nama}</span>
+                            <div style={{ fontSize: 11, marginTop: 3 }}>
+                              <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer", padding: 0, marginRight: 8 }} onClick={() => bukaAksi("ubah", t)}>Ubah</button>
+                              <button style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer", padding: 0 }} onClick={() => bukaAksi("lepas", t)}>Lepas</button>
+                            </div>
+                          </div>
+                        ) : (t.debit > 0 && t.tanggal ? (
+                          <button style={{ ...btn("#21262d", "#58a6ff"), padding: "4px 10px", fontSize: 11.5, border: "1px solid #30363d" }} onClick={() => bukaAksi("tautkan", t)}>Hubungkan</button>
+                        ) : null)}
+                      </td>
                       {!berlaku.entitas ? <td style={td}>{labelEnt(t.entitas)}</td> : null}
                     </tr>
                   ))}
@@ -289,9 +363,45 @@ export default function RekonAuditPage() {
         </div>
       ) : null}
 
-      {/* ── Belum dipindah (Tahap 2/3) ── */}
+      {aksi ? (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }} onClick={tutupAksi} data-testid="rekon-modal-tautan">
+          <div style={{ ...card, width: "100%", maxWidth: 460, marginBottom: 0, maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontWeight: 800, marginBottom: 4 }}>{aksi.mode === "tautkan" ? "Hubungkan ke supplier" : aksi.mode === "ubah" ? "Ubah supplier" : "Lepas tautan"}</div>
+            <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8 }}>
+              {fTgl(aksi.t.tanggal)} · <b style={{ color: "#f85149" }}>{rp(aksi.t.debit)}</b> · {labelEnt(aksi.t.entitas)}
+              <div style={{ marginTop: 2 }}>{aksi.t.keterangan}</div>
+            </div>
+            {aksi.t.tautan ? <div style={{ fontSize: 12, marginBottom: 8 }}>Sekarang: <b>{aksi.t.tautan.supplier_nama}</b> <span style={{ color: "#8b949e" }}>({aksi.t.tautan.supplier_id})</span></div> : null}
+            {aksi.mode !== "lepas" ? (
+              <>
+                <label style={lbl}>Cari supplier (dari Master Supplier)</label>
+                <input style={inp} value={qSup} onChange={(e) => setQSup(e.target.value)} placeholder="ketik nama supplier" autoFocus data-testid="rekon-cari-supplier" />
+                <div style={{ maxHeight: 190, overflowY: "auto", border: "1px solid #30363d", borderRadius: 8, marginTop: 6 }}>
+                  {opsi.map((o) => (
+                    <div key={o.id} onClick={() => setPilih(o)} style={{ padding: "7px 10px", cursor: "pointer", fontSize: 13, background: pilih?.id === o.id ? "#1f3a5f" : "transparent", borderBottom: "1px solid #21262d" }}>
+                      {o.nama} <span style={{ color: "#8b949e", fontSize: 11 }}>· {o.id}</span>
+                    </div>
+                  ))}
+                  {!opsi.length ? <div style={{ padding: 10, fontSize: 12, color: "#8b949e" }}>Tidak ada supplier yang cocok.</div> : null}
+                </div>
+                {pilih ? <div style={{ fontSize: 12.5, marginTop: 6 }}>Dipilih: <b>{pilih.nama}</b> <span style={{ color: "#8b949e" }}>({pilih.id})</span></div> : null}
+              </>
+            ) : null}
+            {aksi.mode === "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Catatan (opsional)</label><input style={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={300} placeholder="mis. DP unit B 1234 XX" /></>) : null}
+            {aksi.mode !== "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Alasan (wajib)</label><input style={inp} value={alasan} onChange={(e) => setAlasan(e.target.value)} maxLength={300} placeholder={aksi.mode === "ubah" ? "mis. salah pilih supplier" : "mis. salah transaksi"} data-testid="rekon-alasan" /></>) : null}
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Tautan ini hanya bukti. Tagihan, pembayaran, dan sisa transfer supplier tidak berubah.</div>
+            {galatAksi ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 8 }} data-testid="rekon-galat-aksi">{galatAksi}</div> : null}
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : "Simpan"}</button>
+              <button style={btn("#30363d", "#e6edf3")} onClick={tutupAksi} disabled={sibuk}>Batal</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ── Belum dipindah (Tahap 3) ── */}
       <div style={{ ...card, fontSize: 12.5, color: "#8b949e" }}>
-        <b style={{ color: "#e6edf3" }}>Belum dipindah ke sini:</b> pencocokan pembayaran supplier dengan tagihan, Audit Mekari, dan cetak laporan PDF masih berjalan di Felis (login terpisah).
+        <b style={{ color: "#e6edf3" }}>Belum dipindah ke sini:</b> pencocokan otomatis dengan tagihan, Audit Mekari, dan cetak laporan PDF masih berjalan di Felis (login terpisah).
         {" "}<a href={`${FELIS}/#/audit`} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff" }}>Audit Pembayaran Supplier ↗</a>
         {" · "}<a href={`${FELIS}/#/mekari`} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff" }}>Audit Mekari ↗</a>
       </div>

@@ -5,6 +5,7 @@ import { isBankFee } from "./rekonReportData";
 import { htmlKePng, bagikanPng } from "./PenawaranCetak";
 import SupplierFinance from "./SupplierFinance";
 import RekonLaporan from "./RekonLaporan";
+import SupplierBuktiBank from "./SupplierBuktiBank";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 const API = `${BACKEND_URL}/api`;
@@ -1508,6 +1509,7 @@ export default function SupplierPage() {
           {/* ═══ TAB PEMBAYARAN ═══ */}
           {tab === "pembayaran" && (
             <div>
+              <SupplierBuktiBank key={selected.id} supplierId={selected.id} headers={headers} api={API} />
               {unpaidJobs.length === 0 ? (
                 <div style={{ textAlign: "center", padding: 40, color: C.mute, background: C.card, border: `1px solid ${C.line}`, borderRadius: 14 }}>🎉 Semua tagihan supplier ini sudah lunas.</div>
               ) : (
