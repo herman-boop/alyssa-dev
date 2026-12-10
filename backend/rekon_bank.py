@@ -354,7 +354,13 @@ def _kriteria(kr: dict) -> dict:
     if out.get("dari") and out.get("sampai") and out["dari"] > out["sampai"]:
         # Database menganggapnya sah dan mengembalikan kosong; kosong di sini terbaca "belum dibayar".
         raise GalatInput("Rentang tanggal terbalik: 'Dari' lebih besar dari 'Sampai'.")
-    out["hanya_debit"] = str(kr.get("hanya_debit") or "").lower() in ("1", "true", "ya", "on")
+    arah = str(kr.get("arah") or "").strip().lower()
+    if not arah and str(kr.get("hanya_debit") or "").lower() in ("1", "true", "ya", "on"):
+        arah = "keluar"   # parameter lama (kotak centang "hanya uang keluar") tetap dipahami
+    if arah:
+        if arah not in ("keluar", "masuk"):
+            raise GalatInput("Jenis transaksi hanya boleh 'keluar' atau 'masuk'.")
+        out["arah"] = arah
     taut = str(kr.get("tautan") or "").strip().lower()
     if taut:
         if taut not in ("sudah", "belum"):
@@ -374,8 +380,10 @@ def _filter(k: dict, dengan_tanggal: bool) -> dict:
     if k.get("cari"):
         pola = r"\s+".join(re.escape(w) for w in k["cari"].split(" "))
         f["$or"] = [{"keterangan": {"$regex": pola, "$options": "i"}}, {"referensi": {"$regex": pola, "$options": "i"}}]
-    if k.get("hanya_debit"):
+    if k.get("arah") == "keluar":
         f["debit"] = {"$gt": 0}
+    elif k.get("arah") == "masuk":
+        f["kredit"] = {"$gt": 0}   # mis. pengembalian dana dari supplier
     if dengan_tanggal:
         cond = {}
         if k.get("tahun") is not None or k.get("bulan") is not None:
@@ -397,12 +405,8 @@ async def _ringkas(db, f):
     return {"jumlah": n, "debit": round(d, 2), "kredit": round(kr, 2), "net": round(kr - d, 2)}
 
 
-async def cari_transaksi(db, kr: dict, limit: int = 200, skip: int = 0):
-    """Daftar utama = transaksi BERTANGGAL yang cocok. Baris PEND (tanggal kosong) ditarik TERPISAH dengan kriteria sama
-    minus tanggal, dan SELALU dikembalikan: filter tanggal membuangnya diam-diam padahal itu pergerakan paling baru."""
-    k = _kriteria(kr)
-    limit = max(1, min(int(limit or 200), 500))
-    skip = max(0, int(skip or 0))
+async def _saring(db, k: dict):
+    """Filter Mongo untuk daftar utama (bertanggal) dan untuk blok PEND (kriteria sama minus tanggal)."""
     f = _filter(k, dengan_tanggal=True)
     fp = _filter(k, dengan_tanggal=False)
     if k.get("tautan"):
@@ -412,13 +416,47 @@ async def cari_transaksi(db, kr: dict, limit: int = 200, skip: int = 0):
                 flt["id"] = {"$in": ids}
             else:
                 flt["id"] = {"$nin": ids}
-                flt["debit"] = {"$gt": 0}   # "belum ditautkan" hanya bermakna untuk uang keluar
+                # Tanpa pilihan jenis, "belum ditautkan" berarti uang keluar (kredit pelanggan dan setoran bukan urusan supplier);
+                # pengembalian dana yang belum ditautkan dicari dengan memilih jenis "uang masuk".
+                flt["kredit" if k.get("arah") == "masuk" else "debit"] = {"$gt": 0}
+    fp["tanggal"] = None
+    return f, fp
+
+
+def _ringkas_kriteria(k: dict) -> dict:
+    return {x: v for x, v in k.items() if v not in (None, "", False)}
+
+
+async def cari_transaksi(db, kr: dict, limit: int = 200, skip: int = 0):
+    """Daftar utama = transaksi BERTANGGAL yang cocok. Baris PEND (tanggal kosong) ditarik TERPISAH dengan kriteria sama
+    minus tanggal, dan SELALU dikembalikan: filter tanggal membuangnya diam-diam padahal itu pergerakan paling baru."""
+    k = _kriteria(kr)
+    limit = max(1, min(int(limit or 200), 500))
+    skip = max(0, int(skip or 0))
+    f, fp = await _saring(db, k)
     ringkasan = await _ringkas(db, f)
     items = [d async for d in db[TXNS].find(f, {"_id": 0}).sort([("tanggal", -1), ("berkas_sumber", 1), ("baris_sumber", 1)])
              .skip(skip).limit(limit)]
-    fp["tanggal"] = None
     pend_items = [d async for d in db[TXNS].find(fp, {"_id": 0}).sort([("created_at", -1)]).limit(500)]
     pend = await _ringkas(db, fp)
-    return {"kriteria": {x: v for x, v in k.items() if v not in (None, "", False)}, "items": items, "ringkasan": ringkasan,
+    return {"kriteria": _ringkas_kriteria(k), "items": items, "ringkasan": ringkasan,
             "ada_lagi": skip + len(items) < ringkasan["jumlah"], "skip": skip,
             "pending": {"items": pend_items, **pend}, "menyaring_tanggal": menyaring_tanggal(k)}
+
+
+BATAS_LAPORAN = 20000
+
+
+async def semua_transaksi(db, kr: dict, batas: int = BATAS_LAPORAN):
+    """SELURUH transaksi yang cocok (untuk laporan PDF), urut tanggal naik. Tidak pernah memotong diam-diam:
+    laporan yang tampak lengkap padahal terpotong lebih berbahaya daripada tidak ada laporan."""
+    k = _kriteria(kr)
+    f, fp = await _saring(db, k)
+    ringkasan = await _ringkas(db, f)
+    if ringkasan["jumlah"] > batas:
+        raise GalatInput(f"Terlalu banyak transaksi untuk satu laporan ({ringkasan['jumlah']:,}; batas {batas:,}). Persempit filternya "
+                         "(kata kunci, bulan, atau rentang tanggal).".replace(",", "."))
+    items = [d async for d in db[TXNS].find(f, {"_id": 0}).sort([("tanggal", 1), ("berkas_sumber", 1), ("baris_sumber", 1)])]
+    pend_items = [d async for d in db[TXNS].find(fp, {"_id": 0}).sort([("created_at", -1)]).limit(500)]
+    pend = await _ringkas(db, fp)
+    return {"kriteria": _ringkas_kriteria(k), "items": items, "ringkasan": ringkasan, "pending": {"items": pend_items, **pend}}

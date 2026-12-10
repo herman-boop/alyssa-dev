@@ -1,6 +1,7 @@
 /* Panel kecil di halaman Supplier: transfer bank yang sudah ditautkan ke supplier ini lewat menu Rekon-Audit.
    HANYA bukti: tidak mengubah tagihan, pembayaran, atau sisa transfer. Total dipisah per rekening (PT / CV) karena
-   kedua perusahaan membayar sebagian supplier yang sama dari rekening berbeda. Dimuat saat dibuka, bukan saat halaman dibuka. */
+   kedua perusahaan membayar sebagian supplier yang sama dari rekening berbeda. Uang keluar, pengembalian (uang masuk), dan
+   bersihnya ditampilkan terpisah. Dimuat saat dibuka, bukan saat halaman dibuka. */
 import { useState } from "react";
 import axios from "axios";
 
@@ -24,7 +25,7 @@ export default function SupplierBuktiBank({ supplierId, headers, api }) {
       onToggle={(e) => { if (e.target.open) muat(); }} data-testid="sup-bukti-bank">
       <summary style={{ cursor: "pointer", fontWeight: 800, fontSize: 13 }}>🏦 Bukti transfer bank (dari Rekon-Audit)</summary>
       <div style={{ fontSize: 11.5, color: "#8b949e", margin: "6px 0 8px" }}>
-        Transfer keluar yang sudah ditautkan ke supplier ini. Ini bukti saja: tagihan dan sisa transfer di atas tidak berubah. Tautkan dari menu Keuangan → Rekon-Audit.
+        Transfer bank yang sudah ditautkan ke supplier ini (uang keluar dan pengembalian dana). Ini bukti saja: tagihan dan sisa transfer di atas tidak berubah. Tautkan dari menu Keuangan → Rekon-Audit.
       </div>
       {loading ? <div style={{ fontSize: 12 }}>⏳ Memuat…</div> : null}
       {galat ? <div style={{ fontSize: 12, color: "#f85149" }}>{galat}</div> : null}
@@ -36,7 +37,10 @@ export default function SupplierBuktiBank({ supplierId, headers, api }) {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
               {data.total_per_entitas.map((x) => (
                 <div key={x.entitas} style={{ background: "#0d1117", borderRadius: 8, padding: "6px 10px" }}>
-                  <div style={{ fontSize: 10.5, color: "#8b949e" }}>{x.label}</div><b>{rp(x.total)}</b>
+                  <div style={{ fontSize: 10.5, color: "#8b949e" }}>{x.label}</div>
+                  <div style={{ fontSize: 12 }}>Keluar <b style={{ color: "#f85149" }}>{rp(x.keluar)}</b></div>
+                  {x.masuk > 0 ? <div style={{ fontSize: 12 }}>Pengembalian <b style={{ color: "#3fb950" }}>{rp(x.masuk)}</b></div> : null}
+                  {x.masuk > 0 ? <div style={{ fontSize: 12 }}>Bersih <b>{rp(x.bersih)}</b></div> : null}
                 </div>
               ))}
               <div style={{ background: "#0d1117", borderRadius: 8, padding: "6px 10px" }}><div style={{ fontSize: 10.5, color: "#8b949e" }}>Jumlah transfer</div><b>{data.jumlah}</b></div>
@@ -48,7 +52,7 @@ export default function SupplierBuktiBank({ supplierId, headers, api }) {
                     <tr key={t.transaksi_id}>
                       <td style={{ padding: "5px 6px", borderTop: "1px solid #21262d", whiteSpace: "nowrap" }}>{fTgl(t.tanggal)}</td>
                       <td style={{ padding: "5px 6px", borderTop: "1px solid #21262d" }}>{t.keterangan}{t.catatan ? <div style={{ fontSize: 11, color: "#8b949e" }}>{t.catatan}</div> : null}</td>
-                      <td style={{ padding: "5px 6px", borderTop: "1px solid #21262d", textAlign: "right", whiteSpace: "nowrap", color: "#f85149" }}>{rp(t.nominal)}</td>
+                      <td style={{ padding: "5px 6px", borderTop: "1px solid #21262d", textAlign: "right", whiteSpace: "nowrap", color: t.arah === "masuk" ? "#3fb950" : "#f85149" }}>{t.arah === "masuk" ? "+ " : "− "}{rp(t.nominal)}</td>
                       <td style={{ padding: "5px 6px", borderTop: "1px solid #21262d", fontSize: 11, color: "#8b949e" }}>{t.entitas === "CV_ALYSSA_TRANS_UTAMA" ? "CV" : "PT"}</td>
                     </tr>
                   ))}

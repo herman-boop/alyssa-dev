@@ -5,14 +5,15 @@ pembayaran, tidak mengubah sisa transfer, tidak mengubah tagihan. Tautan hanya m
 mana" dan "supplier ini punya bukti transfer apa saja". Mengaktifkan pencatatan otomatis = pekerjaan terpisah.
 
 Koleksi:
-  rekonbank_tautan          {transaksi_id(UNIK), supplier_id, supplier_nama, entitas, tanggal, nominal, status 'aktif'|'dibatalkan',
+  rekonbank_tautan          {transaksi_id(UNIK), supplier_id, supplier_nama, entitas, tanggal, arah 'keluar'|'masuk', nominal, status 'aktif'|'dibatalkan',
                              catatan, oleh, waktu, diubah_oleh, diubah_waktu}
   rekonbank_tautan_riwayat  hanya ditambah: {id, transaksi_id, aksi TAUTKAN|UBAH_SUPPLIER|LEPAS, supplier_id_lama/baru, alasan, oleh, waktu}
 
 Aturan yang dibawa dari Felis (jangan dilonggarkan):
   * Nama tidak pernah menjadi identitas. Yang mengikat `supplier_id` (8 heksadesimal huruf kecil) yang DIPILIH manusia, dan
     id itu harus ada di master supplier. Nama supplier diambil dari master, bukan dari masukan.
-  * Hanya uang keluar (debit > 0) yang bertanggal. Baris PEND belum punya tanggal buku dari BCA: ditolak.
+  * Uang keluar (pembayaran) DAN uang masuk (mis. pengembalian dana dari supplier yang sama) boleh ditautkan, dicatat dengan
+    `arah`. Total keduanya TIDAK dicampur: keluar, masuk, dan bersih ditampilkan terpisah. Baris PEND belum bertanggal: ditolak.
   * Satu transaksi hanya punya satu tautan (kunci unik). Tautan yang dilepas membebaskan transaksinya lagi.
   * Mengubah/melepas wajib beralasan dan selalu meninggalkan riwayat. Mengubah ke supplier yang sama bukan koreksi: ditolak.
   * Entitas (PT/CV) melekat pada transaksinya dan tidak pernah dicampur dalam satu total.
@@ -72,9 +73,18 @@ async def _transaksi(db, transaksi_id):
     return t
 
 
+def arah_dan_nominal(t):
+    """('keluar', debit) atau ('masuk', kredit); None bila keduanya nol (sisa kop yang lolos penguraian, bukan uang)."""
+    if float(t.get("debit") or 0) > 0:
+        return "keluar", float(t["debit"])
+    if float(t.get("kredit") or 0) > 0:
+        return "masuk", float(t["kredit"])
+    return None
+
+
 def layak_ditautkan(t) -> None:
-    if not (float(t.get("debit") or 0) > 0):
-        raise GalatInput("Hanya transaksi uang keluar yang bisa ditautkan ke supplier.")
+    if arah_dan_nominal(t) is None:
+        raise GalatInput("Transaksi tanpa nominal tidak bisa ditautkan ke supplier.")
     if not t.get("tanggal"):
         raise GalatInput("Transaksi ini belum dibukukan BCA (PEND) sehingga belum punya tanggal. "
                          "Unggah mutasi berikutnya dulu supaya tanggalnya terisi.")
@@ -89,7 +99,7 @@ async def _catat(db, transaksi_id, aksi, lama, baru, alasan, oleh):
 def _publik(d):
     if not d:
         return None
-    return {k: d.get(k) for k in ("transaksi_id", "supplier_id", "supplier_nama", "entitas", "tanggal", "nominal",
+    return {k: d.get(k) for k in ("transaksi_id", "supplier_id", "supplier_nama", "entitas", "tanggal", "arah", "nominal",
                                   "status", "catatan", "oleh", "waktu", "diubah_oleh", "diubah_waktu")}
 
 
@@ -101,8 +111,9 @@ async def tautkan(db, transaksi_id, supplier_id, oleh="admin", catatan=""):
     if ada and ada.get("status") == "aktif":
         raise Konflik(f"Transaksi ini sudah ditautkan ke {ada.get('supplier_nama')} ({ada.get('supplier_id')}). "
                       "Kalau keliru, pakai Ubah supplier.")
+    arah, nominal = arah_dan_nominal(t)
     dok = {"transaksi_id": t["id"], "supplier_id": sup["id"], "supplier_nama": sup["nama"], "entitas": t.get("entitas"),
-           "tanggal": t["tanggal"], "nominal": float(t["debit"]), "status": "aktif",
+           "tanggal": t["tanggal"], "arah": arah, "nominal": nominal, "status": "aktif",
            "catatan": str(catatan or "").strip()[:300], "oleh": oleh, "waktu": _now()}
     if ada:   # bekas tautan yang dilepas: barisnya tetap memegang kunci unik, jadi dipakai ulang
         await db[TAUTAN].update_one({"transaksi_id": t["id"]}, {"$set": {**dok, "diubah_oleh": None, "diubah_waktu": None}})
@@ -169,10 +180,14 @@ async def bukti_supplier(db, supplier_id):
     items, total = [], {}
     for x in tauts:
         t = peta.get(x["transaksi_id"], {})
-        items.append({**_publik(x), "keterangan": t.get("keterangan"), "referensi": t.get("referensi")})
-        total[x["entitas"]] = round(total.get(x["entitas"], 0) + float(x["nominal"]), 2)
+        arah = x.get("arah") or "keluar"       # tautan lama (sebelum ada arah) selalu uang keluar
+        items.append({**_publik(x), "arah": arah, "keterangan": t.get("keterangan"), "referensi": t.get("referensi")})
+        tt = total.setdefault(x["entitas"], {"keluar": 0.0, "masuk": 0.0})
+        tt[arah] = round(tt[arah] + float(x["nominal"]), 2)
     return {"supplier_id": sid, "jumlah": len(items), "items": items,
-            "total_per_entitas": [{"entitas": k, "label": ENTITAS.get(k, k), "total": v} for k, v in sorted(total.items())]}
+            "total_per_entitas": [{"entitas": k, "label": ENTITAS.get(k, k), "keluar": v["keluar"], "masuk": v["masuk"],
+                                   "bersih": round(v["keluar"] - v["masuk"], 2), "total": v["keluar"]}   # `total` = keluar, untuk klien lama
+                                  for k, v in sorted(total.items())]}
 
 
 async def cari_supplier(db, q="", limit=20):

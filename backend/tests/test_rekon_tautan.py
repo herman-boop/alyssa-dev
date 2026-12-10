@@ -64,7 +64,6 @@ def test_opsi_b_tidak_menyentuh_data_supplier(db):
 
 
 @pytest.mark.parametrize("tid,galat", [
-    ("t2", RB.GalatInput),             # uang masuk
     ("t3", RB.GalatInput),             # PEND: belum bertanggal
     ("tidak-ada", RT.TidakDitemukan),
 ])
@@ -132,7 +131,7 @@ def test_pencarian_menandai_tautan_dan_menyaring_sudah_belum(db):
     sudah = run(RB.cari_transaksi(db, {"tautan": "sudah"}))
     assert [x["id"] for x in sudah["items"]] == ["t1"] and sudah["ringkasan"]["jumlah"] == 1
     belum = run(RB.cari_transaksi(db, {"tautan": "belum"}))
-    assert sorted(x["id"] for x in belum["items"]) == ["t4", "t5"]       # hanya uang keluar bertanggal yang belum tertaut
+    assert sorted(x["id"] for x in belum["items"]) == ["t4", "t5"]       # tanpa pilihan jenis: hanya uang keluar bertanggal
     assert [x["id"] for x in belum["pending"]["items"]] == ["t3"]         # PEND tetap dilaporkan
     with pytest.raises(RB.GalatInput):
         run(RB.cari_transaksi(db, {"tautan": "mungkin"}))
@@ -165,7 +164,7 @@ def test_api_alur_tautkan_ubah_lepas(api):
     r = c.post(f"{base}/tautan", json={"transaksi_id": "t1", "supplier_id": SUP_A})
     assert r.status_code == 200 and r.json()["supplier_nama"] == "AHMAD TAUFDIQ"
     assert c.post(f"{base}/tautan", json={"transaksi_id": "t1", "supplier_id": SUP_B}).status_code == 409
-    assert c.post(f"{base}/tautan", json={"transaksi_id": "t2", "supplier_id": SUP_A}).status_code == 400
+    assert c.post(f"{base}/tautan", json={"transaksi_id": "t3", "supplier_id": SUP_A}).status_code == 400      # PEND
     assert c.post(f"{base}/tautan", json={"transaksi_id": "nope", "supplier_id": SUP_A}).status_code == 404
     assert c.post(f"{base}/tautan", json={"transaksi_id": "t5", "supplier_id": "bukan-id"}).status_code == 400
     assert c.patch(f"{base}/tautan", json={"transaksi_id": "t1", "supplier_id": SUP_B}).status_code == 400   # alasan wajib
@@ -180,3 +179,26 @@ def test_api_alur_tautkan_ubah_lepas(api):
     assert c.delete(f"{base}/tautan/t1", params={"alasan": "batal"}).status_code == 200
     assert c.get(f"{base}/bukti-supplier/{SUP_B}").json()["jumlah"] == 0
     assert len(c.get(f"{base}/tautan/riwayat/t1").json()["items"]) == 3
+
+
+def test_pengembalian_dana_uang_masuk_bisa_ditautkan_ke_supplier_yang_sama(db):
+    run(RT.tautkan(db, "t1", SUP_A)); run(RT.tautkan(db, "t4", SUP_A))             # bayar PT 3.000.000 dan CV 2.000.000
+    run(db[RB.TXNS].insert_one({"id": "r1", "entitas": PT, "tanggal": "2026-11-10", "keterangan": "TRSF E-BANKING CR AHMAD TAUFDIQ PENGEMBALIAN DANA",
+                                "debit": 0.0, "kredit": 500000.0, "saldo": None, "referensi": None, "sidik": "sr1", "berkas_sumber": "x.pdf", "baris_sumber": 9}))
+    t = run(RT.tautkan(db, "r1", SUP_A))
+    assert (t["arah"], t["nominal"]) == ("masuk", 500000.0)
+    assert run(RT.tautkan(db, "t2", SUP_A))["arah"] == "masuk"                      # kredit biasa juga boleh: yang memutuskan manusia
+    b = run(RT.bukti_supplier(db, SUP_A))
+    pt = next(x for x in b["total_per_entitas"] if x["entitas"] == PT); cv = next(x for x in b["total_per_entitas"] if x["entitas"] == CV)
+    assert (pt["keluar"], pt["masuk"], pt["bersih"]) == (3000000.0, 5500000.0, -2500000.0)
+    assert (cv["keluar"], cv["masuk"], cv["bersih"]) == (2000000.0, 0.0, 2000000.0)   # PT dan CV tidak dicampur
+    assert {i["arah"] for i in b["items"]} == {"keluar", "masuk"}
+
+
+def test_pencarian_belum_ditautkan_mengikuti_jenis_transaksi(db):
+    run(RT.tautkan(db, "t2", SUP_A))                                                  # t2 = kredit 5.000.000, sudah tertaut
+    run(db[RB.TXNS].insert_one({"id": "r1", "entitas": PT, "tanggal": "2026-11-10", "keterangan": "CR PENGEMBALIAN", "debit": 0.0, "kredit": 100000.0,
+                                "saldo": None, "referensi": None, "sidik": "sr1", "berkas_sumber": "x.pdf", "baris_sumber": 9}))
+    masuk_belum = run(RB.cari_transaksi(db, {"tautan": "belum", "arah": "masuk"}))
+    assert [x["id"] for x in masuk_belum["items"]] == ["r1"]                          # pengembalian yang belum ditautkan
+    assert [x["id"] for x in run(RB.cari_transaksi(db, {"tautan": "sudah", "arah": "masuk"}))["items"]] == ["t2"]

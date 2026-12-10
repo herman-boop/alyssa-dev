@@ -305,7 +305,7 @@ def test_pencarian_filter_tanggal_tidak_membuang_pend(db):
 def test_pencarian_validasi_dan_hanya_uang_keluar(db):
     est = estatement([("01/10", "TRANSFER A", "100,000.00 DB", "900,000.00"), ("02/10", "SETORAN TUNAI", "500,000.00", "1,400,000.00")])
     run(RB.simpan_unggahan(db, est, "a.pdf", PT))
-    assert run(RB.cari_transaksi(db, {"hanya_debit": "1"}))["ringkasan"]["jumlah"] == 1
+    assert run(RB.cari_transaksi(db, {"hanya_debit": "1"}))["ringkasan"]["jumlah"] == 1   # parameter lama tetap dipahami
     assert run(RB.cari_transaksi(db, {"bulan": 10, "tahun": 2026}))["ringkasan"]["jumlah"] == 2
     assert run(RB.cari_transaksi(db, {"tahun": 2025}))["ringkasan"]["jumlah"] == 0
     with pytest.raises(RB.GalatInput):
@@ -406,3 +406,20 @@ def test_pdf_gabungan_estatement_dan_mutasi_ditolak_dengan_nomor_halaman():
 def test_periksa_campuran_tidak_menolak_satu_jenis():
     e = estatement([("01/10", "TRSF E-BANKING DB", "100,000.00 DB", "900,000.00")])
     P.periksa_campuran(P.baca_baris_pdf(e))   # tidak melempar
+
+
+def test_filter_jenis_transaksi_keluar_masuk_dan_pengembalian_dana(db):
+    est = estatement([("01/10", "TRSF E-BANKING DB SUGENG RIYANTO ANGSURAN", "1,500,000.00 DB", "8,500,000.00"),
+                      ("02/10", "TRSF E-BANKING CR SUGENG RIYANTO PENGEMBALIAN DANA", "300,000.00", "8,800,000.00"),
+                      ("03/10", "SETORAN TUNAI", "200,000.00", "9,000,000.00")])
+    run(RB.simpan_unggahan(db, est, "a.pdf", PT))
+    semua = run(RB.cari_transaksi(db, {"cari": "sugeng"}))
+    keluar = run(RB.cari_transaksi(db, {"cari": "sugeng", "arah": "keluar"}))
+    masuk = run(RB.cari_transaksi(db, {"cari": "sugeng", "arah": "masuk"}))
+    assert semua["ringkasan"]["jumlah"] == 2
+    assert (keluar["ringkasan"]["jumlah"], keluar["ringkasan"]["debit"], keluar["ringkasan"]["kredit"]) == (1, 1500000.0, 0)
+    assert (masuk["ringkasan"]["jumlah"], masuk["ringkasan"]["debit"], masuk["ringkasan"]["kredit"]) == (1, 0, 300000.0)
+    assert "PENGEMBALIAN DANA" in masuk["items"][0]["keterangan"]
+    assert run(RB.cari_transaksi(db, {"arah": "masuk"}))["ringkasan"]["jumlah"] == 2            # pengembalian + setoran tunai
+    with pytest.raises(RB.GalatInput):
+        run(RB.cari_transaksi(db, {"arah": "dua-duanya"}))                                       # nilai asing ditolak, bukan jatuh ke Semua

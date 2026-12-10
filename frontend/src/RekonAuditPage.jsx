@@ -1,7 +1,7 @@
 /* Tab Rekon-Audit (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi, dan (Tahap 2)
    menautkan transfer keluar ke supplier SEBAGAI BUKTI. Tautan tidak mengubah tagihan, pembayaran, atau sisa transfer supplier.
    Jawaban yang dicari: "supplier ini sudah saya transfer belum". Pencarian adalah alur utama; pencocokan tagihan & Audit Mekari
-   masih di Felis (Tahap 3).
+   masih di Felis (Tahap 3b). Laporan PDF dibuat di server dari filter yang SEDANG berlaku (bukan isian formulir yang belum dijalankan).
 
    Dua hal yang tidak boleh dilonggarkan:
    - Hasil KOSONG tidak pernah dinyatakan "belum dibayar": nama di keterangan bank sering berbeda dari nama resmi supplier.
@@ -26,7 +26,7 @@ const btn = (bg, fg) => ({ padding: "9px 16px", borderRadius: 8, border: "none",
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 };
 const th = { textAlign: "left", fontSize: 11, color: "#8b949e", fontWeight: 700, padding: "6px 8px", borderBottom: "1px solid #30363d", whiteSpace: "nowrap" };
 const td = { fontSize: 12.5, padding: "6px 8px", borderBottom: "1px solid #21262d", verticalAlign: "top" };
-const KOSONG = { cari: "", entitas: "", bulan: "", tahun: "", dari: "", sampai: "", hanya_debit: false, tautan: "" };
+const KOSONG = { cari: "", entitas: "", bulan: "", tahun: "", dari: "", sampai: "", arah: "", tautan: "" };
 
 export default function RekonAuditPage() {
   const headers = { "x-admin-pin": typeof window !== "undefined" ? (localStorage.getItem("aal_admin_pin") || "") : "" };
@@ -101,7 +101,7 @@ export default function RekonAuditPage() {
   };
 
   /* ───────── pencarian ───────── */
-  const params = (kr) => ({ cari: kr.cari, entitas: kr.entitas, bulan: kr.bulan, tahun: kr.tahun, dari: kr.dari, sampai: kr.sampai, hanya_debit: kr.hanya_debit ? "1" : "", tautan: kr.tautan });
+  const params = (kr) => ({ cari: kr.cari, entitas: kr.entitas, bulan: kr.bulan, tahun: kr.tahun, dari: kr.dari, sampai: kr.sampai, arah: kr.arah, tautan: kr.tautan });
 
   const cari = async () => {
     const kr = { ...f, cari: f.cari.replace(/\s+/g, " ").trim() };   // spasi ganda dirapatkan: pencocokan harfiah
@@ -191,6 +191,43 @@ export default function RekonAuditPage() {
     finally { setSibuk(false); }
   };
 
+  /* ───────── laporan PDF (dibuat server; memuat SELURUH hasil, bukan satu halaman layar) ───────── */
+  const [pdfSibuk, setPdfSibuk] = useState("");
+  const detailBlob = async (e) => {
+    try { const t = await e?.response?.data?.text?.(); return JSON.parse(t).detail || detail(e); } catch { return detail(e); }
+  };
+  const ambilPdf = async () => {
+    const r = await axios.get(`${API}/admin/rekon-bank/laporan`, { headers, params: params(berlaku), responseType: "blob", timeout: 180000 });
+    const m = /filename="?([^";]+)"?/i.exec(r.headers?.["content-disposition"] || "");
+    return { blob: new Blob([r.data], { type: "application/pdf" }), nama: m ? m[1] : "Rekon-Bank.pdf" };
+  };
+  const simpanPdf = async () => {
+    if (!berlaku || pdfSibuk) return;
+    setPdfSibuk("simpan"); setGalat("");
+    try {
+      const { blob, nama } = await ambilPdf();
+      const url = URL.createObjectURL(blob); const a = document.createElement("a");
+      a.href = url; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { setGalat(await detailBlob(e)); }   // gagal = hasil di layar dibiarkan apa adanya
+    finally { setPdfSibuk(""); }
+  };
+  const cetakPdf = async () => {
+    if (!berlaku || pdfSibuk) return;
+    const w = window.open("", "_blank");   // dibuka SEKARANG (dari klik) supaya tidak diblokir peramban; diisi setelah PDF jadi
+    setPdfSibuk("cetak"); setGalat("");
+    try {
+      const { blob, nama } = await ambilPdf();
+      const url = URL.createObjectURL(blob);
+      if (w) { w.location.href = url; } else {
+        const a = document.createElement("a"); a.href = url; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+        setGalat("Peramban memblokir jendela baru, jadi PDF diunduh. Buka berkasnya lalu cetak dari sana.");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e) { if (w) w.close(); setGalat(await detailBlob(e)); }
+    finally { setPdfSibuk(""); }
+  };
+
   const ring = hasil?.ringkasan; const pend = hasil?.pending;
 
   return (
@@ -274,14 +311,18 @@ export default function RekonAuditPage() {
           <div><label style={lbl}>Dari tanggal</label><input style={inp} type="date" value={f.dari} onChange={set("dari")} /></div>
           <div><label style={lbl}>Sampai tanggal</label><input style={inp} type="date" value={f.sampai} onChange={set("sampai")} /></div>
         </div>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, marginTop: 10 }}>
-          <input type="checkbox" checked={f.hanya_debit} onChange={set("hanya_debit")} /> Hanya uang keluar (debit)
-        </label>
+        <div style={{ marginTop: 10, maxWidth: 260 }}>
+          <label style={lbl}>Jenis transaksi</label>
+          <select style={inp} value={f.arah} onChange={set("arah")} data-testid="rekon-filter-arah">
+            <option value="">Semua (keluar dan masuk)</option><option value="keluar">Uang keluar (debit)</option><option value="masuk">Uang masuk (kredit, mis. pengembalian dana)</option>
+          </select>
+        </div>
         <div style={{ marginTop: 10, maxWidth: 260 }}>
           <label style={lbl}>Tautan supplier</label>
           <select style={inp} value={f.tautan} onChange={set("tautan")} data-testid="rekon-filter-tautan">
-            <option value="">Semua</option><option value="sudah">Sudah ditautkan</option><option value="belum">Uang keluar yang belum ditautkan</option>
+            <option value="">Semua</option><option value="sudah">Sudah ditautkan</option><option value="belum">Belum ditautkan</option>
           </select>
+          <div style={{ fontSize: 11, color: "#8b949e", marginTop: 3 }}>"Belum ditautkan" menghitung uang keluar. Untuk pengembalian dana yang belum ditautkan, pilih jenis "Uang masuk".</div>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
           <button style={btn("#238636", "#fff")} onClick={cari} disabled={loading} data-testid="rekon-cari-btn">{loading ? "⏳ Mencari…" : "Cari / Terapkan Filter"}</button>
@@ -293,7 +334,7 @@ export default function RekonAuditPage() {
       {hasil && berlaku ? (
         <div style={card} data-testid="rekon-hasil">
           <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 8 }}>
-            Filter berlaku: {[berlaku.cari && `“${berlaku.cari}”`, berlaku.entitas && labelEnt(berlaku.entitas), berlaku.bulan && namaBulan(berlaku.bulan), berlaku.tahun, berlaku.dari && `dari ${fTgl(berlaku.dari)}`, berlaku.sampai && `s/d ${fTgl(berlaku.sampai)}`, berlaku.hanya_debit && "uang keluar saja", berlaku.tautan === "sudah" && "sudah ditautkan", berlaku.tautan === "belum" && "belum ditautkan"].filter(Boolean).join(" · ") || "tanpa filter (semua)"}
+            Filter berlaku: {[berlaku.cari && `“${berlaku.cari}”`, berlaku.entitas && labelEnt(berlaku.entitas), berlaku.bulan && namaBulan(berlaku.bulan), berlaku.tahun, berlaku.dari && `dari ${fTgl(berlaku.dari)}`, berlaku.sampai && `s/d ${fTgl(berlaku.sampai)}`, berlaku.arah === "keluar" && "uang keluar saja", berlaku.arah === "masuk" && "uang masuk saja", berlaku.tautan === "sudah" && "sudah ditautkan", berlaku.tautan === "belum" && "belum ditautkan"].filter(Boolean).join(" · ") || "tanpa filter (semua)"}
           </div>
 
           {pend && pend.jumlah > 0 ? (
@@ -309,6 +350,12 @@ export default function RekonAuditPage() {
               </div>
             </div>
           ) : null}
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            <button style={btn("#1f6feb", "#fff")} onClick={simpanPdf} disabled={!!pdfSibuk || loading} data-testid="rekon-simpan-pdf">{pdfSibuk === "simpan" ? "⏳ Membuat PDF…" : "💾 Simpan PDF"}</button>
+            <button style={btn("#30363d", "#e6edf3")} onClick={cetakPdf} disabled={!!pdfSibuk || loading} data-testid="rekon-cetak-pdf">{pdfSibuk === "cetak" ? "⏳ Membuat PDF…" : "🖨️ Cetak"}</button>
+            <span style={{ fontSize: 11.5, color: "#8b949e", alignSelf: "center" }}>Laporan memuat seluruh {ring.jumlah.toLocaleString("id-ID")} transaksi yang cocok, bukan hanya yang tampil.</span>
+          </div>
 
           <div style={{ ...grid, marginBottom: 10 }} data-testid="rekon-ringkasan">
             <div style={{ background: "#0d1117", borderRadius: 8, padding: 10 }}><div style={{ fontSize: 11, color: "#8b949e" }}>Transaksi bertanggal</div><b style={{ fontSize: 16 }}>{ring.jumlah.toLocaleString("id-ID")}</b></div>
@@ -337,13 +384,14 @@ export default function RekonAuditPage() {
                       <td style={{ ...td, minWidth: 150 }} data-testid="rekon-sel-tautan">
                         {t.tautan ? (
                           <div>
-                            <span style={{ background: "#12261e", border: "1px solid #238636", color: "#3fb950", borderRadius: 999, padding: "2px 8px", fontSize: 11.5, fontWeight: 700 }}>✓ {t.tautan.supplier_nama}</span>
+                            <span style={{ background: "#12261e", border: "1px solid #238636", color: "#3fb950", borderRadius: 999, padding: "2px 8px", fontSize: 11.5, fontWeight: 700 }}>{t.tautan.arah === "masuk" ? "↩ " : "✓ "}{t.tautan.supplier_nama}</span>
+                            {t.tautan.arah === "masuk" ? <div style={{ fontSize: 10.5, color: "#3fb950", marginTop: 2 }}>pengembalian dana</div> : null}
                             <div style={{ fontSize: 11, marginTop: 3 }}>
                               <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer", padding: 0, marginRight: 8 }} onClick={() => bukaAksi("ubah", t)}>Ubah</button>
                               <button style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer", padding: 0 }} onClick={() => bukaAksi("lepas", t)}>Lepas</button>
                             </div>
                           </div>
-                        ) : (t.debit > 0 && t.tanggal ? (
+                        ) : ((t.debit > 0 || t.kredit > 0) && t.tanggal ? (
                           <button style={{ ...btn("#21262d", "#58a6ff"), padding: "4px 10px", fontSize: 11.5, border: "1px solid #30363d" }} onClick={() => bukaAksi("tautkan", t)}>Hubungkan</button>
                         ) : null)}
                       </td>
@@ -368,7 +416,7 @@ export default function RekonAuditPage() {
           <div style={{ ...card, width: "100%", maxWidth: 460, marginBottom: 0, maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontWeight: 800, marginBottom: 4 }}>{aksi.mode === "tautkan" ? "Hubungkan ke supplier" : aksi.mode === "ubah" ? "Ubah supplier" : "Lepas tautan"}</div>
             <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8 }}>
-              {fTgl(aksi.t.tanggal)} · <b style={{ color: "#f85149" }}>{rp(aksi.t.debit)}</b> · {labelEnt(aksi.t.entitas)}
+              {fTgl(aksi.t.tanggal)} · {aksi.t.debit > 0 ? <b style={{ color: "#f85149" }}>− {rp(aksi.t.debit)} (keluar)</b> : <b style={{ color: "#3fb950" }}>+ {rp(aksi.t.kredit)} (masuk)</b>} · {labelEnt(aksi.t.entitas)}
               <div style={{ marginTop: 2 }}>{aksi.t.keterangan}</div>
             </div>
             {aksi.t.tautan ? <div style={{ fontSize: 12, marginBottom: 8 }}>Sekarang: <b>{aksi.t.tautan.supplier_nama}</b> <span style={{ color: "#8b949e" }}>({aksi.t.tautan.supplier_id})</span></div> : null}
@@ -389,7 +437,7 @@ export default function RekonAuditPage() {
             ) : null}
             {aksi.mode === "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Catatan (opsional)</label><input style={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={300} placeholder="mis. DP unit B 1234 XX" /></>) : null}
             {aksi.mode !== "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Alasan (wajib)</label><input style={inp} value={alasan} onChange={(e) => setAlasan(e.target.value)} maxLength={300} placeholder={aksi.mode === "ubah" ? "mis. salah pilih supplier" : "mis. salah transaksi"} data-testid="rekon-alasan" /></>) : null}
-            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Tautan ini hanya bukti. Tagihan, pembayaran, dan sisa transfer supplier tidak berubah.</div>
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Tautan ini hanya bukti{aksi.t.kredit > 0 && !(aksi.t.debit > 0) ? " (uang masuk dicatat sebagai pengembalian dana dari supplier ini)" : ""}. Tagihan, pembayaran, dan sisa transfer supplier tidak berubah.</div>
             {galatAksi ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 8 }} data-testid="rekon-galat-aksi">{galatAksi}</div> : null}
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : "Simpan"}</button>
@@ -401,7 +449,7 @@ export default function RekonAuditPage() {
 
       {/* ── Belum dipindah (Tahap 3) ── */}
       <div style={{ ...card, fontSize: 12.5, color: "#8b949e" }}>
-        <b style={{ color: "#e6edf3" }}>Belum dipindah ke sini:</b> pencocokan otomatis dengan tagihan, Audit Mekari, dan cetak laporan PDF masih berjalan di Felis (login terpisah).
+        <b style={{ color: "#e6edf3" }}>Belum dipindah ke sini:</b> pencocokan otomatis dengan tagihan dan Audit Mekari masih berjalan di Felis (login terpisah).
         {" "}<a href={`${FELIS}/#/audit`} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff" }}>Audit Pembayaran Supplier ↗</a>
         {" · "}<a href={`${FELIS}/#/mekari`} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff" }}>Audit Mekari ↗</a>
       </div>
