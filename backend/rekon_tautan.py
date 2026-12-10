@@ -108,7 +108,7 @@ def _publik(d):
     if not d:
         return None
     return {k: d.get(k) for k in ("transaksi_id", "supplier_id", "supplier_nama", "entitas", "tanggal", "arah", "nominal",
-                                  "status", "catatan", "oleh", "waktu", "diubah_oleh", "diubah_waktu")}
+                                  "status", "catatan", "oleh", "waktu", "diubah_oleh", "diubah_waktu", "koreksi")}
 
 
 async def tautkan(db, transaksi_id, supplier_id, oleh="admin", catatan=""):
@@ -146,6 +146,18 @@ async def ubah_supplier(db, transaksi_id, supplier_id, alasan, oleh="admin"):
                                           "diubah_oleh": oleh, "diubah_waktu": _now()}})
     await _catat(db, ada["transaksi_id"], "UBAH_SUPPLIER", ada["supplier_id"], sup["id"], alasan, oleh)
     return _publik(await db[TAUTAN].find_one({"transaksi_id": ada["transaksi_id"]}, {"_id": 0}))
+
+
+async def set_koreksi(db, transaksi_id, koreksi):
+    """Catat (atau hapus, bila None) pembayaran yang dikoreksi oleh pengembalian dana ini, supaya bisa dibatalkan persis."""
+    if koreksi:
+        await db[TAUTAN].update_one({"transaksi_id": transaksi_id}, {"$set": {"koreksi": koreksi}})
+    else:
+        await db[TAUTAN].update_one({"transaksi_id": transaksi_id}, {"$unset": {"koreksi": ""}})
+
+
+async def tautan_aktif(db, transaksi_id):
+    return await db[TAUTAN].find_one({"transaksi_id": str(transaksi_id or ""), "status": "aktif"}, {"_id": 0})
 
 
 async def lepas(db, transaksi_id, alasan, oleh="admin"):

@@ -153,10 +153,15 @@ export default function RekonAuditPage() {
   const [catatBayar, setCatatBayar] = useState(true);                            // catat sebagai pembayaran supplier (uang keluar)
   const [prat, setPrat] = useState(null);                                        // pratinjau pembagian transfer ke unit
   const [infoAksi, setInfoAksi] = useState("");
+  const [kand, setKand] = useState({ items: [], loading: false, galat: "" });    // pembayaran supplier yang mungkin dikembalikan (uang masuk)
+  const [pilihBayar, setPilihBayar] = useState("");                              // id pembayaran yang dipilih untuk dikoreksi
+  const [koreksiOn, setKoreksiOn] = useState(true);                              // koreksi pembayaran saat menghubungkan uang masuk
 
-  const bukaAksi = (mode, t) => { setAksi({ mode, t }); setQSup(""); setOpsi([]); setPilih(null); setAlasan(""); setCatatan(""); setGalatAksi(""); setCentang({}); setPrat(null); setCatatBayar(true); setInfoAksi(""); };
+  const bukaAksi = (mode, t) => { setAksi({ mode, t }); setQSup(""); setOpsi([]); setPilih(null); setAlasan(""); setCatatan(""); setGalatAksi(""); setCentang({}); setPrat(null); setCatatBayar(true); setInfoAksi(""); setKand({ items: [], loading: false, galat: "" }); setPilihBayar(""); setKoreksiOn(true); };
+  const bukaKoreksi = (t) => { bukaAksi("koreksi", t); setPilih({ id: t.tautan.supplier_id, nama: t.tautan.supplier_nama }); };
   const bisaBayar = !!aksi && aksi.mode === "tautkan" && aksi.t.debit > 0 && !aksi.t.biaya_admin;
   const massal = aksi?.massal || null;                                          // daftar id transfer bila Hubungkan banyak sekaligus
+  const bisaKoreksi = !!aksi && !aksi.massal && aksi.t.kredit > 0 && !aksi.t.biaya_admin && (aksi.mode === "tautkan" || aksi.mode === "koreksi");
   const [terpilih, setTerpilih] = useState({});                                 // id transfer yang dicentang di tabel
   const bisaPilih = (t) => !t.tautan && !t.biaya_admin && t.debit > 0 && !!t.tanggal;
   const barisPilih = hasil ? hasil.items.filter((t) => terpilih[t.id] && bisaPilih(t)) : [];
@@ -174,7 +179,7 @@ export default function RekonAuditPage() {
   const tutupAksi = () => { if (!sibuk) setAksi(null); };
 
   useEffect(() => {
-    if (!aksi || aksi.mode === "lepas") return undefined;
+    if (!aksi || aksi.mode === "lepas" || aksi.mode === "koreksi") return undefined;
     let batal = false;
     const t = setTimeout(async () => {
       try {
@@ -190,6 +195,17 @@ export default function RekonAuditPage() {
     return () => { batal = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aksi, qSup]);
+
+  useEffect(() => {
+    if (!bisaKoreksi || !pilih) { setKand({ items: [], loading: false, galat: "" }); setPilihBayar(""); return undefined; }
+    let batal = false;
+    setKand({ items: [], loading: true, galat: "" });
+    axios.get(`${API}/admin/rekon-bank/supplier/${pilih.id}/pembayaran-kembali`, { headers, params: { transaksi_id: aksi.t.id } })
+      .then((r) => { if (batal) return; const it = r.data.items || []; setKand({ items: it, loading: false, galat: "" }); setPilihBayar((it.find((x) => x.saran) || it[0] || {}).id || ""); })
+      .catch((e) => { if (!batal) setKand({ items: [], loading: false, galat: detail(e) }); });
+    return () => { batal = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bisaKoreksi, pilih]);
 
   useEffect(() => {
     setCentang({}); setPrat(null);
@@ -228,10 +244,15 @@ export default function RekonAuditPage() {
     if (!aksi) return;
     const { mode, t } = aksi;
     if (mode !== "lepas" && !pilih) { setGalatAksi("Pilih supplier dari daftar dulu."); return; }
-    if (mode !== "tautkan" && !alasan.trim()) { setGalatAksi("Alasan wajib diisi."); return; }
+    if (mode !== "tautkan" && mode !== "koreksi" && !alasan.trim()) { setGalatAksi("Alasan wajib diisi."); return; }
+    if (mode === "koreksi" && !pilihBayar) { setGalatAksi("Pilih pembayaran yang dikembalikan dulu."); return; }
     setSibuk(true); setGalatAksi("");
     try {
-      if (mode === "tautkan") {
+      if (mode === "koreksi") {
+        const r = await axios.post(`${API}/admin/rekon-bank/tautan/${encodeURIComponent(t.id)}/koreksi`, { pembayaran_id: pilihBayar }, { headers });
+        setTautanLokal(t.id, { ...t.tautan, koreksi: { supplier_id: pilih.id, pembayaran_id: pilihBayar, nominal: r.data.koreksi.nominal } });
+        setInfoAksi(`Pembayaran ${pilih.nama} dikoreksi sebesar ${rp(r.data.koreksi.nominal)}. Total Pembayaran turun dan unit yang uangnya dikembalikan terbuka lagi di halaman supplier.`);
+      } else if (mode === "tautkan") {
         if (massal) {
           const m = await axios.post(`${API}/admin/rekon-bank/tautan/massal`, { transaksi_ids: massal, supplier_id: pilih.id, job_ids: idCentang, catatan }, { headers });
           m.data.items.forEach((x) => setTautanLokal(x.transaksi_id, x.tautan));
@@ -241,13 +262,16 @@ export default function RekonAuditPage() {
           return;
         }
         const bayar = bisaBayar && catatBayar;
-        const r = await axios.post(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, catatan, ...(bayar ? { catat_pembayaran: true, job_ids: idCentang } : {}) }, { headers });
+        const koreksi = bisaKoreksi && koreksiOn && !!pilihBayar;
+        const r = await axios.post(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, catatan, ...(bayar ? { catat_pembayaran: true, job_ids: idCentang } : {}), ...(koreksi ? { pembayaran_kembali_id: pilihBayar } : {}) }, { headers });
         setTautanLokal(t.id, r.data);
         const p = r.data.pembayaran;
         if (p) {
           setInfoAksi(p.status === "perlu_verifikasi"
             ? `Dihubungkan ke ${pilih.nama}, tetapi pembayarannya DITAHAN di "Perlu Verifikasi": ada transfer lain dengan tanggal dan nominal yang sama. ${p.note || ""}`
             : `Tercatat sebagai pembayaran ${pilih.nama} ${rp(p.amount)}. Dibagi ke ${p.units} unit (${rp(p.allocated)})${p.unallocated > 0 ? `; sisa ${rp(p.unallocated)} Belum Dialokasikan` : ""}. ${p.note || ""}`);
+        } else if (r.data.koreksi) {
+          setInfoAksi(`Dihubungkan ke ${pilih.nama} sebagai pengembalian dana ${rp(r.data.koreksi.nominal)} dan pembayaran yang dikembalikan sudah dikoreksi. Total Pembayaran turun dan unitnya terbuka lagi.`);
         } else {
           setInfoAksi(`Dihubungkan ke ${pilih.nama} sebagai bukti saja (pembayaran supplier tidak diubah).`);
         }
@@ -258,11 +282,20 @@ export default function RekonAuditPage() {
       } else {
         const r = await axios.delete(`${API}/admin/rekon-bank/tautan/${encodeURIComponent(t.id)}`, { headers, params: { alasan } });
         setTautanLokal(t.id, null);
-        setInfoAksi(r.data?.pembayaran_dibatalkan ? "Tautan dilepas dan pembayaran supplier yang tercatat dari transfer ini dibatalkan (tagihannya terbuka lagi)." : "Tautan dilepas.");
+        setInfoAksi(r.data?.pembayaran_dibatalkan ? "Tautan dilepas dan pembayaran supplier yang tercatat dari transfer ini dibatalkan (tagihannya terbuka lagi)." : (r.data?.koreksi_dibatalkan ? "Tautan dilepas dan koreksi pembayarannya dibatalkan (pembayaran kembali seperti semula)." : "Tautan dilepas."));
       }
       setAksi(null);
     } catch (e) { setGalatAksi(detail(e)); }
     finally { setSibuk(false); }
+  };
+
+  const batalKoreksi = async (t) => {
+    if (!window.confirm("Batalkan koreksi? Pembayaran yang dikembalikan kembali ke nominal dan unit semula, dan Total Pembayaran naik lagi.")) return;
+    try {
+      await axios.delete(`${API}/admin/rekon-bank/tautan/${encodeURIComponent(t.id)}/koreksi`, { headers });
+      setTautanLokal(t.id, { ...t.tautan, koreksi: null });
+      setInfoAksi("Koreksi dibatalkan: pembayaran kembali ke nominal dan unit semula. Tautan pengembalian dana tetap ada sebagai bukti.");
+    } catch (e) { setInfoAksi(detail(e)); }
   };
 
   /* ───────── laporan PDF (dibuat server; memuat SELURUH hasil, bukan satu halaman layar) ───────── */
@@ -481,7 +514,14 @@ export default function RekonAuditPage() {
                         {t.tautan ? (
                           <div>
                             <span style={{ background: "#12261e", border: "1px solid #238636", color: "#3fb950", borderRadius: 999, padding: "2px 8px", fontSize: 11.5, fontWeight: 700 }}>{t.tautan.arah === "masuk" ? "↩ " : "✓ "}{t.tautan.supplier_nama}</span>
-                            {t.tautan.arah === "masuk" ? <div style={{ fontSize: 10.5, color: "#3fb950", marginTop: 2 }}>pengembalian dana</div> : null}
+                            {t.tautan.arah === "masuk" ? <div style={{ fontSize: 10.5, color: "#3fb950", marginTop: 2 }}>pengembalian dana{t.tautan.koreksi ? " · sudah mengoreksi pembayaran" : ""}</div> : null}
+                            {t.tautan.arah === "masuk" && !t.biaya_admin ? (
+                              <div style={{ fontSize: 11, marginTop: 3 }}>
+                                {t.tautan.koreksi
+                                  ? <button style={{ background: "none", border: "none", color: "#d29922", cursor: "pointer", padding: 0 }} onClick={() => batalKoreksi(t)} data-testid={`rekon-batal-koreksi-${t.id}`}>Batalkan koreksi</button>
+                                  : <button style={{ background: "none", border: "none", color: "#d29922", cursor: "pointer", padding: 0, fontWeight: 700 }} onClick={() => bukaKoreksi(t)} data-testid={`rekon-koreksi-${t.id}`}>Koreksi pembayaran</button>}
+                              </div>
+                            ) : null}
                             <div style={{ fontSize: 11, marginTop: 3 }}>
                               <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer", padding: 0, marginRight: 8 }} onClick={() => bukaAksi("ubah", t)}>Ubah</button>
                               <button style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer", padding: 0 }} onClick={() => bukaAksi("lepas", t)}>Lepas</button>
@@ -516,7 +556,7 @@ export default function RekonAuditPage() {
       {aksi ? (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }} onClick={tutupAksi} data-testid="rekon-modal-tautan">
           <div style={{ ...card, width: "100%", maxWidth: 460, marginBottom: 0, maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontWeight: 800, marginBottom: 4 }}>{aksi.mode === "tautkan" ? "Hubungkan ke supplier" : aksi.mode === "ubah" ? "Ubah supplier" : "Lepas tautan"}</div>
+            <div style={{ fontWeight: 800, marginBottom: 4 }}>{aksi.mode === "tautkan" ? "Hubungkan ke supplier" : aksi.mode === "ubah" ? "Ubah supplier" : aksi.mode === "koreksi" ? "Koreksi pembayaran yang dikembalikan" : "Lepas tautan"}</div>
             {massal ? (
               <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8 }} data-testid="rekon-massal-ringkas">
                 <b style={{ color: "#e6edf3" }}>{massal.length} transfer</b> · total <b style={{ color: "#f85149" }}>− {rp(aksi.t.debit)} (keluar)</b> · {labelEnt(aksi.t.entitas)}
@@ -527,7 +567,8 @@ export default function RekonAuditPage() {
               <div style={{ marginTop: 2 }}>{aksi.t.keterangan}</div>
             </div>}
             {aksi.t.tautan ? <div style={{ fontSize: 12, marginBottom: 8 }}>Sekarang: <b>{aksi.t.tautan.supplier_nama}</b> <span style={{ color: "#8b949e" }}>({aksi.t.tautan.supplier_id})</span></div> : null}
-            {aksi.mode !== "lepas" ? (
+            {aksi.mode === "koreksi" ? <div style={{ fontSize: 12.5, marginBottom: 4 }}>Supplier: <b>{aksi.t.tautan.supplier_nama}</b> <span style={{ color: "#8b949e" }}>({aksi.t.tautan.supplier_id})</span></div> : null}
+            {aksi.mode !== "lepas" && aksi.mode !== "koreksi" ? (
               <>
                 <label style={lbl}>Cari supplier (dari Master Supplier)</label>
                 <input style={inp} value={qSup} onChange={(e) => setQSup(e.target.value)} placeholder="ketik nama, atau tempel ID supplier (Salin ID)" autoFocus data-testid="rekon-cari-supplier" />
@@ -604,8 +645,40 @@ export default function RekonAuditPage() {
                 ) : <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 4 }}>Tanpa centang ini, tautan hanya bukti: pembayaran dan sisa transfer supplier tidak berubah.</div>}
               </div>
             ) : null}
+            {bisaKoreksi && pilih ? (
+              <div style={{ marginTop: 10 }} data-testid="rekon-koreksi">
+                {aksi.mode === "tautkan" ? (
+                  <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                    <input type="checkbox" checked={koreksiOn} onChange={(e) => setKoreksiOn(e.target.checked)} data-testid="rekon-koreksi-on" />
+                    <b>Koreksi pembayaran yang dikembalikan</b>
+                  </label>
+                ) : <div style={{ fontSize: 12.5 }}><b>Pilih pembayaran yang dikembalikan</b></div>}
+                {aksi.mode === "koreksi" || koreksiOn ? (
+                  <div style={{ marginTop: 6 }}>
+                    {kand.loading ? <div style={{ fontSize: 12, color: "#8b949e" }}>⏳ Memuat pembayaran…</div> : null}
+                    {kand.galat ? <div style={{ fontSize: 12, color: "#f85149" }}>{kand.galat}</div> : null}
+                    {!kand.loading && !kand.galat && !kand.items.length ? <div style={{ fontSize: 12, color: "#d29922" }}>Tidak ada pembayaran supplier ini yang bisa dikoreksi (nominal cukup dan rekening sama). Pengembalian hanya akan jadi bukti.</div> : null}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {kand.items.map((k) => (
+                        <label key={k.id} style={{ border: `1px solid ${pilihBayar === k.id ? "#1f6feb" : "#30363d"}`, background: pilihBayar === k.id ? "#0d2240" : "transparent", borderRadius: 8, padding: "7px 9px", fontSize: 12.5, cursor: "pointer" }} data-testid={`rekon-kand-${k.id}`}>
+                          <input type="radio" name="pembayaran-kembali" checked={pilihBayar === k.id} onChange={() => setPilihBayar(k.id)} style={{ marginRight: 6 }} />
+                          <b>{fTgl(k.tanggal)}</b> · {rp(k.amount)}{k.saran ? <span style={{ marginLeft: 6, color: "#3fb950", fontSize: 11 }}>disarankan</span> : null}
+                          {k.invoices.length ? <div style={{ fontSize: 11.5, color: "#8b949e", marginLeft: 20 }}>Inv {k.invoices.join(", ")}</div> : null}
+                          {pilihBayar === k.id ? (
+                            <div style={{ fontSize: 11.5, marginLeft: 20, marginTop: 3, color: "#d29922" }}>
+                              Dikurangi dari: {k.dikurangi.map((d) => `${d.no_invoice ? `Inv ${d.no_invoice} · ` : ""}${d.nopol || d.vehicle_type || "unit"} −${rp(d.amount)}`).join("; ")}{k.dari_belum_alokasi > 0 ? `${k.dikurangi.length ? "; " : ""}Belum Dialokasikan −${rp(k.dari_belum_alokasi)}` : ""}.
+                              <div style={{ color: "#8b949e" }}>Total Pembayaran turun dan unit itu terbuka lagi (sisa tagihan naik).</div>
+                            </div>
+                          ) : null}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ) : <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 4 }}>Tanpa centang ini, pengembalian hanya jadi bukti: pembayaran dan sisa supplier tidak berubah.</div>}
+              </div>
+            ) : null}
             {aksi.mode === "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Catatan (opsional)</label><input style={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={300} placeholder="mis. DP unit B 1234 XX" /></>) : null}
-            {aksi.mode !== "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Alasan (wajib)</label><input style={inp} value={alasan} onChange={(e) => setAlasan(e.target.value)} maxLength={300} placeholder={aksi.mode === "ubah" ? "mis. salah pilih supplier" : "mis. salah transaksi"} data-testid="rekon-alasan" /></>) : null}
+            {aksi.mode !== "tautkan" && aksi.mode !== "koreksi" ? (<><label style={{ ...lbl, marginTop: 8 }}>Alasan (wajib)</label><input style={inp} value={alasan} onChange={(e) => setAlasan(e.target.value)} maxLength={300} placeholder={aksi.mode === "ubah" ? "mis. salah pilih supplier" : "mis. salah transaksi"} data-testid="rekon-alasan" /></>) : null}
             <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }} data-testid="rekon-catatan-bawah">
               {aksi.mode === "lepas"
                 ? "Kalau transfer ini tercatat sebagai pembayaran supplier, pembayarannya ikut dibatalkan (bukan dihapus) dan tagihannya terbuka lagi."
@@ -613,11 +686,13 @@ export default function RekonAuditPage() {
                   ? "Kalau transfer ini tercatat sebagai pembayaran supplier, pembayarannya ikut pindah ke supplier baru dan jadi Belum Dialokasikan (bagi ulang ke unit di halaman supplier)."
                   : bisaBayar
                     ? (catatBayar || massal ? "Transfer keluar ini akan langsung tercatat sebagai pembayaran supplier dan mengurangi sisa tagihan unit yang dicentang." : "Hanya bukti: tagihan, pembayaran, dan sisa transfer supplier tidak berubah.")
-                    : "Uang masuk (pengembalian dana) hanya jadi bukti: tagihan, pembayaran, dan sisa transfer supplier tidak berubah."}
+                    : (aksi.mode === "koreksi" || (bisaKoreksi && koreksiOn && pilihBayar))
+                      ? "Pengembalian dana ini mengurangi pembayaran yang dipilih (nominal dan alokasi unit). Bisa dibatalkan lewat Batalkan koreksi."
+                      : "Uang masuk (pengembalian dana) hanya jadi bukti: tagihan, pembayaran, dan sisa transfer supplier tidak berubah."}
             </div>
             {galatAksi ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 8 }} data-testid="rekon-galat-aksi">{galatAksi}</div> : null}
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : (bisaBayar && catatBayar ? "Hubungkan & catat pembayaran" : "Simpan")}</button>
+              <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : aksi.mode === "koreksi" ? "Koreksi pembayaran" : (bisaBayar && catatBayar ? "Hubungkan & catat pembayaran" : (bisaKoreksi && koreksiOn && pilihBayar ? "Hubungkan & koreksi pembayaran" : "Simpan"))}</button>
               <button style={btn("#30363d", "#e6edf3")} onClick={tutupAksi} disabled={sibuk}>Batal</button>
             </div>
           </div>
