@@ -5636,10 +5636,10 @@ async def rekon_bank_riwayat(entitas: str = ""):
 
 @api_router.get("/admin/rekon-bank/transaksi", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_transaksi(cari: str = "", entitas: str = "", bulan: str = "", tahun: str = "", dari: str = "", sampai: str = "",
-                               hanya_debit: str = "", tautan: str = "", limit: int = 200, skip: int = 0):
+                               hanya_debit: str = "", arah: str = "", tautan: str = "", limit: int = 200, skip: int = 0):
     try:
         hasil = await rekon_bank.cari_transaksi(db, {"cari": cari, "entitas": entitas, "bulan": bulan, "tahun": tahun, "dari": dari,
-                                                     "sampai": sampai, "hanya_debit": hanya_debit, "tautan": tautan}, limit, skip)
+                                                     "sampai": sampai, "hanya_debit": hanya_debit, "arah": arah, "tautan": tautan}, limit, skip)
         return await rekon_tautan.tempel(db, hasil)
     except rekon_bank.GalatInput as e:
         raise HTTPException(400, str(e))
@@ -5647,11 +5647,11 @@ async def rekon_bank_transaksi(cari: str = "", entitas: str = "", bulan: str = "
 
 @api_router.get("/admin/rekon-bank/laporan", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_laporan(cari: str = "", entitas: str = "", bulan: str = "", tahun: str = "", dari: str = "", sampai: str = "",
-                             hanya_debit: str = "", tautan: str = ""):
+                             hanya_debit: str = "", arah: str = "", tautan: str = ""):
     """PDF A4 berisi SELURUH transaksi yang cocok dengan filter (bukan satu halaman layar). Dibuat di server."""
     try:
         hasil = await rekon_bank.semua_transaksi(db, {"cari": cari, "entitas": entitas, "bulan": bulan, "tahun": tahun, "dari": dari,
-                                                      "sampai": sampai, "hanya_debit": hanya_debit, "tautan": tautan})
+                                                      "sampai": sampai, "hanya_debit": hanya_debit, "arah": arah, "tautan": tautan})
         await rekon_tautan.tempel(db, hasil)
     except rekon_bank.GalatInput as e:
         raise HTTPException(400, str(e))

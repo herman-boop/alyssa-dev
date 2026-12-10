@@ -354,11 +354,19 @@ def _kriteria(kr: dict) -> dict:
     if out.get("dari") and out.get("sampai") and out["dari"] > out["sampai"]:
         # Database menganggapnya sah dan mengembalikan kosong; kosong di sini terbaca "belum dibayar".
         raise GalatInput("Rentang tanggal terbalik: 'Dari' lebih besar dari 'Sampai'.")
-    out["hanya_debit"] = str(kr.get("hanya_debit") or "").lower() in ("1", "true", "ya", "on")
+    arah = str(kr.get("arah") or "").strip().lower()
+    if not arah and str(kr.get("hanya_debit") or "").lower() in ("1", "true", "ya", "on"):
+        arah = "keluar"   # parameter lama (kotak centang "hanya uang keluar") tetap dipahami
+    if arah:
+        if arah not in ("keluar", "masuk"):
+            raise GalatInput("Jenis transaksi hanya boleh 'keluar' atau 'masuk'.")
+        out["arah"] = arah
     taut = str(kr.get("tautan") or "").strip().lower()
     if taut:
         if taut not in ("sudah", "belum"):
             raise GalatInput("Filter tautan hanya boleh 'sudah' atau 'belum'.")
+        if taut == "belum" and out.get("arah") == "masuk":
+            raise GalatInput("'Belum ditautkan' hanya bermakna untuk uang keluar. Pilih jenis 'Semua' atau 'Uang keluar'.")
         out["tautan"] = taut
     return out
 
@@ -374,8 +382,10 @@ def _filter(k: dict, dengan_tanggal: bool) -> dict:
     if k.get("cari"):
         pola = r"\s+".join(re.escape(w) for w in k["cari"].split(" "))
         f["$or"] = [{"keterangan": {"$regex": pola, "$options": "i"}}, {"referensi": {"$regex": pola, "$options": "i"}}]
-    if k.get("hanya_debit"):
+    if k.get("arah") == "keluar":
         f["debit"] = {"$gt": 0}
+    elif k.get("arah") == "masuk":
+        f["kredit"] = {"$gt": 0}   # mis. pengembalian dana dari supplier
     if dengan_tanggal:
         cond = {}
         if k.get("tahun") is not None or k.get("bulan") is not None:

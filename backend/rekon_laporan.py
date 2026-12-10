@@ -59,8 +59,8 @@ def keterangan_filter(kriteria: dict):
             ("Kata kunci", k.get("cari") or "Semua transaksi"), ("Bulan", bulan), ("Tahun", str(k["tahun"]) if k.get("tahun") else "Semua"),
             ("Dari tanggal", tanggal_pendek(k["dari"]) if k.get("dari") else "-"),
             ("Sampai tanggal", tanggal_pendek(k["sampai"]) if k.get("sampai") else "-")]
-    if k.get("hanya_debit"):
-        teks.append(("Jenis", "Hanya uang keluar"))
+    if k.get("arah"):
+        teks.append(("Jenis", "Hanya uang keluar" if k["arah"] == "keluar" else "Hanya uang masuk"))
     if k.get("tautan"):
         teks.append(("Tautan supplier", "Sudah ditautkan" if k["tautan"] == "sudah" else "Uang keluar yang belum ditautkan"))
     return teks

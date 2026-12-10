@@ -26,7 +26,7 @@ const btn = (bg, fg) => ({ padding: "9px 16px", borderRadius: 8, border: "none",
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 };
 const th = { textAlign: "left", fontSize: 11, color: "#8b949e", fontWeight: 700, padding: "6px 8px", borderBottom: "1px solid #30363d", whiteSpace: "nowrap" };
 const td = { fontSize: 12.5, padding: "6px 8px", borderBottom: "1px solid #21262d", verticalAlign: "top" };
-const KOSONG = { cari: "", entitas: "", bulan: "", tahun: "", dari: "", sampai: "", hanya_debit: false, tautan: "" };
+const KOSONG = { cari: "", entitas: "", bulan: "", tahun: "", dari: "", sampai: "", arah: "", tautan: "" };
 
 export default function RekonAuditPage() {
   const headers = { "x-admin-pin": typeof window !== "undefined" ? (localStorage.getItem("aal_admin_pin") || "") : "" };
@@ -101,7 +101,7 @@ export default function RekonAuditPage() {
   };
 
   /* ───────── pencarian ───────── */
-  const params = (kr) => ({ cari: kr.cari, entitas: kr.entitas, bulan: kr.bulan, tahun: kr.tahun, dari: kr.dari, sampai: kr.sampai, hanya_debit: kr.hanya_debit ? "1" : "", tautan: kr.tautan });
+  const params = (kr) => ({ cari: kr.cari, entitas: kr.entitas, bulan: kr.bulan, tahun: kr.tahun, dari: kr.dari, sampai: kr.sampai, arah: kr.arah, tautan: kr.tautan });
 
   const cari = async () => {
     const kr = { ...f, cari: f.cari.replace(/\s+/g, " ").trim() };   // spasi ganda dirapatkan: pencocokan harfiah
@@ -311,9 +311,12 @@ export default function RekonAuditPage() {
           <div><label style={lbl}>Dari tanggal</label><input style={inp} type="date" value={f.dari} onChange={set("dari")} /></div>
           <div><label style={lbl}>Sampai tanggal</label><input style={inp} type="date" value={f.sampai} onChange={set("sampai")} /></div>
         </div>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, marginTop: 10 }}>
-          <input type="checkbox" checked={f.hanya_debit} onChange={set("hanya_debit")} /> Hanya uang keluar (debit)
-        </label>
+        <div style={{ marginTop: 10, maxWidth: 260 }}>
+          <label style={lbl}>Jenis transaksi</label>
+          <select style={inp} value={f.arah} onChange={set("arah")} data-testid="rekon-filter-arah">
+            <option value="">Semua (keluar dan masuk)</option><option value="keluar">Uang keluar (debit)</option><option value="masuk">Uang masuk (kredit, mis. pengembalian dana)</option>
+          </select>
+        </div>
         <div style={{ marginTop: 10, maxWidth: 260 }}>
           <label style={lbl}>Tautan supplier</label>
           <select style={inp} value={f.tautan} onChange={set("tautan")} data-testid="rekon-filter-tautan">
@@ -330,7 +333,7 @@ export default function RekonAuditPage() {
       {hasil && berlaku ? (
         <div style={card} data-testid="rekon-hasil">
           <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 8 }}>
-            Filter berlaku: {[berlaku.cari && `“${berlaku.cari}”`, berlaku.entitas && labelEnt(berlaku.entitas), berlaku.bulan && namaBulan(berlaku.bulan), berlaku.tahun, berlaku.dari && `dari ${fTgl(berlaku.dari)}`, berlaku.sampai && `s/d ${fTgl(berlaku.sampai)}`, berlaku.hanya_debit && "uang keluar saja", berlaku.tautan === "sudah" && "sudah ditautkan", berlaku.tautan === "belum" && "belum ditautkan"].filter(Boolean).join(" · ") || "tanpa filter (semua)"}
+            Filter berlaku: {[berlaku.cari && `“${berlaku.cari}”`, berlaku.entitas && labelEnt(berlaku.entitas), berlaku.bulan && namaBulan(berlaku.bulan), berlaku.tahun, berlaku.dari && `dari ${fTgl(berlaku.dari)}`, berlaku.sampai && `s/d ${fTgl(berlaku.sampai)}`, berlaku.arah === "keluar" && "uang keluar saja", berlaku.arah === "masuk" && "uang masuk saja", berlaku.tautan === "sudah" && "sudah ditautkan", berlaku.tautan === "belum" && "belum ditautkan"].filter(Boolean).join(" · ") || "tanpa filter (semua)"}
           </div>
 
           {pend && pend.jumlah > 0 ? (

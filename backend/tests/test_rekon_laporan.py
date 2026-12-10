@@ -127,3 +127,13 @@ def test_api_laporan_pdf(api):
     assert "ANGSURAN 2" in teks_pdf(r.content)[0]
     assert api.get("/api/admin/rekon-bank/laporan", params={"dari": "2026-12-01", "sampai": "2026-11-01"}).status_code == 400
     assert api.get("/api/admin/rekon-bank/laporan", params={"entitas": "XYZ"}).status_code == 400
+
+
+def test_laporan_menyebut_jenis_transaksi_dan_menyaringnya(db):
+    run(_isi(db, n=2))
+    run(db[RB.TXNS].insert_one({"id": "r1", "entitas": PT, "tanggal": "2026-11-20", "keterangan": "TRSF E-BANKING CR PENGEMBALIAN DANA SUPPLIER",
+                                "debit": 0.0, "kredit": 400000.0, "saldo": None, "referensi": None, "sidik": "sr1", "berkas_sumber": "a.pdf", "baris_sumber": 9}))
+    teks, _ = teks_pdf(L.buat_pdf(run(RB.semua_transaksi(db, {"arah": "masuk"}))))
+    teks = " ".join(teks.split())          # kop membungkus di batas lebar kertas: bandingkan tanpa peduli letak baris
+    assert "Jenis: Hanya uang masuk" in teks and "PENGEMBALIAN DANA" in teks and "ANGSURAN" not in teks
+    assert "Total uang masuk: Rp 400.000" in teks
