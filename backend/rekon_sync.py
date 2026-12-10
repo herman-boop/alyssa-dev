@@ -530,6 +530,98 @@ def plan_tembak_semua(rows, payments, chosen_ids, release_fee=True):
                  "units_open": sum(1 for v in remaining.values() if v > 0)}
 
 
+def rencana_pengembalian(pay: dict, nominal) -> dict:
+    """Rencana MENGURANGI satu pembayaran karena uangnya dikembalikan supplier (READ-ONLY, tidak menyimpan).
+    Urutan: bagian yang belum dialokasikan dulu, lalu alokasi dari yang TERAKHIR (unit terakhir yang menerima uang itu).
+    Mengembalikan {"alokasi_baru", "dikurangi": [{job_id, amount, ref}], "dari_belum_alokasi", "amount_baru"}; ValueError bila tidak masuk akal."""
+    nom = _to_int(nominal)
+    if nom <= 0:
+        raise ValueError("Nominal pengembalian harus lebih dari 0.")
+    amount = _to_int(pay.get("amount"))
+    if pay.get("status") == "reversed":
+        raise ValueError("Pembayaran itu sudah dibatalkan.")
+    if nom > amount:
+        raise ValueError(f"Pengembalian (Rp {nom:,}) lebih besar dari pembayaran yang dipilih (Rp {amount:,}).".replace(",", "."))
+    alok = [dict(a) for a in (pay.get("allocations") or []) if _to_int(a.get("amount")) > 0]
+    total_alok = sum(_to_int(a["amount"]) for a in alok)
+    dari_bebas = min(max(0, amount - total_alok), nom)
+    sisa = nom - dari_bebas
+    dikurangi = []
+    for a in reversed(alok):
+        if sisa <= 0:
+            break
+        ambil = min(_to_int(a["amount"]), sisa)
+        a["amount"] = _to_int(a["amount"]) - ambil
+        sisa -= ambil
+        dikurangi.append({"job_id": a.get("job_id"), "amount": ambil, "ref": a.get("ref")})
+    return {"alokasi_baru": [a for a in alok if _to_int(a["amount"]) > 0], "dikurangi": dikurangi,
+            "dari_belum_alokasi": dari_bebas, "amount_baru": amount - nom}
+
+
+async def terapkan_pengembalian(db, supplier_id, rekon_payment_id, refund_id, nominal, tanggal="", transaksi_id=""):
+    """Kurangi satu pembayaran rekon sebesar uang yang dikembalikan supplier. `amount` pembayaran dikecilkan (nominal asli
+    disimpan di `amount_asli`), alokasinya dikurangi dari unit terakhir, dan jejaknya disimpan di `refund_offsets` agar
+    bisa dibatalkan persis. Semua penghitung lain (total, sisa, PDF) otomatis memakai nominal bersih."""
+    sup = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+    if not sup:
+        return {"error": "Supplier tidak ditemukan"}
+    rps = list(sup.get("rekon_payments") or [])
+    idx = next((i for i, p in enumerate(rps) if p.get("id") == rekon_payment_id), None)
+    if idx is None:
+        return {"error": "Pembayaran yang dipilih tidak ditemukan di supplier ini"}
+    pay = rps[idx]
+    if any(o.get("id") == refund_id for o in (pay.get("refund_offsets") or [])):
+        return {"error": "Pengembalian ini sudah mengoreksi pembayaran tersebut"}
+    try:
+        rc = rencana_pengembalian(pay, nominal)
+    except ValueError as e:
+        return {"error": str(e)}
+    nom = _to_int(nominal)
+    pay.setdefault("amount_asli", _to_int(pay.get("amount")))
+    pay["amount"] = rc["amount_baru"]
+    pay["allocations"] = rc["alokasi_baru"]
+    pay["refund_offsets"] = list(pay.get("refund_offsets") or []) + [{
+        "id": refund_id, "transaksi_id": transaksi_id or "", "amount": nom, "tanggal": tanggal or "",
+        "dikurangi": rc["dikurangi"], "dari_belum_alokasi": rc["dari_belum_alokasi"], "at": _now_iso()}]
+    await db.supplier_profiles.update_one({"id": supplier_id}, {"$set": {"rekon_payments": rps}})
+    return {"ok": True, "rekon_payment_id": rekon_payment_id, "amount_baru": pay["amount"],
+            "dikurangi": rc["dikurangi"], "dari_belum_alokasi": rc["dari_belum_alokasi"]}
+
+
+async def batalkan_pengembalian(db, supplier_id, rekon_payment_id, refund_id):
+    """Kebalikan terapkan_pengembalian: nominal dan alokasi dikembalikan seperti sebelum dikoreksi."""
+    sup = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+    if not sup:
+        return {"error": "Supplier tidak ditemukan"}
+    rps = list(sup.get("rekon_payments") or [])
+    idx = next((i for i, p in enumerate(rps) if p.get("id") == rekon_payment_id), None)
+    if idx is None:
+        return {"ok": True, "tidak_ada": True}
+    pay = rps[idx]
+    offs = list(pay.get("refund_offsets") or [])
+    off = next((o for o in offs if o.get("id") == refund_id), None)
+    if not off:
+        return {"ok": True, "tidak_ada": True}
+    ada = {j.get("id") for j in (sup.get("jobs") or [])}
+    alok = [dict(a) for a in (pay.get("allocations") or [])]
+    for d in (off.get("dikurangi") or []):
+        if d.get("job_id") not in ada:
+            continue        # unitnya sudah tidak ada: uangnya kembali sebagai Belum Dialokasikan
+        cur = next((a for a in alok if a.get("job_id") == d["job_id"]), None)
+        if cur:
+            cur["amount"] = _to_int(cur.get("amount")) + _to_int(d.get("amount"))
+        else:
+            alok.append({"job_id": d["job_id"], "amount": _to_int(d.get("amount")), "ref": d.get("ref")})
+    pay["amount"] = _to_int(pay.get("amount")) + _to_int(off.get("amount"))
+    pay["allocations"] = alok
+    sisa_offs = [o for o in offs if o.get("id") != refund_id]
+    pay["refund_offsets"] = sisa_offs
+    if not sisa_offs:
+        pay.pop("amount_asli", None)
+    await db.supplier_profiles.update_one({"id": supplier_id}, {"$set": {"rekon_payments": rps}})
+    return {"ok": True, "amount_baru": pay["amount"]}
+
+
 async def allocate_payment(db, supplier_id, rekon_payment_id, allocations):
     """Alokasikan (atau re-alokasi) 1 pembayaran rekon ke 1+ tagihan/job.
     - TIDAK membuat pembayaran baru, TIDAK mengubah bank_transaction_id.

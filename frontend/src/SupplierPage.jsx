@@ -65,6 +65,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       tanggal: p.tanggal || p.created_at || "", amount: alloc,
       bank: (p.rekon && p.rekon.source_entity_label) || "", ref: p.bank_transaction_id || "",
       tipe: "rekon", invs: invsRekon,
+      asli: p.amount_asli || 0, kembali: (p.refund_offsets || []).reduce((a, o) => a + (Number(o.amount) || 0), 0),
     });
   });
   if (_feeN > 0) payTx.push({ tanggal: _feeTgl, amount: _feeAlloc, bank: "", ref: "", tipe: "biaya_admin", n: _feeN });
@@ -76,7 +77,8 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   const refOf = (p) => {
     if (p.tipe === "kompensasi") return "Kompensasi";
     if (p.tipe === "biaya_admin") return `Biaya admin bank (${p.n} transaksi)`;
-    if (p.tipe === "rekon") return "Rekon Bank" + (p.bank ? ` · ${p.bank}` : "") + invOf(p);
+    if (p.tipe === "rekon") return "Rekon Bank" + (p.bank ? ` · ${p.bank}` : "") + invOf(p)
+      + (p.kembali > 0 ? ` · transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}` : "");
     const parts = [p.bank, p.ref].filter(Boolean);
     return (parts.length ? parts.join(" · ") : "—") + invOf(p);
   };
@@ -151,10 +153,11 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   const gRefund = refunds.reduce((t, x) => t + (Number(x.nominal) || 0), 0);
   const refundBody = refunds.map((x) => `<tr>
       <td>${fDate(x.tanggal) || "-"}</td>
-      <td class="ref">${esc(x.keterangan || x.referensi || "Pengembalian dana")}${x.entitas ? ` · ${esc(x.entitas === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : x.entitas === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : x.entitas)}` : ""}</td>
+      <td class="ref">${esc(x.keterangan || x.referensi || "Pengembalian dana")}${x.koreksi ? " · mengurangi pembayaran" : ""}${x.entitas ? ` · ${esc(x.entitas === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : x.entitas === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : x.entitas)}` : ""}</td>
       <td class="r"><b>${rp(x.nominal)}</b></td>
-      <td class="r"><span class="pill-ok">Masuk</span></td>
+      <td class="r"><span class="pill-ok">${x.koreksi ? "Dikoreksi" : "Masuk"}</span></td>
     </tr>`).join("");
+  const nKoreksi = refunds.filter((x) => x.koreksi).length;
   const refundSec = refunds.length ? `
     <div class="rps-sec">Pengembalian Dana dari Supplier</div>
     <table class="rps">
@@ -277,7 +280,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     <div class="rps-sum">
       <div class="row"><span>Total Tagihan Supplier</span><span class="v">${rp(gHarga)}</span></div>
       <div class="row"><span>Total Pembayaran</span><span class="v">${rp(gBayar)}</span></div>
-      ${refunds.length ? `<div class="row"><span>Pengembalian Dana (info, tidak mengurangi pembayaran)</span><span class="v">${rp(gRefund)}</span></div>` : ``}
+      ${refunds.length ? `<div class="row"><span>${nKoreksi === refunds.length ? "Pengembalian Dana (sudah mengurangi Total Pembayaran)" : nKoreksi > 0 ? "Pengembalian Dana (sebagian sudah mengurangi Total Pembayaran)" : "Pengembalian Dana (info, tidak mengurangi pembayaran)"}</span><span class="v">${rp(gRefund)}</span></div>` : ``}
       <div class="rps-grand"><span class="k">${over ? "Lebih Bayar" : "Sisa"}</span><span class="v">${rp(Math.abs(gSisa))}</span></div>
       <div class="rps-badge"><span class="rps-pill ${lunas ? "ok" : over ? "over" : "due"}">${lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas"}</span></div>
     </div>
@@ -285,7 +288,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
 
     ${ketRingkasan ? `<div class="rps-ket"><div class="h">KETERANGAN</div><div class="b">${esc(ketRingkasan)}</div></div>` : ``}
 
-    <div class="rps-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris).${refunds.length ? " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa." : ""} Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
+    <div class="rps-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris).${refunds.length ? (nKoreksi === refunds.length ? " Pengembalian dana = transfer masuk dari supplier; nominalnya sudah mengurangi pembayaran yang dikembalikan, sehingga Total Pembayaran dan Sisa sudah memperhitungkannya." : nKoreksi > 0 ? " Pengembalian dana = transfer masuk dari supplier; yang berstatus Dikoreksi sudah mengurangi Total Pembayaran, selebihnya hanya informasi." : " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa.") : ""} Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
     <div class="sp-foot"><span>Ringkasan ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
   ${opt.forImage ? "" : `<script>

@@ -246,3 +246,102 @@ def test_detail_supplier_memuat_pengembalian_dana_tanpa_mengubah_sisa(env):
     r = c.delete("/api/admin/rekon-bank/tautan/t2", params={"alasan": "uji"})
     assert r.status_code == 200 and c.get(f"/api/admin/suppliers/{A}").json()["pengembalian_dana"]["total"] == 0
     assert c.get(f"/api/admin/suppliers/{B}").json()["pengembalian_dana"]["items"] == []                # supplier lain tidak ikut
+
+
+# ── Pengembalian dana MENGOREKSI pembayaran yang dikembalikan ───────────────
+def tambah_txn(db, run, tid, ent, tgl, ket, debit=0.0, kredit=0.0):
+    run(db[RB.TXNS].insert_one({"id": tid, "entitas": ent, "tanggal": tgl, "keterangan": ket, "debit": debit, "kredit": kredit,
+                                "saldo": None, "referensi": None, "sidik": f"s-{tid}", "berkas_sumber": "x.pdf", "baris_sumber": 99}))
+
+
+def detail(c, sid=A):
+    return c.get(f"/api/admin/suppliers/{sid}").json()
+
+
+def job_sisa(c, jid, sid=A):
+    return {j["id"]: j for j in detail(c, sid)["jobs"]}[jid]
+
+
+def kasus_pengembalian(c, db, run):
+    """Transfer 20 juta (j1 12 juta + j2 8 juta), lalu supplier mengembalikan 8,5 juta."""
+    tambah_txn(db, run, "t6", PT, "2026-11-06", "TRSF E-BANKING DB AHMAD TAUFDIQ", debit=20_000_000.0)
+    tambah_txn(db, run, "t7", PT, "2026-11-07", "TRSF E-BANKING CR AHMAD TAUFDIQ", kredit=8_500_000.0)
+    assert hubungkan(c, "t6", A, ["j1", "j2"]).status_code == 200
+    return sup(db, run)["rekon_payments"][0]["id"]
+
+
+def test_daftar_pembayaran_yang_bisa_dikoreksi_ada_saran_dan_pratinjau(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)
+    assert hubungkan(c, "t4", A, ["j3"]).status_code == 200                       # pembayaran dari rekening CV
+    r = c.get(f"/api/admin/rekon-bank/supplier/{A}/pembayaran-kembali", params={"transaksi_id": "t7"})
+    assert r.status_code == 200, r.text
+    items = r.json()["items"]
+    assert [x["id"] for x in items] == [pid] and items[0]["saran"] is True        # CV tidak ditawarkan untuk uang masuk PT
+    assert items[0]["amount"] == 20_000_000 and items[0]["tanggal"] == "2026-11-06"
+    assert [(d["job_id"], d["amount"]) for d in items[0]["dikurangi"]] == [("j2", 8_000_000), ("j1", 500_000)]   # dari unit terakhir dulu
+    assert sup(db, run)["rekon_payments"][0]["amount"] == 20_000_000              # hanya pratinjau
+    assert c.get(f"/api/admin/rekon-bank/supplier/{A}/pembayaran-kembali", params={"transaksi_id": "t1"}).status_code == 400   # uang keluar ditolak
+
+
+def test_hubungkan_pengembalian_dengan_koreksi_mengurangi_pembayaran_dan_membuka_unit(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)
+    assert job_sisa(c, "j1")["sisa"] == 0 and job_sisa(c, "j2")["sisa"] == 4_000_000
+    r = c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A, "pembayaran_kembali_id": pid})
+    assert r.status_code == 200, r.text
+    assert r.json()["koreksi"]["nominal"] == 8_500_000 and r.json()["koreksi"]["amount_baru"] == 11_500_000
+    p = sup(db, run)["rekon_payments"][0]
+    assert p["amount"] == 11_500_000 and p["amount_asli"] == 20_000_000
+    assert {a["job_id"]: a["amount"] for a in p["allocations"]} == {"j1": 11_500_000}          # j2 (8 jt) habis, j1 berkurang 0,5 jt
+    d = detail(c)
+    assert sum(j["total_terbayar"] for j in d["jobs"]) == 11_500_000                          # Total Pembayaran = bersih
+    assert job_sisa(c, "j1")["sisa"] == 500_000 and job_sisa(c, "j2")["sisa"] == 12_000_000   # unit terbuka lagi
+    assert d["pengembalian_dana"]["items"][0]["koreksi"] is True and d["pengembalian_dana"]["total"] == 8_500_000
+    assert d["total_unallocated"] == 0                                                          # tidak ada uang nyangkut "Belum Dialokasikan"
+
+
+def test_koreksi_untuk_pengembalian_yang_sudah_ditautkan_lalu_batalkan_koreksi(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A}).status_code == 200   # hanya bukti dulu
+    assert sum(j["total_terbayar"] for j in detail(c)["jobs"]) == 20_000_000
+    r = c.post("/api/admin/rekon-bank/tautan/t7/koreksi", json={"pembayaran_id": pid})
+    assert r.status_code == 200, r.text
+    assert sum(j["total_terbayar"] for j in detail(c)["jobs"]) == 11_500_000
+    assert c.post("/api/admin/rekon-bank/tautan/t7/koreksi", json={"pembayaran_id": pid}).status_code == 409   # tidak boleh dikoreksi dua kali
+    assert c.delete("/api/admin/rekon-bank/tautan/t7/koreksi").status_code == 200
+    p = sup(db, run)["rekon_payments"][0]
+    assert p["amount"] == 20_000_000 and "amount_asli" not in p and not p.get("refund_offsets")
+    assert {a["job_id"]: a["amount"] for a in p["allocations"]} == {"j1": 12_000_000, "j2": 8_000_000}      # persis seperti semula
+    assert run(db[RT.TAUTAN].count_documents({"transaksi_id": "t7", "status": "aktif"})) == 1                  # tautan pengembalian tetap
+
+
+def test_melepas_atau_mengubah_supplier_pengembalian_membatalkan_koreksi(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A, "pembayaran_kembali_id": pid}).status_code == 200
+    r = c.delete("/api/admin/rekon-bank/tautan/t7", params={"alasan": "salah"})
+    assert r.status_code == 200 and r.json()["koreksi_dibatalkan"] is True
+    assert sup(db, run)["rekon_payments"][0]["amount"] == 20_000_000 and sum(j["total_terbayar"] for j in detail(c)["jobs"]) == 20_000_000
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A, "pembayaran_kembali_id": pid}).status_code == 200
+    r = c.patch("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": B, "alasan": "pindah"})
+    assert r.status_code == 200 and r.json()["koreksi_dibatalkan"] is True
+    assert sup(db, run)["rekon_payments"][0]["amount"] == 20_000_000
+
+
+def test_koreksi_ditolak_jika_rekening_beda_atau_nominal_kebesaran_dan_tidak_menyimpan_apa_pun(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)
+    assert hubungkan(c, "t4", A, ["j3"]).status_code == 200
+    pid_cv = next(p["id"] for p in sup(db, run)["rekon_payments"] if p["source_entity"] == CV)
+    r = c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A, "pembayaran_kembali_id": pid_cv})
+    assert r.status_code == 400 and "rekening" in r.json()["detail"]                              # PT vs CV tidak dicampur
+    assert run(db[RT.TAUTAN].count_documents({"transaksi_id": "t7", "status": "aktif"})) == 0       # tautan ikut dibatalkan
+    tambah_txn(db, run, "t8", PT, "2026-11-08", "TRSF E-BANKING CR AHMAD TAUFDIQ", kredit=25_000_000.0)
+    r = c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t8", "supplier_id": A, "pembayaran_kembali_id": pid})
+    assert r.status_code == 400 and "lebih besar" in r.json()["detail"]
+    assert run(db[RT.TAUTAN].count_documents({"transaksi_id": "t8", "status": "aktif"})) == 0
+    assert next(p for p in sup(db, run)["rekon_payments"] if p["id"] == pid)["amount"] == 20_000_000
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A, "pembayaran_kembali_id": "bukan-id"}).status_code == 400
+    assert run(db[RT.TAUTAN].count_documents({"transaksi_id": "t7", "status": "aktif"})) == 0
