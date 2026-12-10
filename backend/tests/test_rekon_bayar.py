@@ -230,3 +230,19 @@ def test_massal_gagal_di_tengah_membatalkan_yang_sudah_dibuat(env, monkeypatch):
     monkeypatch.setattr(server, "_rb_catat_pembayaran", asli)
     assert massal(c, ["t1", "t5"]).status_code == 200                                 # bisa diulang; pembayaran lama dipulihkan, tidak dobel
     assert len([p for p in sup(db, run)["rekon_payments"] if p["status"] == "active"]) == 2
+
+
+def test_detail_supplier_memuat_pengembalian_dana_tanpa_mengubah_sisa(env):
+    c, db, run = env
+    sebelum = c.get(f"/api/admin/suppliers/{A}").json()
+    assert sebelum["pengembalian_dana"] == {"items": [], "total": 0}
+    assert hubungkan(c, "t1", A, ["j1"]).status_code == 200                       # uang keluar: bukan pengembalian
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t2", "supplier_id": A}).status_code == 200   # uang masuk (bukti)
+    d = c.get(f"/api/admin/suppliers/{A}").json()
+    assert d["pengembalian_dana"]["total"] == 400_000 and len(d["pengembalian_dana"]["items"]) == 1
+    x = d["pengembalian_dana"]["items"][0]
+    assert x["tanggal"] == "2026-11-02" and x["nominal"] == 400_000 and x["entitas"] == PT and "pengembalian" in x["keterangan"]
+    assert sum(j.get("total_terbayar") or 0 for j in d["jobs"]) == 12_000_000       # hanya pembayaran keluar yang dihitung
+    r = c.delete("/api/admin/rekon-bank/tautan/t2", params={"alasan": "uji"})
+    assert r.status_code == 200 and c.get(f"/api/admin/suppliers/{A}").json()["pengembalian_dana"]["total"] == 0
+    assert c.get(f"/api/admin/suppliers/{B}").json()["pengembalian_dana"]["items"] == []                # supplier lain tidak ikut
