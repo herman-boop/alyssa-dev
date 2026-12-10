@@ -1,7 +1,7 @@
 /* Tab Rekon-Audit (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi, dan (Tahap 2)
    menautkan transfer keluar ke supplier SEBAGAI BUKTI. Tautan tidak mengubah tagihan, pembayaran, atau sisa transfer supplier.
    Jawaban yang dicari: "supplier ini sudah saya transfer belum". Pencarian adalah alur utama; pencocokan tagihan & Audit Mekari
-   masih di Felis (Tahap 3).
+   masih di Felis (Tahap 3b). Laporan PDF dibuat di server dari filter yang SEDANG berlaku (bukan isian formulir yang belum dijalankan).
 
    Dua hal yang tidak boleh dilonggarkan:
    - Hasil KOSONG tidak pernah dinyatakan "belum dibayar": nama di keterangan bank sering berbeda dari nama resmi supplier.
@@ -191,6 +191,43 @@ export default function RekonAuditPage() {
     finally { setSibuk(false); }
   };
 
+  /* ───────── laporan PDF (dibuat server; memuat SELURUH hasil, bukan satu halaman layar) ───────── */
+  const [pdfSibuk, setPdfSibuk] = useState("");
+  const detailBlob = async (e) => {
+    try { const t = await e?.response?.data?.text?.(); return JSON.parse(t).detail || detail(e); } catch { return detail(e); }
+  };
+  const ambilPdf = async () => {
+    const r = await axios.get(`${API}/admin/rekon-bank/laporan`, { headers, params: params(berlaku), responseType: "blob", timeout: 180000 });
+    const m = /filename="?([^";]+)"?/i.exec(r.headers?.["content-disposition"] || "");
+    return { blob: new Blob([r.data], { type: "application/pdf" }), nama: m ? m[1] : "Rekon-Bank.pdf" };
+  };
+  const simpanPdf = async () => {
+    if (!berlaku || pdfSibuk) return;
+    setPdfSibuk("simpan"); setGalat("");
+    try {
+      const { blob, nama } = await ambilPdf();
+      const url = URL.createObjectURL(blob); const a = document.createElement("a");
+      a.href = url; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { setGalat(await detailBlob(e)); }   // gagal = hasil di layar dibiarkan apa adanya
+    finally { setPdfSibuk(""); }
+  };
+  const cetakPdf = async () => {
+    if (!berlaku || pdfSibuk) return;
+    const w = window.open("", "_blank");   // dibuka SEKARANG (dari klik) supaya tidak diblokir peramban; diisi setelah PDF jadi
+    setPdfSibuk("cetak"); setGalat("");
+    try {
+      const { blob, nama } = await ambilPdf();
+      const url = URL.createObjectURL(blob);
+      if (w) { w.location.href = url; } else {
+        const a = document.createElement("a"); a.href = url; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+        setGalat("Peramban memblokir jendela baru, jadi PDF diunduh. Buka berkasnya lalu cetak dari sana.");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e) { if (w) w.close(); setGalat(await detailBlob(e)); }
+    finally { setPdfSibuk(""); }
+  };
+
   const ring = hasil?.ringkasan; const pend = hasil?.pending;
 
   return (
@@ -310,6 +347,12 @@ export default function RekonAuditPage() {
             </div>
           ) : null}
 
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            <button style={btn("#1f6feb", "#fff")} onClick={simpanPdf} disabled={!!pdfSibuk || loading} data-testid="rekon-simpan-pdf">{pdfSibuk === "simpan" ? "⏳ Membuat PDF…" : "💾 Simpan PDF"}</button>
+            <button style={btn("#30363d", "#e6edf3")} onClick={cetakPdf} disabled={!!pdfSibuk || loading} data-testid="rekon-cetak-pdf">{pdfSibuk === "cetak" ? "⏳ Membuat PDF…" : "🖨️ Cetak"}</button>
+            <span style={{ fontSize: 11.5, color: "#8b949e", alignSelf: "center" }}>Laporan memuat seluruh {ring.jumlah.toLocaleString("id-ID")} transaksi yang cocok, bukan hanya yang tampil.</span>
+          </div>
+
           <div style={{ ...grid, marginBottom: 10 }} data-testid="rekon-ringkasan">
             <div style={{ background: "#0d1117", borderRadius: 8, padding: 10 }}><div style={{ fontSize: 11, color: "#8b949e" }}>Transaksi bertanggal</div><b style={{ fontSize: 16 }}>{ring.jumlah.toLocaleString("id-ID")}</b></div>
             <div style={{ background: "#0d1117", borderRadius: 8, padding: 10 }}><div style={{ fontSize: 11, color: "#8b949e" }}>Total uang keluar (debit)</div><b style={{ fontSize: 16, color: "#f85149" }}>{rp(ring.debit)}</b></div>
@@ -401,7 +444,7 @@ export default function RekonAuditPage() {
 
       {/* ── Belum dipindah (Tahap 3) ── */}
       <div style={{ ...card, fontSize: 12.5, color: "#8b949e" }}>
-        <b style={{ color: "#e6edf3" }}>Belum dipindah ke sini:</b> pencocokan otomatis dengan tagihan, Audit Mekari, dan cetak laporan PDF masih berjalan di Felis (login terpisah).
+        <b style={{ color: "#e6edf3" }}>Belum dipindah ke sini:</b> pencocokan otomatis dengan tagihan dan Audit Mekari masih berjalan di Felis (login terpisah).
         {" "}<a href={`${FELIS}/#/audit`} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff" }}>Audit Pembayaran Supplier ↗</a>
         {" · "}<a href={`${FELIS}/#/mekari`} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff" }}>Audit Mekari ↗</a>
       </div>

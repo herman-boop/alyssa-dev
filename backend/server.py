@@ -56,6 +56,7 @@ import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), 
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
 import rekon_bank  # Rekon Bank (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi
 import rekon_tautan  # Rekon-Audit Tahap 2: tautan transaksi bank -> supplier (hanya bukti)
+import rekon_laporan  # Rekon-Audit Tahap 3: laporan PDF mutasi rekening koran
 import expenses as expenses_mod  # Biaya Umum & Administratif (Fase 3, isolated, terpisah dari HPP)
 import ledger_status  # status tagihan supplier (Belum/Sebagian/Lunas) dari ledger — pure
 import pnl  # Laporan Laba Rugi (Pendapatan − HPP − Biaya) — bagian pure/agregasi
@@ -5642,6 +5643,22 @@ async def rekon_bank_transaksi(cari: str = "", entitas: str = "", bulan: str = "
         return await rekon_tautan.tempel(db, hasil)
     except rekon_bank.GalatInput as e:
         raise HTTPException(400, str(e))
+
+
+@api_router.get("/admin/rekon-bank/laporan", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_laporan(cari: str = "", entitas: str = "", bulan: str = "", tahun: str = "", dari: str = "", sampai: str = "",
+                             hanya_debit: str = "", tautan: str = ""):
+    """PDF A4 berisi SELURUH transaksi yang cocok dengan filter (bukan satu halaman layar). Dibuat di server."""
+    try:
+        hasil = await rekon_bank.semua_transaksi(db, {"cari": cari, "entitas": entitas, "bulan": bulan, "tahun": tahun, "dari": dari,
+                                                      "sampai": sampai, "hanya_debit": hanya_debit, "tautan": tautan})
+        await rekon_tautan.tempel(db, hasil)
+    except rekon_bank.GalatInput as e:
+        raise HTTPException(400, str(e))
+    pdf = await asyncio.to_thread(rekon_laporan.buat_pdf, hasil)   # CPU-bound: jangan memblok event loop
+    nama = rekon_laporan.nama_berkas(hasil["kriteria"])
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{nama}"',
+                                                                      "Access-Control-Expose-Headers": "Content-Disposition"})
 
 
 # ── Tahap 2: tautan transaksi bank -> supplier, HANYA sebagai bukti (tidak menyentuh pembayaran/sisa supplier) ──
