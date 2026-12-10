@@ -289,3 +289,17 @@ def test_kasus_ahmad_konsisten_dengan_rekap_dan_audit_finance(env):
     assert len(set(kunci)) == 10 and len(d["jobs"]) == 10                                  # tidak ada duplikasi
     sumber = [j for j in d["jobs"] if j["nopol"] in ("S 8625 HN", "S 8614 HN")]
     assert all(j["tambahan"][0]["label"] == "Biaya pengambilan" and j["tambahan"][0]["amount"] == 1_400_000 for j in sumber)
+
+
+def test_identitas_berupa_kata_bukan_nopol_tidak_dianggap_duplikat(env):
+    """Kasus nyata: AI membaca 'PROVIT' (nama jenis) sebagai nopol di dua baris -> dulu ditolak 'duplikat' padahal dua unit berbeda."""
+    c, db, run = env
+    rows = kasus_rows()[:2]
+    for r_ in rows:
+        r_["nopol"] = "PROVIT"; r_["asal_kota"] = "Balikpapan"; r_["tujuan_kota"] = "Surabaya"; r_["tanggal"] = "2026-09-17"
+    r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "provit", "rows": rows})
+    assert r.status_code == 200 and r.json()["jumlah_unit"] == 2
+    # nopol sungguhan yang kembar tetap ditolak
+    rows = kasus_rows()[:1]; rows.append(copy.deepcopy(rows[0]))
+    r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "kembar", "rows": rows})
+    assert r.status_code == 422
