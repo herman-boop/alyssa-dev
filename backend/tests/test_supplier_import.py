@@ -47,7 +47,7 @@ def env(monkeypatch):
     run = loop.run_until_complete
     run(db.supplier_profiles.insert_one({"id": "s1", "nama": "AHMAD TAUFDIQ", "projects": [], "jobs": [], "rekon_payments": []}))
     run(db.supplier_profiles.insert_one({"id": "s2", "nama": "SUPPLIER LAIN", "projects": [], "rekon_payments": [],
-         "jobs": [{"id": "x1", "nopol": "B 2307 KRO", "asal_kota": "Surabaya", "tujuan_kota": "Makassar", "total_harga": 1, "payments": [], "tanggal": "2026-05-01"}]}))
+         "jobs": [{"id": "x1", "nopol": "B 2307 KRO", "asal_kota": "Surabaya", "tujuan_kota": "Makassar", "total_harga": 3_900_000, "payments": [], "tanggal": "2026-05-01"}]}))
     run(db.orders.insert_many([
         {"order_id": "PO-1", "customer_nama": "PT UT", "asal_kota": "Surabaya", "tujuan_kota": "Makassar",
          "units": [{"unit_id": "u1", "nopol": "S 8625 HN", "vehicle_type": "Tronton"}]},
@@ -141,6 +141,38 @@ def test_duplikat_dalam_satu_invoice_ditolak_kecuali_diizinkan(env):
     assert r.status_code == 422 and any("baris 3" in x for x in r.json()["detail"]["errors"])
     r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "d2", "rows": rows, "izinkan_duplikat": [10]})
     assert r.status_code == 200 and r.json()["jumlah_unit"] == 11
+
+
+def test_duplikat_butuh_unit_rute_dan_harga_yang_sama(env):
+    """Aturan pengguna: unit sama + rute sama + harga sama = temuan. Harga beda atau rute beda = perjalanan lain, sah."""
+    c, db, run = env
+    assert post(c).status_code == 200                                # 10 unit masuk (Raize G 1037 NK Rp3,9jt dst)
+    # harga BEDA, unit & rute sama -> bukan duplikat
+    beda = kasus_rows()[2]; beda["harga_dasar"] = 4_100_000
+    r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "h1", "rows": [beda], "source": {"sha256": "e" * 64}})
+    assert r.status_code == 200, r.text
+    # harga SAMA, unit & rute sama -> ditolak sebagai duplikat
+    sama = kasus_rows()[2]
+    r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "h2", "rows": [sama], "source": {"sha256": "f" * 64}})
+    assert r.status_code == 422 and any("duplikat" in x for x in r.json()["detail"]["errors"])
+    # dalam satu invoice: dua baris unit+rute sama tetapi harga beda diterima; harga sama ditolak
+    a = kasus_rows()[0]; b = copy.deepcopy(a); a["tujuan_kota"] = b["tujuan_kota"] = "Pontianak"; b["harga_dasar"] = 9_000_000
+    r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "h3", "rows": [a, b], "source": {"sha256": "1" * 64}})
+    assert r.status_code == 200, r.text
+    x = kasus_rows()[0]; x["tujuan_kota"] = "Banjarmasin"
+    r = c.post("/api/admin/suppliers/s1/import-invoice", json={"key": "h4", "rows": [x, copy.deepcopy(x)], "source": {"sha256": "2" * 64}})
+    assert r.status_code == 422 and any("dalam invoice ini" in e for e in r.json()["detail"]["errors"])
+
+
+def test_preview_duplikat_mengikuti_harga(env, monkeypatch):
+    c, db, run = env
+    assert post(c).status_code == 200
+    def prev(harga):
+        ai = {"rows": [{"vehicle_type": "Raize", "nopol": "G 1037 NK", "asal_kota": "Surabaya", "tujuan_kota": "Makassar", "total_harga": harga}], "no_invoice": ""}
+        monkeypatch.setattr(server, "_parse_invoice_ai", lambda data, media: ai)
+        return c.post("/api/admin/suppliers/s1/parse-invoice", files={"file": ("a.pdf", b"%PDF-1.4 " + str(harga).encode(), "application/pdf")}).json()["rows"][0]
+    assert prev(3_900_000)["duplikat"] is True
+    assert prev(4_100_000)["duplikat"] is False
 
 
 # ── Gagal di tengah proses ──────────────────────────────────────────────────

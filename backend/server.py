@@ -7823,13 +7823,14 @@ async def parse_supplier_invoice(supplier_id: str, file: UploadFile = File(...))
     res = await asyncio.to_thread(_parse_invoice_ai, data, media)
     def _kn(v):
         return re.sub(r"\s+", " ", str(v or "").strip().upper())
-    # Dobel = unit yang SAMA (plat/rangka) di rute yang SAMA. Unit sama dengan rute beda = perjalanan lain, bukan dobel.
+    # Dobel = unit yang SAMA (plat/rangka) di rute yang SAMA dengan harga dasar yang SAMA.
+    # Unit sama dengan rute beda (atau harga beda) = perjalanan lain, bukan dobel.
     existing = set()
     for j in (sup.get("jobs") or []):
         rute = (_kn(j.get("asal_kota")), _kn(j.get("tujuan_kota")))
         for ident in (_kn(j.get("nopol")), _kn(j.get("no_rangka"))):
             if ident:
-                existing.add((ident, rute))
+                existing.add((ident, rute, int(j.get("total_harga") or 0)))
 
     def _int(v):
         try:
@@ -7853,7 +7854,8 @@ async def parse_supplier_invoice(supplier_id: str, file: UploadFile = File(...))
             "duplikat": False,
         }
         rute = (_kn(row["asal_kota"]), _kn(row["tujuan_kota"]))
-        row["duplikat"] = bool((_kn(nopol), rute) in existing and nopol) or bool((_kn(rangka), rute) in existing and rangka)
+        hrg = int(row["harga_dasar"] or 0)
+        row["duplikat"] = bool((_kn(nopol), rute, hrg) in existing and nopol) or bool((_kn(rangka), rute, hrg) in existing and rangka)
         if row["nopol"] or row["no_rangka"] or row["total_harga"] or row["vehicle_type"]:
             rows.append(row)
     # ── Cocokkan dengan PO/Order admin (db.orders): identitas persis + rute; 6 digit terakhir noka = "kemungkinan" ──
@@ -7913,7 +7915,7 @@ async def _import_dupe_other_suppliers(rows, supplier_id):
     rx = re.compile("^\\s*(" + "|".join(pats) + ")\\s*$", re.IGNORECASE)
     keys_by_sup = {}
     async for sp in db.supplier_profiles.find({"id": {"$ne": supplier_id}, "status": {"$ne": "archived"}, "$or": [{"jobs.nopol": rx}, {"jobs.no_rangka": rx}]},
-                                              {"_id": 0, "id": 1, "nama": 1, "jobs.nopol": 1, "jobs.no_rangka": 1, "jobs.asal_kota": 1, "jobs.tujuan_kota": 1, "jobs.tanggal": 1}).limit(100):
+                                              {"_id": 0, "id": 1, "nama": 1, "jobs.nopol": 1, "jobs.no_rangka": 1, "jobs.asal_kota": 1, "jobs.tujuan_kota": 1, "jobs.tanggal": 1, "jobs.total_harga": 1}).limit(100):
         keys_by_sup[sp.get("nama") or sp.get("id")] = SI.existing_keys(sp.get("jobs") or [])
     out = {}
     for i, r in enumerate(rows):
