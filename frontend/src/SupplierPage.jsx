@@ -36,15 +36,18 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   const _bankOrder = [];
   jobs.forEach((j) => (j.payments || []).forEach((p) => {
     const key = p.batch_id || p.id;
-    if (!_bankMap.has(key)) { _bankMap.set(key, { tanggal: p.tanggal || "", amount: 0, bank: String(p.bank || "").trim(), ref: String(p.no_referensi || "").trim(), tipe: String(p.tipe || "").trim() }); _bankOrder.push(key); }
+    if (!_bankMap.has(key)) { _bankMap.set(key, { tanggal: p.tanggal || "", amount: 0, bank: String(p.bank || "").trim(), ref: String(p.no_referensi || "").trim(), tipe: String(p.tipe || "").trim(), invs: new Set() }); _bankOrder.push(key); }
     const b = _bankMap.get(key);
+    const invNo = String(j.no_invoice_supplier || "").trim();
+    if (invNo) b.invs.add(invNo);
     b.amount += (p.amount || 0);
     if (!b.tanggal && p.tanggal) b.tanggal = p.tanggal;
     if (!b.bank && p.bank) b.bank = String(p.bank).trim();
     if (!b.ref && p.no_referensi) b.ref = String(p.no_referensi).trim();
     if (!b.tipe && p.tipe) b.tipe = String(p.tipe).trim();
   }));
-  const payTx = _bankOrder.map((k) => _bankMap.get(k));
+  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); return { ...b, invs: [...b.invs] }; });
+  const jobById = new Map(jobs.map((j) => [j.id, j]));
   // Pembayaran Rekon Bank yang SUDAH dialokasikan ikut Riwayat (porsi TERALOKASI
   // saja). Unallocated TIDAK dihitung sebagai pembayaran tagihan. Rekon tersimpan
   // di sup.rekon_payments[] — TERPISAH dari j.payments → tidak ada double-count.
@@ -57,22 +60,25 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     // Biaya admin bank BUKAN pembayaran supplier: jangan tampil per transaksi (Rp2.500 satu-satu);
     // kalau di data masih teralokasi, diringkas SATU baris supaya total tetap cocok.
     if (isBankFee(p)) { _feeAlloc += alloc; _feeN += 1; _feeTgl = p.tanggal || _feeTgl; return; }
+    const invsRekon = [...new Set((p.allocations || []).map((a) => String((jobById.get(a.job_id) || {}).no_invoice_supplier || "").trim()).filter(Boolean))];
     payTx.push({
       tanggal: p.tanggal || p.created_at || "", amount: alloc,
       bank: (p.rekon && p.rekon.source_entity_label) || "", ref: p.bank_transaction_id || "",
-      tipe: "rekon",
+      tipe: "rekon", invs: invsRekon,
     });
   });
   if (_feeN > 0) payTx.push({ tanggal: _feeTgl, amount: _feeAlloc, bank: "", ref: "", tipe: "biaya_admin", n: _feeN });
   payTx.sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
   // REFERENSI = data apa adanya dari DB (bank / no. referensi / kompensasi / rekon).
   // Tidak mengarang: kalau kosong tampil "—".
+  // Nomor invoice supplier yang dibayar oleh transfer ini (dari unit yang dialokasikan), supaya supplier tahu uangnya untuk invoice mana.
+  const invOf = (p) => { const l = p.invs || []; return l.length ? ` · Inv ${l.slice(0, 3).join(", ")}${l.length > 3 ? ` +${l.length - 3}` : ""}` : ""; };
   const refOf = (p) => {
     if (p.tipe === "kompensasi") return "Kompensasi";
     if (p.tipe === "biaya_admin") return `Biaya admin bank (${p.n} transaksi)`;
-    if (p.tipe === "rekon") return "Rekon Bank" + (p.bank ? ` · ${p.bank}` : "");
+    if (p.tipe === "rekon") return "Rekon Bank" + (p.bank ? ` · ${p.bank}` : "") + invOf(p);
     const parts = [p.bank, p.ref].filter(Boolean);
-    return parts.length ? parts.join(" · ") : "—";
+    return (parts.length ? parts.join(" · ") : "—") + invOf(p);
   };
   // Total Pembayaran = manual (j.payments) + Rekon TERALOKASI. total_terbayar dari
   // backend sudah termasuk alokasi rekon (extra_paid); unallocated TIDAK ikut.
@@ -114,7 +120,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     const tbhRow = tbh.length ? `<tr class="tb"><td></td><td colspan="6">&#8627; <b>Rincian:</b> Harga deal ${rp(base)}${tbh.map((t) => ` &nbsp;${(t.amount || 0) < 0 ? "&minus;" : "+"}&nbsp; ${esc((t.label || "Biaya tambahan").trim())} ${rp(Math.abs(t.amount || 0))}`).join("")} &nbsp;=&nbsp; <b>${rp(j.total_harga)}</b></td></tr>` : "";
     return `<tr${tbh.length ? ' class="has-tb"' : ""}>
       <td class="c">${idx}</td>
-      <td><b>${esc(nopol)}</b><div class="rp-note">${esc(j.vehicle_type || "Unit")}</div></td>
+      <td><b>${esc(nopol)}</b><div class="rp-note">${esc(j.vehicle_type || "Unit")}</div>${String(j.no_invoice_supplier || "").trim() ? `<div class="rp-inv">Inv ${esc(String(j.no_invoice_supplier).trim())}</div>` : ""}</td>
       <td>${esc(rute)}</td>
       <td class="r">${rp(j.total_harga)}</td>
       <td class="r">${rp(j.total_terbayar || 0)}</td>
@@ -170,6 +176,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     table.rps td.c { text-align:center; } table.rps td.r { text-align:right; white-space:nowrap; }
     table.rps td.ref { color:var(--ink); font-size:14px; }
     table.rps .rp-note { font-size:13px; font-weight:600; color:var(--mut); margin-top:2px; }
+    table.rps .rp-inv { font-size:12.5px; font-weight:700; color:var(--navy); margin-top:2px; overflow-wrap:anywhere; }
     table.rps .rp-st { font-size:13px; font-weight:800; }
     table.rps .rp-st.y { color:#0b6b43; } table.rps .rp-st.n { color:#a64b00; }
     .pill-ok { display:inline-block; font-size:13px; font-weight:800; color:#0b6b43; background:#e3f5ec; border:1px solid #a8dcc0; border-radius:20px; padding:2px 10px; }
@@ -756,7 +763,7 @@ export default function SupplierPage() {
   };
 
   /* ═══ Tambah unit manual (modal) ═══ */
-  const blankJobForm = { vehicle_type: "", nopol: "", no_rangka: "", asal_kota: "", tujuan_kota: "", total_harga: "", catatan: "", tanggal: todayStr() };
+  const blankJobForm = { vehicle_type: "", nopol: "", no_rangka: "", asal_kota: "", tujuan_kota: "", total_harga: "", catatan: "", tanggal: todayStr(), no_invoice_supplier: "" };
   const [manualOpen, setManualOpen] = useState(false);
   const [jobForm, setJobForm] = useState(blankJobForm);
   const [jobSaving, setJobSaving] = useState(false);
@@ -813,6 +820,7 @@ export default function SupplierPage() {
         vehicle_type: jobForm.vehicle_type.trim(), nopol: jobForm.nopol.trim(), no_rangka: jobForm.no_rangka.trim(),
         asal_kota: jobForm.asal_kota.trim(), tujuan_kota: jobForm.tujuan_kota.trim(),
         total_harga: harga, catatan: jobForm.catatan.trim(), tanggal: jobForm.tanggal || todayStr(),
+        no_invoice_supplier: (jobForm.no_invoice_supplier || "").trim(),
         project_id: projectId, tag: jobTag.trim(),
       }, { headers });
       setJobForm(blankJobForm); setManualOpen(false); resetProjPicker();
@@ -2311,6 +2319,7 @@ export default function SupplierPage() {
               <input inputMode="numeric" value={fmtRpInput(jobForm.total_harga)} onChange={(e) => setJobForm((f) => ({ ...f, total_harga: onlyDigits(e.target.value) }))} placeholder="Total harga / HPP" data-testid="sup-job-harga" style={{ border: "none", background: "none", color: C.ink, fontSize: 16, padding: "12px 12px 12px 0", width: "100%", outline: "none" }} />
             </div>
             <input type="date" style={I} value={jobForm.tanggal} onChange={(e) => setJobForm((f) => ({ ...f, tanggal: e.target.value }))} />
+            <input style={I} placeholder="No. Invoice Supplier (opsional, mis. 05/PLN/X/2026)" value={jobForm.no_invoice_supplier || ""} onChange={(e) => setJobForm((f) => ({ ...f, no_invoice_supplier: e.target.value }))} maxLength={60} data-testid="sup-job-noinv" />
             <input style={I} placeholder="Catatan (opsional)" value={jobForm.catatan} onChange={(e) => setJobForm((f) => ({ ...f, catatan: e.target.value }))} />
           </div>
         </Modal>
