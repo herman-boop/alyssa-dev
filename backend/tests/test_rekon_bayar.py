@@ -1,0 +1,167 @@
+"""Rekon-Audit: Hubungkan = sekaligus catat PEMBAYARAN supplier (uang keluar), dibagi ke unit yang dicentang.
+Biaya admin bank tidak ikut. Uang masuk (pengembalian) tetap hanya bukti. Semua data di Mongo TIRUAN."""
+import os, sys, asyncio
+os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017"); os.environ.setdefault("DB_NAME", "test_bayar")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import pytest
+pytest.importorskip("mongomock_motor"); pytest.importorskip("fastapi")
+from mongomock_motor import AsyncMongoMockClient
+from fastapi.testclient import TestClient
+import server
+import rekon_bank as RB
+import rekon_tautan as RT
+import rekon_sync
+
+PT, CV = "PT_ALYSSA_AUTO_LOGISTIK", "CV_ALYSSA_TRANS_UTAMA"
+A, B = "3b53e497", "a3f91b2c"
+
+
+def job(i, harga, proj):
+    return {"id": i, "nopol": f"S {i} HN", "vehicle_type": "Tronton", "asal_kota": "Surabaya", "tujuan_kota": "Makassar",
+            "total_harga": harga, "payments": [], "project_id": proj, "no_invoice_supplier": "05/PLN/X/2026"}
+
+
+@pytest.fixture()
+def env(monkeypatch):
+    db = AsyncMongoMockClient()["t"]
+    monkeypatch.setattr(server, "db", db)
+    from pymongo.errors import DuplicateKeyError as _D            # test_felis_rekon menggantinya secara global
+    monkeypatch.setattr(rekon_sync, "DuplicateKeyError", _D)
+    loop = asyncio.new_event_loop()
+    run = loop.run_until_complete
+    run(RB.ensure_indexes(db)); run(RT.ensure_indexes(db)); run(rekon_sync.ensure_indexes(db))
+    run(db.supplier_profiles.insert_many([
+        {"id": A, "nama": "AHMAD TAUFDIQ", "projects": [], "rekon_payments": [],
+         "jobs": [job("j1", 12_000_000, "p1"), job("j2", 12_000_000, "p1"), job("j3", 5_000_000, "p2")]},
+        {"id": B, "nama": "SUGENG RIYANTO", "projects": [], "rekon_payments": [], "jobs": [job("k1", 9_000_000, "q1")]},
+    ]))
+    rows = [("t1", PT, "2026-11-01", "TRSF E-BANKING DB AHMAD TAUFDIQ", 12_000_000.0, 0.0),
+            ("t2", PT, "2026-11-02", "TRSF E-BANKING CR pengembalian", 0.0, 400_000.0),
+            ("t3", PT, "2026-11-03", "BIF BIAYA TXN KE 002 ABC", 5000.0, 0.0),
+            ("t4", CV, "2026-11-04", "TRSF E-BANKING DB AHMAD TAUFDIQ", 30_000_000.0, 0.0),
+            ("t5", PT, "2026-11-05", "TRSF E-BANKING DB SUGENG", 7_000_000.0, 0.0)]
+    for i, (tid, ent, tgl, ket, d, k) in enumerate(rows):
+        run(db[RB.TXNS].insert_one({"id": tid, "entitas": ent, "tanggal": tgl, "keterangan": ket, "debit": d, "kredit": k,
+                                    "saldo": None, "referensi": None, "sidik": f"s{i}", "berkas_sumber": "x.pdf", "baris_sumber": i}))
+    yield TestClient(server.app), db, run
+    loop.close()
+
+
+def hubungkan(c, tid, sid, jobs, **kw):
+    return c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": tid, "supplier_id": sid, "catat_pembayaran": True, "job_ids": jobs, **kw})
+
+
+def sup(db, run, sid=A):
+    return run(db.supplier_profiles.find_one({"id": sid}, {"_id": 0}))
+
+
+def test_daftar_unit_terbuka_dan_pratinjau(env):
+    c, db, run = env
+    r = c.get(f"/api/admin/rekon-bank/supplier/{A}/unit-terbuka")
+    assert r.status_code == 200 and [x["job_id"] for x in r.json()["items"]] == ["j1", "j2", "j3"] and r.json()["total_sisa"] == 29_000_000
+    p = c.post("/api/admin/rekon-bank/tautan/pratinjau-bayar", json={"transaksi_id": "t1", "supplier_id": A, "job_ids": ["j2", "j3"]})
+    assert p.status_code == 200, p.text
+    j = p.json()
+    assert j["nominal"] == 12_000_000 and j["total"] == 12_000_000 and j["sisa_uang"] == 0 and j["allocations"][0]["job_id"] == "j2"
+    assert run(db.supplier_profiles.count_documents({"rekon_payments.0": {"$exists": True}})) == 0     # pratinjau tidak menyimpan apa pun
+
+
+def test_hubungkan_langsung_mencatat_pembayaran_dan_membagi_ke_unit_dicentang(env):
+    c, db, run = env
+    r = hubungkan(c, "t1", A, ["j1"])
+    assert r.status_code == 200, r.text
+    p = r.json()["pembayaran"]
+    assert p["status"] == "dicatat" and p["allocated"] == 12_000_000 and p["unallocated"] == 0 and p["units"] == 1
+    d = sup(db, run)
+    assert len(d["rekon_payments"]) == 1
+    rp = d["rekon_payments"][0]
+    assert rp["bank_transaction_id"] == "rb-t1" and rp["amount"] == 12_000_000 and rp["source_entity"] == PT and rp["tanggal"] == "2026-11-01"
+    assert rp["allocations"] == [{"job_id": "j1", "amount": 12_000_000, "ref": rp["allocations"][0]["ref"]}]
+    sisa = {x["job_id"]: x["sisa"] for x in c.get(f"/api/admin/rekon-bank/supplier/{A}/unit-terbuka").json()["items"]}
+    assert "j1" not in sisa and sisa["j2"] == 12_000_000                 # j1 lunas, unit lain tidak tersentuh
+    assert run(db[RT.TAUTAN].count_documents({"transaksi_id": "t1", "status": "aktif"})) == 1
+
+
+def test_nominal_lebih_besar_dari_sisa_unit_sisanya_belum_dialokasikan(env):
+    c, db, run = env
+    r = hubungkan(c, "t4", A, ["j3"])
+    p = r.json()["pembayaran"]
+    assert r.status_code == 200 and p["allocated"] == 5_000_000 and p["unallocated"] == 25_000_000
+    assert sup(db, run)["rekon_payments"][0]["source_entity"] == CV          # PT dan CV tidak dicampur
+
+
+def test_tanpa_centang_masuk_sebagai_belum_dialokasikan(env):
+    c, db, run = env
+    p = hubungkan(c, "t1", A, []).json()["pembayaran"]
+    assert p["allocated"] == 0 and p["unallocated"] == 12_000_000 and sup(db, run)["rekon_payments"][0]["allocations"] == []
+
+
+def test_uang_masuk_dan_biaya_admin_ditolak_dan_tidak_menyisakan_apa_pun(env):
+    c, db, run = env
+    for tid in ("t2", "t3"):
+        r = hubungkan(c, tid, A, ["j1"])
+        assert r.status_code == 400, (tid, r.text)
+    assert run(db[RT.TAUTAN].count_documents({})) == 0 and sup(db, run)["rekon_payments"] == []
+    # bukti saja (tanpa catat pembayaran) untuk pengembalian dana tetap boleh; biaya admin tetap tidak boleh
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t2", "supplier_id": A}).status_code == 200
+    assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t3", "supplier_id": A}).status_code == 400
+    assert sup(db, run)["rekon_payments"] == []
+
+
+def test_biaya_admin_diberi_tanda_di_hasil_pencarian(env):
+    c, db, run = env
+    h = run(RT.tempel(db, {"items": [{"id": "t3", "keterangan": "BIF BIAYA TXN KE 002 ABC"}, {"id": "t1", "keterangan": "TRSF E-BANKING DB AHMAD"}]}))
+    assert [x["biaya_admin"] for x in h["items"]] == [True, False]
+
+
+def test_unit_milik_supplier_lain_ditolak(env):
+    c, db, run = env
+    r = hubungkan(c, "t1", A, ["k1"])
+    assert r.status_code == 400 and run(db[RT.TAUTAN].count_documents({})) == 0 and sup(db, run)["rekon_payments"] == []
+
+
+def test_lepas_membatalkan_pembayaran_dan_hubungkan_ulang_memulihkannya_tanpa_dobel(env):
+    c, db, run = env
+    assert hubungkan(c, "t1", A, ["j1"]).status_code == 200
+    r = c.delete("/api/admin/rekon-bank/tautan/t1", params={"alasan": "salah supplier"})
+    assert r.status_code == 200 and r.json()["pembayaran_dibatalkan"] is True
+    assert sup(db, run)["rekon_payments"][0]["status"] == "reversed"
+    sisa = {x["job_id"]: x["sisa"] for x in c.get(f"/api/admin/rekon-bank/supplier/{A}/unit-terbuka").json()["items"]}
+    assert sisa["j1"] == 12_000_000                                         # tagihan kembali terbuka
+    r2 = hubungkan(c, "t1", A, ["j2"])
+    assert r2.status_code == 200, r2.text
+    rps = sup(db, run)["rekon_payments"]
+    assert len(rps) == 1 and rps[0]["status"] == "active" and [a["job_id"] for a in rps[0]["allocations"]] == ["j2"]
+
+
+def test_ubah_supplier_memindahkan_pembayaran_dan_mereset_alokasi(env):
+    c, db, run = env
+    assert hubungkan(c, "t5", A, ["j3"]).status_code == 200
+    r = c.patch("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t5", "supplier_id": B, "alasan": "salah pilih"})
+    assert r.status_code == 200 and r.json()["pembayaran_dipindah"] is True
+    assert sup(db, run)["rekon_payments"] == []
+    pb = sup(db, run, B)["rekon_payments"]
+    assert len(pb) == 1 and pb[0]["amount"] == 7_000_000 and pb[0]["allocations"] == []
+
+
+def test_transfer_kembar_tanggal_dan_nominal_sama_ditahan_untuk_diverifikasi(env):
+    c, db, run = env
+    run(db[RB.TXNS].insert_one({"id": "t6", "entitas": PT, "tanggal": "2026-11-01", "keterangan": "TRSF E-BANKING DB AHMAD TAUFDIQ",
+                                "debit": 12_000_000.0, "kredit": 0.0, "saldo": None, "referensi": None, "sidik": "s6", "berkas_sumber": "y.pdf", "baris_sumber": 1}))
+    assert hubungkan(c, "t1", A, ["j1"]).status_code == 200
+    r = hubungkan(c, "t6", A, ["j2"])
+    assert r.status_code == 200, r.text
+    p = r.json()["pembayaran"]
+    assert p["status"] == "perlu_verifikasi" and p["allocated"] == 0
+    assert len(sup(db, run)["rekon_payments"]) == 1                      # tidak dihitung/dialokasikan sebelum diputuskan
+    assert len(sup(db, run)["rekon_payments_tahan"]) == 1
+
+
+def test_cari_supplier_menerima_id_yang_ditempel(env):
+    c, db, run = env
+    r = c.get("/api/admin/rekon-bank/supplier", params={"q": A.upper()})          # huruf besar diseragamkan
+    assert [x["id"] for x in r.json()["items"]] == [A]
+    r = c.get("/api/admin/rekon-bank/supplier", params={"q": "  " + B + " "})
+    assert [x["nama"] for x in r.json()["items"]] == ["SUGENG RIYANTO"]
+    assert c.get("/api/admin/rekon-bank/supplier", params={"q": "deadbeef"}).json()["items"] == []   # ID tak dikenal: kosong, bukan tebakan
+    assert [x["id"] for x in c.get("/api/admin/rekon-bank/supplier", params={"q": "ahmad"}).json()["items"]] == [A]
