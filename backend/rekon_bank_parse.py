@@ -16,8 +16,11 @@ Aturan yang TIDAK boleh dilonggarkan (semuanya gagal tanpa galat bila dilanggar,
 """
 import io
 import math
+import logging
 import re
 from datetime import date
+
+logging.getLogger("pdfminer").setLevel(logging.ERROR)   # PDF BCA asli memicu ratusan peringatan FontBBox yang tak berbahaya
 
 BATAS_UKURAN = 10 * 1024 * 1024
 PENANDA_PENDING = "Belum dibukukan BCA (PEND)."
@@ -195,12 +198,18 @@ def cari_kolom(halaman):
         if not ("tanggal" in teks and "keterangan" in teks and "mutasi" in teks):
             continue
         pusat = {}
+        lebar_tanggal = 0.0
         for p in potong:
             nama = _normal(p["teks"])
             cocok = next((k for k in KOLOM if _normal(k) == nama), None)
             if cocok and cocok not in pusat:
                 pusat[cocok] = p["x"]
+                if cocok == "TANGGAL":
+                    lebar_tanggal = p["lebar"]
         if all(k in pusat for k in ("TANGGAL", "KETERANGAN", "MUTASI")):
+            # Di e-statement asli teks KETERANGAN dicetak JAUH di kiri judulnya (judul x=168, teks x=90), jadi
+            # batas TANGGAL|KETERANGAN diambil dari tepi kanan judul TANGGAL, bukan tepi kiri judul KETERANGAN.
+            pusat["KETERANGAN"] = min(pusat["KETERANGAN"], pusat["TANGGAL"] + lebar_tanggal + 1)
             return {"indeks": i, "tepi": pusat}
     return None
 
@@ -565,6 +574,36 @@ def _tandai_pending(transaksi):
         t["status_data"] = "perlu_diperiksa"
 
 
+def jenis_halaman(baris):
+    """'estatement' / 'mutasi' bila halaman memuat baris kolomnya; None untuk halaman lanjutan tanpa judul kolom."""
+    if cari_kolom(baris):
+        return "estatement"
+    if cari_kolom_mutasi(baris):
+        return "mutasi"
+    return None
+
+
+def periksa_campuran(halaman):
+    """Tolak PDF yang berisi e-statement DAN Mutasi sekaligus (mis. dua unduhan digabung jadi satu berkas).
+
+    Tanpa pemeriksaan ini jalur e-statement menang dan membaca halaman Mutasi sebagai lanjutannya: hasilnya
+    transaksi bernomor aneh yang tampak sah. Lebih aman berhenti dan menyebut halaman mana yang bercampur."""
+    awal = []   # (nomor halaman 1-based, jenis) di tiap pergantian jenis
+    for i, h in enumerate(halaman):
+        j = jenis_halaman(h)
+        if j and (not awal or awal[-1][1] != j):
+            awal.append((i + 1, j))
+    if len({j for _, j in awal}) < 2:
+        return
+    nama = {"estatement": "e-statement bulanan", "mutasi": "Mutasi Rekening"}
+    bagian = []
+    for n, (mulai, j) in enumerate(awal):
+        selesai = awal[n + 1][0] - 1 if n + 1 < len(awal) else len(halaman)
+        bagian.append(f"{nama[j]} (hal. {mulai}\u2013{selesai})")
+    raise GalatFormat("PDF ini berisi beberapa dokumen sekaligus: " + " dan ".join(bagian) + ". "
+                      "Pisahkan menjadi berkas sendiri-sendiri, lalu unggah satu per satu.")
+
+
 def baca_pdf(data: bytes, nama_berkas: str = "") -> dict:
     """PDF rekening koran BCA -> {transaksi, format, sheet, periode, rentang, no_rekening, pending}.
 
@@ -578,6 +617,7 @@ def baca_pdf(data: bytes, nama_berkas: str = "") -> dict:
         raise GalatFormat("Hanya PDF rekening koran BCA (e-statement atau Mutasi Rekening) yang didukung di menu ini.")
 
     halaman = baca_baris_pdf(data)
+    periksa_campuran(halaman)
     if any(cari_kolom(h) for h in halaman):
         tabel, periode, no_rek = tabel_dari_baris(halaman)
         trx = urai_tabel(tabel, nama_berkas)
