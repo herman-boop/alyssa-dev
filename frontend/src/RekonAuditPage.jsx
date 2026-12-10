@@ -1,5 +1,7 @@
-/* Tab Rekon-Audit (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi, dan (Tahap 2)
-   menautkan transfer keluar ke supplier SEBAGAI BUKTI. Tautan tidak mengubah tagihan, pembayaran, atau sisa transfer supplier.
+/* Tab Rekon-Audit (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi, dan
+   menghubungkan transfer ke supplier. Transfer KELUAR yang dihubungkan langsung dicatat sebagai pembayaran supplier dan dibagi
+   ke unit yang dicentang (bisa dimatikan = bukti saja). Biaya admin bank tidak bisa dihubungkan. Uang MASUK (pengembalian dana)
+   hanya jadi bukti: tidak mengubah tagihan atau pembayaran supplier.
    Jawaban yang dicari: "supplier ini sudah saya transfer belum". Pencarian adalah alur utama; pencocokan tagihan & Audit Mekari
    masih di Felis (Tahap 3b). Laporan PDF dibuat di server dari filter yang SEDANG berlaku (bukan isian formulir yang belum dijalankan).
 
@@ -146,8 +148,15 @@ export default function RekonAuditPage() {
   const [catatan, setCatatan] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [galatAksi, setGalatAksi] = useState("");
+  const [unit, setUnit] = useState({ items: [], loading: false, galat: "" });   // unit supplier yang belum lunas (untuk dicentang)
+  const [centang, setCentang] = useState({});                                    // job_id -> true
+  const [catatBayar, setCatatBayar] = useState(true);                            // catat sebagai pembayaran supplier (uang keluar)
+  const [prat, setPrat] = useState(null);                                        // pratinjau pembagian transfer ke unit
+  const [infoAksi, setInfoAksi] = useState("");
 
-  const bukaAksi = (mode, t) => { setAksi({ mode, t }); setQSup(""); setOpsi([]); setPilih(null); setAlasan(""); setCatatan(""); setGalatAksi(""); };
+  const bukaAksi = (mode, t) => { setAksi({ mode, t }); setQSup(""); setOpsi([]); setPilih(null); setAlasan(""); setCatatan(""); setGalatAksi(""); setCentang({}); setPrat(null); setCatatBayar(true); setInfoAksi(""); };
+  const bisaBayar = !!aksi && aksi.mode === "tautkan" && aksi.t.debit > 0 && !aksi.t.biaya_admin;
+  const idCentang = Object.keys(centang).filter((k) => centang[k]);
   const tutupAksi = () => { if (!sibuk) setAksi(null); };
 
   useEffect(() => {
@@ -163,6 +172,31 @@ export default function RekonAuditPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aksi, qSup]);
 
+  useEffect(() => {
+    setCentang({}); setPrat(null);
+    if (!bisaBayar || !pilih) { setUnit({ items: [], loading: false, galat: "" }); return undefined; }
+    let batal = false;
+    setUnit({ items: [], loading: true, galat: "" });
+    axios.get(`${API}/admin/rekon-bank/supplier/${pilih.id}/unit-terbuka`, { headers })
+      .then((r) => { if (!batal) setUnit({ items: r.data.items || [], loading: false, galat: "" }); })
+      .catch((e) => { if (!batal) setUnit({ items: [], loading: false, galat: detail(e) }); });
+    return () => { batal = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bisaBayar, pilih]);
+
+  useEffect(() => {
+    if (!bisaBayar || !pilih || !catatBayar || !idCentang.length) { setPrat(null); return undefined; }
+    let batal = false;
+    const t = setTimeout(async () => {
+      try {
+        const r = await axios.post(`${API}/admin/rekon-bank/tautan/pratinjau-bayar`, { transaksi_id: aksi.t.id, supplier_id: pilih.id, job_ids: idCentang }, { headers });
+        if (!batal) setPrat(r.data);
+      } catch (e) { if (!batal) setPrat({ galat: detail(e) }); }
+    }, 200);
+    return () => { batal = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bisaBayar, pilih, catatBayar, centang]);
+
   const setTautanLokal = (id, tautan) => setHasil((h) => h && ({
     ...h,
     items: h.items.map((x) => (x.id === id ? { ...x, tautan } : x)),
@@ -177,14 +211,25 @@ export default function RekonAuditPage() {
     setSibuk(true); setGalatAksi("");
     try {
       if (mode === "tautkan") {
-        const r = await axios.post(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, catatan }, { headers });
+        const bayar = bisaBayar && catatBayar;
+        const r = await axios.post(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, catatan, ...(bayar ? { catat_pembayaran: true, job_ids: idCentang } : {}) }, { headers });
         setTautanLokal(t.id, r.data);
+        const p = r.data.pembayaran;
+        if (p) {
+          setInfoAksi(p.status === "perlu_verifikasi"
+            ? `Dihubungkan ke ${pilih.nama}, tetapi pembayarannya DITAHAN di "Perlu Verifikasi": ada transfer lain dengan tanggal dan nominal yang sama. ${p.note || ""}`
+            : `Tercatat sebagai pembayaran ${pilih.nama} ${rp(p.amount)}. Dibagi ke ${p.units} unit (${rp(p.allocated)})${p.unallocated > 0 ? `; sisa ${rp(p.unallocated)} Belum Dialokasikan` : ""}. ${p.note || ""}`);
+        } else {
+          setInfoAksi(`Dihubungkan ke ${pilih.nama} sebagai bukti saja (pembayaran supplier tidak diubah).`);
+        }
       } else if (mode === "ubah") {
         const r = await axios.patch(`${API}/admin/rekon-bank/tautan`, { transaksi_id: t.id, supplier_id: pilih.id, alasan }, { headers });
         setTautanLokal(t.id, r.data);
+        setInfoAksi(r.data.pembayaran_dipindah ? `Dipindah ke ${pilih.nama}. Pembayarannya ikut pindah dan jadi Belum Dialokasikan: bagi lagi ke unit di halaman supplier.` : `Supplier diubah ke ${pilih.nama}.`);
       } else {
-        await axios.delete(`${API}/admin/rekon-bank/tautan/${encodeURIComponent(t.id)}`, { headers, params: { alasan } });
+        const r = await axios.delete(`${API}/admin/rekon-bank/tautan/${encodeURIComponent(t.id)}`, { headers, params: { alasan } });
         setTautanLokal(t.id, null);
+        setInfoAksi(r.data?.pembayaran_dibatalkan ? "Tautan dilepas dan pembayaran supplier yang tercatat dari transfer ini dibatalkan (tagihannya terbuka lagi)." : "Tautan dilepas.");
       }
       setAksi(null);
     } catch (e) { setGalatAksi(detail(e)); }
@@ -331,6 +376,8 @@ export default function RekonAuditPage() {
         {galat ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 8 }} data-testid="rekon-galat">{galat}</div> : null}
       </div>
 
+      {infoAksi && !aksi ? <div style={{ ...card, borderColor: "#238636", background: "#12261e", fontSize: 13 }} data-testid="rekon-info-aksi">{infoAksi} <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer" }} onClick={() => setInfoAksi("")}>Tutup</button></div> : null}
+
       {hasil && berlaku ? (
         <div style={card} data-testid="rekon-hasil">
           <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 8 }}>
@@ -391,6 +438,8 @@ export default function RekonAuditPage() {
                               <button style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer", padding: 0 }} onClick={() => bukaAksi("lepas", t)}>Lepas</button>
                             </div>
                           </div>
+                        ) : t.biaya_admin ? (
+                          <span style={{ fontSize: 11, color: "#8b949e" }} data-testid="rekon-biaya-admin">Biaya admin bank</span>
                         ) : ((t.debit > 0 || t.kredit > 0) && t.tanggal ? (
                           <button style={{ ...btn("#21262d", "#58a6ff"), padding: "4px 10px", fontSize: 11.5, border: "1px solid #30363d" }} onClick={() => bukaAksi("tautkan", t)}>Hubungkan</button>
                         ) : null)}
@@ -435,12 +484,65 @@ export default function RekonAuditPage() {
                 {pilih ? <div style={{ fontSize: 12.5, marginTop: 6 }}>Dipilih: <b>{pilih.nama}</b> <span style={{ color: "#8b949e" }}>({pilih.id})</span></div> : null}
               </>
             ) : null}
+            {bisaBayar && pilih ? (
+              <div style={{ marginTop: 10 }} data-testid="rekon-bayar">
+                <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+                  <input type="checkbox" checked={catatBayar} onChange={(e) => setCatatBayar(e.target.checked)} data-testid="rekon-catat-bayar" />
+                  <b>Catat sebagai pembayaran {pilih.nama}</b> (otomatis)
+                </label>
+                {catatBayar ? (
+                  <div style={{ marginTop: 6 }}>
+                    <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 4 }}>Centang tagihan yang dilunasi dari transfer {rp(aksi.t.debit)} ini:</div>
+                    {unit.loading ? <div style={{ fontSize: 12 }}>Memuat unit…</div> : null}
+                    {unit.galat ? <div style={{ fontSize: 12, color: "#f85149" }}>{unit.galat}</div> : null}
+                    {!unit.loading && !unit.galat && !unit.items.length ? <div style={{ fontSize: 12, color: "#8b949e" }}>Supplier ini tidak punya tagihan yang belum lunas. Pembayaran akan masuk sebagai Belum Dialokasikan.</div> : null}
+                    {unit.items.length ? (
+                      <>
+                        <div style={{ fontSize: 11.5, marginBottom: 3 }}>
+                          <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer", padding: 0, marginRight: 10 }} onClick={() => setCentang(Object.fromEntries(unit.items.map((u) => [u.job_id, true])))}>Pilih semua</button>
+                          <button style={{ background: "none", border: "none", color: "#58a6ff", cursor: "pointer", padding: 0 }} onClick={() => setCentang({})}>Kosongkan</button>
+                          <span style={{ color: "#8b949e", marginLeft: 10 }}>{idCentang.length} dari {unit.items.length} unit dicentang</span>
+                        </div>
+                        <div style={{ maxHeight: 190, overflowY: "auto", border: "1px solid #30363d", borderRadius: 8 }} data-testid="rekon-unit-list">
+                          {unit.items.map((u) => (
+                            <label key={u.job_id} style={{ display: "flex", gap: 8, padding: "6px 10px", fontSize: 12.5, borderBottom: "1px solid #21262d", cursor: "pointer", alignItems: "flex-start" }}>
+                              <input type="checkbox" checked={!!centang[u.job_id]} onChange={(e) => setCentang({ ...centang, [u.job_id]: e.target.checked })} data-testid={`rekon-unit-${u.job_id}`} />
+                              <span style={{ flex: 1 }}>
+                                <b>{u.nopol || u.no_rangka || u.vehicle_type || "(tanpa identitas)"}</b>
+                                <span style={{ color: "#8b949e" }}> · {u.asal_kota} → {u.tujuan_kota}{u.no_invoice ? ` · inv ${u.no_invoice}` : ""}</span>
+                              </span>
+                              <span style={{ whiteSpace: "nowrap" }}>{rp(u.sisa)}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
+                    {prat && !prat.galat ? (
+                      <div style={{ fontSize: 12, marginTop: 6, background: "#0d1117", border: "1px solid #30363d", borderRadius: 8, padding: 8 }} data-testid="rekon-pratinjau">
+                        Dibagi ke <b>{prat.allocations.length}</b> unit: <b>{rp(prat.total)}</b>{prat.sisa_uang > 0 ? <> · sisa uang <b style={{ color: "#d29922" }}>{rp(prat.sisa_uang)}</b> (Belum Dialokasikan)</> : null}
+                        {prat.note ? <div style={{ color: "#8b949e", marginTop: 2 }}>{prat.note}</div> : null}
+                      </div>
+                    ) : null}
+                    {prat?.galat ? <div style={{ fontSize: 12, color: "#f85149", marginTop: 6 }}>{prat.galat}</div> : null}
+                    {!idCentang.length && unit.items.length ? <div style={{ fontSize: 11.5, color: "#d29922", marginTop: 6 }}>Belum ada unit yang dicentang: pembayaran masuk sebagai Belum Dialokasikan.</div> : null}
+                  </div>
+                ) : <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 4 }}>Tanpa centang ini, tautan hanya bukti: pembayaran dan sisa transfer supplier tidak berubah.</div>}
+              </div>
+            ) : null}
             {aksi.mode === "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Catatan (opsional)</label><input style={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={300} placeholder="mis. DP unit B 1234 XX" /></>) : null}
             {aksi.mode !== "tautkan" ? (<><label style={{ ...lbl, marginTop: 8 }}>Alasan (wajib)</label><input style={inp} value={alasan} onChange={(e) => setAlasan(e.target.value)} maxLength={300} placeholder={aksi.mode === "ubah" ? "mis. salah pilih supplier" : "mis. salah transaksi"} data-testid="rekon-alasan" /></>) : null}
-            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Tautan ini hanya bukti{aksi.t.kredit > 0 && !(aksi.t.debit > 0) ? " (uang masuk dicatat sebagai pengembalian dana dari supplier ini)" : ""}. Tagihan, pembayaran, dan sisa transfer supplier tidak berubah.</div>
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }} data-testid="rekon-catatan-bawah">
+              {aksi.mode === "lepas"
+                ? "Kalau transfer ini tercatat sebagai pembayaran supplier, pembayarannya ikut dibatalkan (bukan dihapus) dan tagihannya terbuka lagi."
+                : aksi.mode === "ubah"
+                  ? "Kalau transfer ini tercatat sebagai pembayaran supplier, pembayarannya ikut pindah ke supplier baru dan jadi Belum Dialokasikan (bagi ulang ke unit di halaman supplier)."
+                  : bisaBayar
+                    ? (catatBayar ? "Transfer keluar ini akan langsung tercatat sebagai pembayaran supplier dan mengurangi sisa tagihan unit yang dicentang." : "Hanya bukti: tagihan, pembayaran, dan sisa transfer supplier tidak berubah.")
+                    : "Uang masuk (pengembalian dana) hanya jadi bukti: tagihan, pembayaran, dan sisa transfer supplier tidak berubah."}
+            </div>
             {galatAksi ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 8 }} data-testid="rekon-galat-aksi">{galatAksi}</div> : null}
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : "Simpan"}</button>
+              <button style={btn(aksi.mode === "lepas" ? "#da3633" : "#238636", "#fff")} onClick={kirimAksi} disabled={sibuk} data-testid="rekon-kirim-tautan">{sibuk ? "⏳ Menyimpan…" : aksi.mode === "lepas" ? "Lepas tautan" : (bisaBayar && catatBayar ? "Hubungkan & catat pembayaran" : "Simpan")}</button>
               <button style={btn("#30363d", "#e6edf3")} onClick={tutupAksi} disabled={sibuk}>Batal</button>
             </div>
           </div>

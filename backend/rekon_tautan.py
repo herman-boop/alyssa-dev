@@ -82,7 +82,15 @@ def arah_dan_nominal(t):
     return None
 
 
+def biaya_admin(t) -> bool:
+    """Biaya admin bank (mis. 'BIAYA TXN', 'BIAYA ADM') ditanggung perusahaan, bukan pembayaran ke supplier."""
+    import rekon_sync
+    return rekon_sync.is_bank_fee({"catatan": (t or {}).get("keterangan"), "rekon": {"referensi_bank": (t or {}).get("referensi")}})
+
+
 def layak_ditautkan(t) -> None:
+    if biaya_admin(t):
+        raise GalatInput("Ini biaya admin bank. Biaya admin ditanggung perusahaan dan tidak dihubungkan ke supplier.")
     if arah_dan_nominal(t) is None:
         raise GalatInput("Transaksi tanpa nominal tidak bisa ditautkan ke supplier.")
     if not t.get("tanggal"):
@@ -163,6 +171,7 @@ async def tempel(db, hasil: dict) -> dict:
             peta[d["transaksi_id"]] = _publik(d)
     for b in baris:
         b["tautan"] = peta.get(b.get("id"))
+        b["biaya_admin"] = biaya_admin(b)
     return hasil
 
 

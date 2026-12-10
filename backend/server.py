@@ -5677,6 +5677,8 @@ class RekonTautanBody(BaseModel):
     supplier_id: str
     catatan: str = ""
     alasan: str = ""
+    catat_pembayaran: bool = False      # True: sekaligus catat sebagai pembayaran supplier (uang keluar saja)
+    job_ids: List[str] = []             # unit/tagihan yang dicentang untuk dilunasi dari transfer ini
 
 
 @api_router.get("/admin/rekon-bank/supplier", dependencies=[Depends(require_admin_pin)])
@@ -5684,10 +5686,153 @@ async def rekon_bank_supplier(q: str = ""):
     return await rekon_tautan.cari_supplier(db, q)
 
 
+def _rb_btid(transaksi_id: str) -> str:
+    """ID pembayaran rekon untuk satu baris transaksi bank Rekon-Audit (awalan rb- agar tak bentrok dengan ID dari Felis)."""
+    return f"rb-{transaksi_id}"
+
+
+def _rb_unit_terbuka(sup: dict, own: Optional[dict] = None) -> list:
+    """Unit supplier yang MASIH ada sisa tagihan, dengan label untuk dicentang. `own` = alokasi pembayaran ini sendiri
+    (tidak dihitung sebagai sudah membayar)."""
+    jobs = {j.get("id"): j for j in (sup.get("jobs") or [])}
+    out = []
+    for jid, sisa, pid in _rekon_job_rows(sup, own):
+        if (sisa or 0) <= 0 or jid not in jobs:
+            continue
+        j = jobs[jid]
+        out.append({"job_id": jid, "sisa": int(sisa), "project_id": pid,
+                    "nopol": j.get("nopol") or "", "no_rangka": j.get("no_rangka") or "", "vehicle_type": j.get("vehicle_type") or "",
+                    "asal_kota": j.get("asal_kota") or "", "tujuan_kota": j.get("tujuan_kota") or "",
+                    "no_invoice": j.get("no_invoice_supplier") or "", "tanggal": j.get("tanggal") or ""})
+    return out
+
+
+@api_router.get("/admin/rekon-bank/supplier/{supplier_id}/unit-terbuka", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_unit_terbuka(supplier_id: str):
+    """Unit supplier yang belum lunas, untuk dicentang saat Hubungkan (READ-ONLY)."""
+    try:
+        sup0 = await rekon_tautan._supplier(db, supplier_id)
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+    sup = await db.supplier_profiles.find_one({"id": sup0["id"]}, {"_id": 0})
+    items = _rb_unit_terbuka(sup)
+    return {"supplier": {"id": sup0["id"], "nama": sup0["nama"]}, "items": items, "total_sisa": sum(x["sisa"] for x in items)}
+
+
+class RekonPratinjauBayar(BaseModel):
+    transaksi_id: str
+    supplier_id: str
+    job_ids: List[str] = []
+
+
+@api_router.post("/admin/rekon-bank/tautan/pratinjau-bayar", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_pratinjau_bayar(body: RekonPratinjauBayar):
+    """Pembagian transfer ke unit yang dicentang (READ-ONLY, tidak menyimpan apa pun)."""
+    try:
+        t = await rekon_tautan._transaksi(db, body.transaksi_id)
+        rekon_tautan.layak_ditautkan(t)
+        arah, nominal = rekon_tautan.arah_dan_nominal(t)
+        if arah != "keluar":
+            raise rekon_bank.GalatInput("Hanya uang keluar yang dicatat sebagai pembayaran supplier.")
+        sup0 = await rekon_tautan._supplier(db, body.supplier_id)
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+    sup = await db.supplier_profiles.find_one({"id": sup0["id"]}, {"_id": 0})
+    pilih = set(body.job_ids or [])
+    buka = {x["job_id"]: x for x in _rb_unit_terbuka(sup) if x["job_id"] in pilih}
+    amt = int(round(nominal))
+    res = rekon_sync.smart_allocations([(j, buka[j]["sisa"], buka[j]["project_id"]) for j in buka], amt) if buka else {"allocations": [], "method": "kosong", "note": "Belum ada unit yang dicentang."}
+    alok = [{**a, **{k: buka[a["job_id"]][k] for k in ("nopol", "no_rangka", "vehicle_type", "asal_kota", "tujuan_kota", "no_invoice")}} for a in res["allocations"]]
+    total = sum(a["amount"] for a in alok)
+    return {"nominal": amt, "allocations": alok, "total": total, "sisa_uang": amt - total, "method": res.get("method"), "note": res.get("note")}
+
+
+async def _rb_catat_pembayaran(t: dict, supplier_id: str, nominal: float, job_ids: list) -> dict:
+    """Catat transfer bank ini sebagai PEMBAYARAN supplier lewat jalur Rekon yang sudah ada (rekon_sync), lalu bagi ke unit
+    yang dicentang. Idempoten per transaksi; biaya admin dan uang masuk sudah ditolak sebelum sampai sini."""
+    btid = _rb_btid(t["id"])
+    amt = int(round(nominal))
+    res = await rekon_sync.ingest_transaction(db, {
+        "bank_transaction_id": btid, "idempotency_key": btid, "supplier_id": supplier_id, "nominal": amt,
+        "tanggal": t["tanggal"], "source_entity": t.get("entitas"), "deskripsi_bank": t.get("keterangan") or "",
+        "referensi_bank": t.get("referensi") or "", "source_account_number": t.get("no_rekening") or ""})
+    st = res.get("status")
+    pid = res.get("rekon_payment_id")
+    if st == "reversed":      # pernah ditautkan lalu dilepas: hidupkan lagi pembayaran lamanya (alokasi lama dikosongkan)
+        r = await rekon_sync.restore_import(db, btid)
+        if r.get("status") != "restored":
+            return {"status": "error", "reason": f"Pembayaran lama tidak bisa dipulihkan ({r.get('status')})."}
+        pid = r.get("rekon_payment_id")
+        if r.get("supplier_id") != supplier_id:
+            c = await rekon_sync.apply_correction(db, btid, supplier_id, "Tautan ulang ke supplier lain")
+            if c.get("status") != "moved":
+                return {"status": "error", "reason": f"Pembayaran lama tidak bisa dipindah ({c.get('status')})."}
+        st = "created"
+    elif st == "already_processed":
+        rec = await db[rekon_sync.IMPORTS_COLLECTION].find_one({"bank_transaction_id": btid}, {"_id": 0}) or {}
+        pid = rec.get("rekon_payment_id")
+        if rec.get("supplier_id") and rec.get("supplier_id") != supplier_id:
+            c = await rekon_sync.apply_correction(db, btid, supplier_id, "Tautan ulang ke supplier lain")
+            if c.get("status") != "moved":
+                return {"status": "error", "reason": f"Pembayaran lama tidak bisa dipindah ({c.get('status')})."}
+    elif st != "created":
+        return {"status": "error", "reason": res.get("reason") or res.get("error") or st}
+    if res.get("perlu_verifikasi"):
+        return {"status": "perlu_verifikasi", "rekon_payment_id": pid, "amount": amt, "allocated": 0, "unallocated": amt,
+                "note": "Ada transfer lain dengan tanggal dan nominal yang sama. Pembayaran ditahan di Perlu Verifikasi sampai Anda putuskan."}
+    alok, method, note = [], "kosong", "Belum ada unit yang dicentang: pembayaran masuk sebagai Belum Dialokasikan."
+    pilih = set(job_ids or [])
+    if pilih:
+        sup = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+        pay = next((p for p in (sup.get("rekon_payments") or []) if p.get("id") == pid), None) or {}
+        own = {a.get("job_id"): int(a.get("amount") or 0) for a in (pay.get("allocations") or []) if a.get("job_id")}
+        buka = [(x["job_id"], x["sisa"], x["project_id"]) for x in _rb_unit_terbuka(sup, own) if x["job_id"] in pilih]
+        hasil = rekon_sync.smart_allocations(buka, amt)
+        alok, method, note = hasil["allocations"], hasil.get("method"), hasil.get("note")
+        if alok:
+            out = await rekon_sync.allocate_payment(db, supplier_id, pid, alok)
+            if out.get("error"):
+                return {"status": "error", "reason": out["error"]}
+    total = sum(a["amount"] for a in alok)
+    return {"status": "dicatat", "rekon_payment_id": pid, "amount": amt, "allocated": total, "unallocated": amt - total,
+            "units": len(alok), "method": method, "note": note}
+
+
 @api_router.post("/admin/rekon-bank/tautan", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_tautkan(body: RekonTautanBody, request: Request):
     try:
-        return await rekon_tautan.tautkan(db, body.transaksi_id, body.supplier_id, await _audit_actor(request), body.catatan)
+        oleh = await _audit_actor(request)
+        if body.catat_pembayaran:
+            t = await rekon_tautan._transaksi(db, body.transaksi_id)
+            rekon_tautan.layak_ditautkan(t)
+            arah, nominal = rekon_tautan.arah_dan_nominal(t)
+            if arah != "keluar":
+                raise rekon_bank.GalatInput("Hanya uang keluar yang dicatat sebagai pembayaran supplier. "
+                                            "Uang masuk (pengembalian dana) hanya jadi bukti.")
+            sup0 = await rekon_tautan._supplier(db, body.supplier_id)
+            sup = await db.supplier_profiles.find_one({"id": sup0["id"]}, {"_id": 0})
+            ada = {j.get("id") for j in (sup.get("jobs") or [])}
+            job_ids = list(dict.fromkeys(body.job_ids or []))
+            salah = [j for j in job_ids if j not in ada]
+            if salah:
+                raise rekon_bank.GalatInput("Ada unit yang bukan milik supplier ini. Muat ulang daftar unit.")
+            dok = await rekon_tautan.tautkan(db, t["id"], sup0["id"], oleh, body.catatan)
+            try:
+                pay = await _rb_catat_pembayaran(t, sup0["id"], nominal, job_ids)
+            except Exception:
+                await rekon_tautan.lepas(db, t["id"], "Otomatis: pembayaran gagal dicatat", oleh)
+                raise
+            if pay.get("status") == "error":
+                await rekon_tautan.lepas(db, t["id"], "Otomatis: pembayaran gagal dicatat", oleh)
+                raise HTTPException(400, f"Pembayaran gagal dicatat: {pay.get('reason')}. Tautan dibatalkan, tidak ada yang tersimpan.")
+            return {**dok, "pembayaran": pay}
+        return await rekon_tautan.tautkan(db, body.transaksi_id, body.supplier_id, oleh, body.catatan)
     except Exception as e:
         h = _rt_http(e)
         if h:
@@ -5698,7 +5843,12 @@ async def rekon_bank_tautkan(body: RekonTautanBody, request: Request):
 @api_router.patch("/admin/rekon-bank/tautan", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_ubah_tautan(body: RekonTautanBody, request: Request):
     try:
-        return await rekon_tautan.ubah_supplier(db, body.transaksi_id, body.supplier_id, body.alasan, await _audit_actor(request))
+        out = await rekon_tautan.ubah_supplier(db, body.transaksi_id, body.supplier_id, body.alasan, await _audit_actor(request))
+        # Kalau transfer ini sudah tercatat sebagai pembayaran, ikut dipindah ke supplier baru (alokasi lama direset).
+        c = await rekon_sync.apply_correction(db, _rb_btid(body.transaksi_id), out["supplier_id"], body.alasan)
+        if c.get("status") == "moved":
+            out["pembayaran_dipindah"] = True
+        return out
     except Exception as e:
         h = _rt_http(e)
         if h:
@@ -5709,7 +5859,11 @@ async def rekon_bank_ubah_tautan(body: RekonTautanBody, request: Request):
 @api_router.delete("/admin/rekon-bank/tautan/{transaksi_id}", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_lepas_tautan(transaksi_id: str, request: Request, alasan: str = ""):
     try:
-        return await rekon_tautan.lepas(db, transaksi_id, alasan, await _audit_actor(request))
+        out = await rekon_tautan.lepas(db, transaksi_id, alasan, await _audit_actor(request))
+        # Kalau transfer ini tercatat sebagai pembayaran supplier, pembayarannya ikut dibatalkan (bukan dihapus: bisa dipulihkan).
+        rev = await rekon_sync.reverse_import(db, _rb_btid(transaksi_id), f"Tautan dilepas: {alasan}")
+        out["pembayaran_dibatalkan"] = rev.get("status") == "reversed"
+        return out
     except Exception as e:
         h = _rt_http(e)
         if h:
