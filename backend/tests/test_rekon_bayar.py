@@ -155,3 +155,13 @@ def test_transfer_kembar_tanggal_dan_nominal_sama_ditahan_untuk_diverifikasi(env
     assert p["status"] == "perlu_verifikasi" and p["allocated"] == 0
     assert len(sup(db, run)["rekon_payments"]) == 1                      # tidak dihitung/dialokasikan sebelum diputuskan
     assert len(sup(db, run)["rekon_payments_tahan"]) == 1
+
+
+def test_cari_supplier_menerima_id_yang_ditempel(env):
+    c, db, run = env
+    r = c.get("/api/admin/rekon-bank/supplier", params={"q": A.upper()})          # huruf besar diseragamkan
+    assert [x["id"] for x in r.json()["items"]] == [A]
+    r = c.get("/api/admin/rekon-bank/supplier", params={"q": "  " + B + " "})
+    assert [x["nama"] for x in r.json()["items"]] == ["SUGENG RIYANTO"]
+    assert c.get("/api/admin/rekon-bank/supplier", params={"q": "deadbeef"}).json()["items"] == []   # ID tak dikenal: kosong, bukan tebakan
+    assert [x["id"] for x in c.get("/api/admin/rekon-bank/supplier", params={"q": "ahmad"}).json()["items"]] == [A]

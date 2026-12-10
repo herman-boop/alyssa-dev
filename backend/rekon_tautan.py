@@ -204,7 +204,10 @@ async def cari_supplier(db, q="", limit=20):
     filt = {"status": {"$ne": "archived"}}
     q = re.sub(r"\s+", " ", str(q or "")).strip()
     if q:
-        filt["nama"] = re.compile(re.escape(q), re.IGNORECASE)
+        sid = normal_supplier_id(q)
+        nama = {"nama": re.compile(re.escape(q), re.IGNORECASE)}
+        # ID supplier (8 heksadesimal, dari tombol "Salin ID" di halaman supplier) yang ditempel langsung dicari persis.
+        filt.update({"$or": [{"id": sid}, nama]} if POLA_SUPPLIER_ID.match(sid) else nama)
     out = []
     async for s in db.supplier_profiles.find(filt, {"_id": 0, "id": 1, "nama": 1, "jenis": 1}).sort("nama", 1).limit(max(1, min(int(limit), 50))):
         out.append({"id": s.get("id"), "nama": s.get("nama"), "jenis": s.get("jenis") or ""})

@@ -165,7 +165,12 @@ export default function RekonAuditPage() {
     const t = setTimeout(async () => {
       try {
         const r = await axios.get(`${API}/admin/rekon-bank/supplier`, { headers, params: { q: qSup } });
-        if (!batal) setOpsi(r.data.items || []);
+        if (batal) return;
+        const daftar = r.data.items || [];
+        setOpsi(daftar);
+        // ID supplier yang ditempel (dari "Salin ID") dan cocok persis langsung terpilih
+        const idTempel = qSup.trim().toLowerCase();
+        if (/^[0-9a-f]{8}$/.test(idTempel)) { const cocok = daftar.find((x) => x.id === idTempel); if (cocok) setPilih(cocok); }
       } catch (e) { if (!batal) setGalatAksi(detail(e)); }
     }, 250);
     return () => { batal = true; clearTimeout(t); };
@@ -472,7 +477,7 @@ export default function RekonAuditPage() {
             {aksi.mode !== "lepas" ? (
               <>
                 <label style={lbl}>Cari supplier (dari Master Supplier)</label>
-                <input style={inp} value={qSup} onChange={(e) => setQSup(e.target.value)} placeholder="ketik nama supplier" autoFocus data-testid="rekon-cari-supplier" />
+                <input style={inp} value={qSup} onChange={(e) => setQSup(e.target.value)} placeholder="ketik nama, atau tempel ID supplier (Salin ID)" autoFocus data-testid="rekon-cari-supplier" />
                 <div style={{ maxHeight: 190, overflowY: "auto", border: "1px solid #30363d", borderRadius: 8, marginTop: 6 }}>
                   {opsi.map((o) => (
                     <div key={o.id} onClick={() => setPilih(o)} style={{ padding: "7px 10px", cursor: "pointer", fontSize: 13, background: pilih?.id === o.id ? "#1f3a5f" : "transparent", borderBottom: "1px solid #21262d" }}>
