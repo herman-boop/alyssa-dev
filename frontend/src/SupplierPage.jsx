@@ -145,6 +145,27 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       <td class="r"><span class="pill-ok">Diterima</span></td>
     </tr>`).join("");
 
+  // Pengembalian dana dari supplier (transfer MASUK yang ditautkan di Rekon-Audit): hanya INFORMASI,
+  // tidak mengurangi Total Pembayaran dan tidak mengubah Sisa.
+  const refunds = Array.isArray(sup.pengembalian_dana && sup.pengembalian_dana.items) ? sup.pengembalian_dana.items : [];
+  const gRefund = refunds.reduce((t, x) => t + (Number(x.nominal) || 0), 0);
+  const refundBody = refunds.map((x) => `<tr>
+      <td>${fDate(x.tanggal) || "-"}</td>
+      <td class="ref">${esc(x.keterangan || x.referensi || "Pengembalian dana")}${x.entitas ? ` · ${esc(x.entitas === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : x.entitas === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : x.entitas)}` : ""}</td>
+      <td class="r"><b>${rp(x.nominal)}</b></td>
+      <td class="r"><span class="pill-ok">Masuk</span></td>
+    </tr>`).join("");
+  const refundSec = refunds.length ? `
+    <div class="rps-sec">Pengembalian Dana dari Supplier</div>
+    <table class="rps">
+      <thead><tr>
+        <th>Tanggal</th><th>Keterangan</th>
+        <th class="r" style="width:130px">Nominal</th><th class="r" style="width:90px">Status</th>
+      </tr></thead>
+      <tbody>${refundBody}</tbody>
+    </table>
+    <div class="rps-bar"><span class="lbl">Total Pengembalian Dana</span><span class="val">${rp(gRefund)}</span></div>` : ``;
+
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${noDoc}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -249,12 +270,14 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       <tbody>${payBody || `<tr><td colspan="4" class="c" style="color:var(--mut)">Belum ada pembayaran.</td></tr>`}</tbody>
     </table>
     <div class="rps-bar"><span class="lbl">Total Pembayaran</span><span class="val">${rp(gBayar)}</span></div>
+    ${refundSec}
 
     <div class="avoid-break">
     <div class="rps-sec">Ringkasan</div>
     <div class="rps-sum">
       <div class="row"><span>Total Tagihan Supplier</span><span class="v">${rp(gHarga)}</span></div>
       <div class="row"><span>Total Pembayaran</span><span class="v">${rp(gBayar)}</span></div>
+      ${refunds.length ? `<div class="row"><span>Pengembalian Dana (info, tidak mengurangi pembayaran)</span><span class="v">${rp(gRefund)}</span></div>` : ``}
       <div class="rps-grand"><span class="k">${over ? "Lebih Bayar" : "Sisa"}</span><span class="v">${rp(Math.abs(gSisa))}</span></div>
       <div class="rps-badge"><span class="rps-pill ${lunas ? "ok" : over ? "over" : "due"}">${lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas"}</span></div>
     </div>
@@ -262,7 +285,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
 
     ${ketRingkasan ? `<div class="rps-ket"><div class="h">KETERANGAN</div><div class="b">${esc(ketRingkasan)}</div></div>` : ``}
 
-    <div class="rps-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris). Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
+    <div class="rps-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris).${refunds.length ? " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa." : ""} Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
     <div class="sp-foot"><span>Ringkasan ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
   ${opt.forImage ? "" : `<script>

@@ -8514,7 +8514,23 @@ async def get_supplier(supplier_id: str):
     doc["total_unallocated"] = rk["total_unallocated"]                  # masih belum dialokasikan
     doc["perlu_verifikasi"] = rk.get("perlu_verifikasi") or []          # ditahan: kemungkinan transaksi bank ganda (tidak dihitung)
     doc["total_perlu_verifikasi"] = rk.get("total_perlu_verifikasi") or 0
+    doc["pengembalian_dana"] = await _rb_pengembalian_dana(supplier_id)   # uang MASUK dari supplier (Rekon-Audit); informasi, tidak mengubah sisa
     return doc
+
+
+async def _rb_pengembalian_dana(supplier_id: str) -> dict:
+    """Pengembalian dana dari supplier (transfer MASUK yang ditautkan di Rekon-Audit), untuk Ringkasan Supplier.
+    Hanya informasi: tidak mengurangi Total Pembayaran dan tidak mengubah Sisa. Gagal membaca = daftar kosong (tidak menggagalkan detail supplier)."""
+    try:
+        b = await rekon_tautan.bukti_supplier(db, supplier_id)
+    except Exception as e:
+        logger.warning("pengembalian_dana %s: %s", supplier_id, e)
+        return {"items": [], "total": 0}
+    items = [{"transaksi_id": x.get("transaksi_id"), "tanggal": x.get("tanggal") or "", "nominal": int(round(float(x.get("nominal") or 0))),
+              "entitas": x.get("entitas"), "keterangan": x.get("keterangan") or "", "referensi": x.get("referensi") or ""}
+             for x in (b.get("items") or []) if x.get("arah") == "masuk"]
+    items.sort(key=lambda x: (x["tanggal"], x["transaksi_id"] or ""))
+    return {"items": items, "total": sum(x["nominal"] for x in items)}
 
 
 # ══ FINANCE SUPPLIER (Rekap per invoice, Riwayat transfer, Rekonsiliasi, Verifikasi) — hanya MENAMBAH ══
