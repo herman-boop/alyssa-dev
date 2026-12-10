@@ -5804,6 +5804,125 @@ async def _rb_catat_pembayaran(t: dict, supplier_id: str, nominal: float, job_id
             "units": len(alok), "method": method, "note": note}
 
 
+class RekonMassalBody(BaseModel):
+    transaksi_ids: List[str]
+    supplier_id: str
+    job_ids: List[str] = []
+    catatan: str = ""
+
+
+MAKS_MASSAL = 50
+
+
+def _rb_rencana_massal(buka: list, transfers: list) -> list:
+    """Simulasi (PURE) membagi beberapa transfer BERURUTAN tanggal ke unit yang dicentang: tiap transfer memakai sisa yang
+    tertinggal setelah transfer sebelumnya, persis seperti saat benar-benar dicatat satu per satu.
+    buka = hasil _rb_unit_terbuka yang sudah disaring; transfers = [(id, tanggal, nominal_int)]."""
+    sisa = {x["job_id"]: x["sisa"] for x in buka}
+    proj = {x["job_id"]: x["project_id"] for x in buka}
+    urut = [x["job_id"] for x in buka]
+    out = []
+    for tid, tgl, amt in transfers:
+        rows = [(j, sisa[j], proj[j]) for j in urut if sisa[j] > 0]
+        res = rekon_sync.smart_allocations(rows, amt) if rows else {"allocations": [], "method": "kosong", "note": "Tidak ada sisa tagihan di unit yang dicentang."}
+        for a in res["allocations"]:
+            sisa[a["job_id"]] -= a["amount"]
+        total = sum(a["amount"] for a in res["allocations"])
+        out.append({"transaksi_id": tid, "tanggal": tgl, "nominal": amt, "allocations": res["allocations"], "total": total,
+                    "sisa_uang": amt - total, "method": res.get("method"), "note": res.get("note")})
+    return out
+
+
+async def _rb_muat_massal(transaksi_ids, supplier_id, job_ids):
+    """Validasi SEMUA transfer sebelum menyimpan apa pun: satu yang tidak layak membatalkan seluruh permintaan."""
+    ids = list(dict.fromkeys(str(i).strip() for i in (transaksi_ids or []) if str(i).strip()))
+    if not ids:
+        raise rekon_bank.GalatInput("Pilih minimal 1 transfer.")
+    if len(ids) > MAKS_MASSAL:
+        raise rekon_bank.GalatInput(f"Maksimal {MAKS_MASSAL} transfer sekali hubungkan.")
+    sup0 = await rekon_tautan._supplier(db, supplier_id)
+    sup = await db.supplier_profiles.find_one({"id": sup0["id"]}, {"_id": 0})
+    ada = {j.get("id") for j in (sup.get("jobs") or [])}
+    if any(j not in ada for j in (job_ids or [])):
+        raise rekon_bank.GalatInput("Ada unit yang bukan milik supplier ini. Muat ulang daftar unit.")
+    ts, masalah = [], []
+    for tid in ids:
+        try:
+            t = await rekon_tautan._transaksi(db, tid)
+            rekon_tautan.layak_ditautkan(t)
+            arah, _ = rekon_tautan.arah_dan_nominal(t)
+            if arah != "keluar":
+                raise rekon_bank.GalatInput("uang masuk hanya bisa jadi bukti, bukan pembayaran")
+            aktif = await db[rekon_bank.TAUTAN].find_one({"transaksi_id": t["id"], "status": "aktif"}, {"_id": 0})
+            if aktif:
+                raise rekon_tautan.Konflik(f"sudah ditautkan ke {aktif.get('supplier_nama')}")
+            ts.append(t)
+        except (rekon_bank.GalatInput, rekon_tautan.TidakDitemukan, rekon_tautan.Konflik) as e:
+            masalah.append(f"{tid}: {e}")
+    if masalah:
+        raise rekon_bank.GalatInput("Ada transfer yang tidak bisa dihubungkan, tidak ada yang disimpan:\n- " + "\n- ".join(masalah[:10]))
+    if len({t.get("entitas") for t in ts}) > 1:
+        raise rekon_bank.GalatInput("Transfer berasal dari dua rekening (PT dan CV). Hubungkan per rekening supaya pembukuan tidak tercampur.")
+    ts.sort(key=lambda t: (t["tanggal"], t["id"]))
+    return sup0, sup, ts
+
+
+@api_router.post("/admin/rekon-bank/tautan/pratinjau-massal", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_pratinjau_massal(body: RekonMassalBody):
+    """Pembagian beberapa transfer ke unit yang dicentang (READ-ONLY, tidak menyimpan apa pun)."""
+    try:
+        sup0, sup, ts = await _rb_muat_massal(body.transaksi_ids, body.supplier_id, body.job_ids)
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+    pilih = set(body.job_ids or [])
+    buka = [x for x in _rb_unit_terbuka(sup) if x["job_id"] in pilih]
+    rencana = _rb_rencana_massal(buka, [(t["id"], t["tanggal"], int(round(rekon_tautan.arah_dan_nominal(t)[1]))) for t in ts])
+    tot = sum(r["nominal"] for r in rencana)
+    ter = sum(r["total"] for r in rencana)
+    return {"items": rencana, "jumlah": len(rencana), "total_nominal": tot, "total_teralokasi": ter, "sisa_uang": tot - ter}
+
+
+@api_router.post("/admin/rekon-bank/tautan/massal", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_tautkan_massal(body: RekonMassalBody, request: Request):
+    """Hubungkan BANYAK transfer keluar ke satu supplier sekaligus; tiap transfer dicatat sebagai pembayaran dan dibagi ke
+    unit yang dicentang (berurutan tanggal). Semua-atau-tidak-sama-sekali: kalau satu gagal, yang sudah dibuat dibatalkan."""
+    oleh = await _audit_actor(request)
+    try:
+        sup0, sup, ts = await _rb_muat_massal(body.transaksi_ids, body.supplier_id, body.job_ids)
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+    job_ids = list(dict.fromkeys(body.job_ids or []))
+    dibuat, hasil = [], []
+    try:
+        for t in ts:
+            nominal = rekon_tautan.arah_dan_nominal(t)[1]
+            dok = await rekon_tautan.tautkan(db, t["id"], sup0["id"], oleh, body.catatan)
+            dibuat.append(t["id"])
+            pay = await _rb_catat_pembayaran(t, sup0["id"], nominal, job_ids)
+            if pay.get("status") == "error":
+                raise HTTPException(400, f"Transfer {t['tanggal']} gagal dicatat: {pay.get('reason')}. Semua tautan batch ini dibatalkan.")
+            hasil.append({"transaksi_id": t["id"], "tanggal": t["tanggal"], "tautan": dok, "pembayaran": pay})
+    except Exception as e:
+        for tid in reversed(dibuat):
+            await rekon_tautan.lepas(db, tid, "Otomatis: hubungkan massal gagal, dibatalkan", oleh)
+            await rekon_sync.reverse_import(db, _rb_btid(tid), "Otomatis: hubungkan massal gagal")
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+    tot = sum(h["pembayaran"].get("amount") or 0 for h in hasil)
+    ter = sum(h["pembayaran"].get("allocated") or 0 for h in hasil)
+    return {"ok": True, "supplier": {"id": sup0["id"], "nama": sup0["nama"]}, "jumlah": len(hasil), "items": hasil,
+            "total_nominal": tot, "total_teralokasi": ter, "belum_dialokasikan": tot - ter,
+            "ditahan": sum(1 for h in hasil if h["pembayaran"].get("status") == "perlu_verifikasi")}
+
+
 @api_router.post("/admin/rekon-bank/tautan", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_tautkan(body: RekonTautanBody, request: Request):
     try:

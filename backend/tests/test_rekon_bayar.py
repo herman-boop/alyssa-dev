@@ -165,3 +165,68 @@ def test_cari_supplier_menerima_id_yang_ditempel(env):
     assert [x["nama"] for x in r.json()["items"]] == ["SUGENG RIYANTO"]
     assert c.get("/api/admin/rekon-bank/supplier", params={"q": "deadbeef"}).json()["items"] == []   # ID tak dikenal: kosong, bukan tebakan
     assert [x["id"] for x in c.get("/api/admin/rekon-bank/supplier", params={"q": "ahmad"}).json()["items"]] == [A]
+
+
+# ── Hubungkan banyak transfer sekaligus ─────────────────────────────────────
+def massal(c, ids, sid=A, jobs=("j1", "j2", "j3"), url="massal"):
+    return c.post(f"/api/admin/rekon-bank/tautan/{url}", json={"transaksi_ids": list(ids), "supplier_id": sid, "job_ids": list(jobs)})
+
+
+def sisa_unit(c, sid=A):
+    return {x["job_id"]: x["sisa"] for x in c.get(f"/api/admin/rekon-bank/supplier/{sid}/unit-terbuka").json()["items"]}
+
+
+def test_massal_pratinjau_membagi_berurutan_tanpa_menyimpan(env):
+    c, db, run = env
+    r = massal(c, ["t5", "t1"], url="pratinjau-massal")             # urutan input dibalik; hasil tetap urut tanggal
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert [x["transaksi_id"] for x in j["items"]] == ["t1", "t5"] and j["total_nominal"] == 19_000_000 and j["sisa_uang"] == 0
+    assert j["items"][0]["allocations"][0] == {"job_id": "j1", "amount": 12_000_000}
+    assert j["items"][1]["allocations"] == [{"job_id": "j2", "amount": 7_000_000}]         # memakai sisa setelah transfer pertama
+    assert run(db[RT.TAUTAN].count_documents({})) == 0 and sup(db, run)["rekon_payments"] == []
+
+
+def test_massal_mencatat_semua_pembayaran_sesuai_pratinjau(env):
+    c, db, run = env
+    r = massal(c, ["t1", "t5"])
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["jumlah"] == 2 and j["total_nominal"] == 19_000_000 and j["total_teralokasi"] == 19_000_000 and j["belum_dialokasikan"] == 0
+    assert {x["transaksi_id"] for x in j["items"]} == {"t1", "t5"} and all(x["tautan"]["status"] == "aktif" for x in j["items"])
+    assert len(sup(db, run)["rekon_payments"]) == 2
+    assert sisa_unit(c) == {"j2": 5_000_000, "j3": 5_000_000}
+
+
+def test_massal_ditolak_seluruhnya_bila_satu_transfer_tidak_layak(env):
+    c, db, run = env
+    for ids, kata in [(["t1", "t3"], "biaya admin"), (["t1", "t2"], "uang masuk"), (["t1", "tidak-ada"], "tidak ditemukan"),
+                      (["t1", "t4"], "dua rekening")]:
+        r = massal(c, ids)
+        assert r.status_code == 400 and kata in r.json()["detail"].lower(), (ids, r.text)
+    assert run(db[RT.TAUTAN].count_documents({})) == 0 and sup(db, run)["rekon_payments"] == []
+    assert hubungkan(c, "t1", A, ["j1"]).status_code == 200
+    r = massal(c, ["t1", "t5"])
+    assert r.status_code == 400 and "sudah ditautkan" in r.json()["detail"]
+    assert len(sup(db, run)["rekon_payments"]) == 1                 # t5 tidak ikut tersimpan
+    assert massal(c, [f"x{i}" for i in range(51)]).status_code == 400
+
+
+def test_massal_gagal_di_tengah_membatalkan_yang_sudah_dibuat(env, monkeypatch):
+    c, db, run = env
+    asli, hitung = server._rb_catat_pembayaran, {"n": 0}
+
+    async def rusak(t, sid, nominal, job_ids):
+        hitung["n"] += 1
+        if hitung["n"] == 2:
+            return {"status": "error", "reason": "disk penuh"}
+        return await asli(t, sid, nominal, job_ids)
+    monkeypatch.setattr(server, "_rb_catat_pembayaran", rusak)
+    r = massal(c, ["t1", "t5"])
+    assert r.status_code == 400 and "dibatalkan" in r.json()["detail"]
+    assert run(db[RT.TAUTAN].count_documents({"status": "aktif"})) == 0
+    assert all(p["status"] == "reversed" for p in sup(db, run)["rekon_payments"])
+    assert sisa_unit(c) == {"j1": 12_000_000, "j2": 12_000_000, "j3": 5_000_000}      # tagihan kembali seperti semula
+    monkeypatch.setattr(server, "_rb_catat_pembayaran", asli)
+    assert massal(c, ["t1", "t5"]).status_code == 200                                 # bisa diulang; pembayaran lama dipulihkan, tidak dobel
+    assert len([p for p in sup(db, run)["rekon_payments"] if p["status"] == "active"]) == 2
