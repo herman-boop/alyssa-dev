@@ -197,7 +197,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     table.rps td.c { text-align:center; } table.rps td.r { text-align:right; white-space:nowrap; }
     table.rps td.ref { color:var(--ink); font-size:14px; }
     table.rps .rp-note { font-size:13px; font-weight:600; color:var(--mut); margin-top:2px; }
-    table.rps .rp-inv { font-size:12.5px; font-weight:700; color:var(--navy); margin-top:2px; overflow-wrap:anywhere; }
+    table.rps .rp-inv { display:inline-block; font-size:12.5px; font-weight:800; color:#9A3412; background:#FFEDD5; border:1px solid #FDBA74; border-radius:6px; padding:1px 7px; margin-top:3px; overflow-wrap:anywhere; }
     table.rps .rp-st { font-size:13px; font-weight:800; }
     table.rps .rp-st.y { color:#0b6b43; } table.rps .rp-st.n { color:#a64b00; }
     .pill-ok { display:inline-block; font-size:13px; font-weight:800; color:#0b6b43; background:#e3f5ec; border:1px solid #a8dcc0; border-radius:20px; padding:2px 10px; }
