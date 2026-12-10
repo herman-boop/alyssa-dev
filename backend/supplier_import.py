@@ -109,7 +109,8 @@ def normalize_row(raw):
 
 
 def row_key(row):
-    """Kunci duplikat: unit yang SAMA di rute yang SAMA (unit sama rute beda = perjalanan lain, bukan dobel).
+    """Kunci duplikat: unit yang SAMA di rute yang SAMA dengan harga dasar yang SAMA
+    (unit sama rute beda = perjalanan lain; unit+rute sama tetapi harga beda juga bukan dobel).
     Identitas lemah (hanya angka) ikut menyertakan tanggal agar tidak salah menandai ganda.
     Identitas tanpa angka sama sekali (kata/nama jenis) bukan identitas: tidak dipakai menandai duplikat (tetap ada peringatan 'perlu konfirmasi')."""
     ident = nk(row.get("nopol")) or nk(row.get("no_rangka"))
@@ -119,7 +120,8 @@ def row_key(row):
         return None      # tanpa satu angka pun = nama jenis/merek yang salah terbaca (mis. "PROVIT"), bukan nopol/noka: tidak bisa membuktikan duplikat
     rute = (nk(row.get("asal_kota")), nk(row.get("tujuan_kota")))
     lemah = nk(row.get("no_rangka")).isdigit() and not nk(row.get("nopol"))
-    return (ident, rute, row.get("tanggal") or "") if lemah else (ident, rute)
+    harga = int(row.get("harga_dasar") or 0)
+    return (ident, rute, row.get("tanggal") or "", harga) if lemah else (ident, rute, harga)
 
 
 def existing_keys(jobs):
@@ -127,7 +129,8 @@ def existing_keys(jobs):
     for j in jobs or []:
         for fld in ("nopol", "no_rangka"):
             r = {"nopol": j.get("nopol") if fld == "nopol" else "", "no_rangka": j.get("no_rangka") if fld == "no_rangka" else "",
-                 "asal_kota": j.get("asal_kota"), "tujuan_kota": j.get("tujuan_kota"), "tanggal": j.get("tanggal")}
+                 "asal_kota": j.get("asal_kota"), "tujuan_kota": j.get("tujuan_kota"), "tanggal": j.get("tanggal"),
+                 "harga_dasar": j.get("total_harga")}   # job menyimpan harga deal (harga dasar) di total_harga
             k = row_key(r)
             if k:
                 out.add(k)
