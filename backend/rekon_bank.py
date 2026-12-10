@@ -29,6 +29,7 @@ import rekon_bank_parse as P
 
 IMPORTS = "rekonbank_imports"
 TXNS = "rekonbank_txns"
+TAUTAN = "rekonbank_tautan"   # diisi modul rekon_tautan; dibaca di sini untuk filter "sudah/belum ditautkan"
 
 ENTITAS = {
     "PT_ALYSSA_AUTO_LOGISTIK": "PT Alyssa Auto Logistik",
@@ -354,6 +355,11 @@ def _kriteria(kr: dict) -> dict:
         # Database menganggapnya sah dan mengembalikan kosong; kosong di sini terbaca "belum dibayar".
         raise GalatInput("Rentang tanggal terbalik: 'Dari' lebih besar dari 'Sampai'.")
     out["hanya_debit"] = str(kr.get("hanya_debit") or "").lower() in ("1", "true", "ya", "on")
+    taut = str(kr.get("tautan") or "").strip().lower()
+    if taut:
+        if taut not in ("sudah", "belum"):
+            raise GalatInput("Filter tautan hanya boleh 'sudah' atau 'belum'.")
+        out["tautan"] = taut
     return out
 
 
@@ -398,10 +404,18 @@ async def cari_transaksi(db, kr: dict, limit: int = 200, skip: int = 0):
     limit = max(1, min(int(limit or 200), 500))
     skip = max(0, int(skip or 0))
     f = _filter(k, dengan_tanggal=True)
+    fp = _filter(k, dengan_tanggal=False)
+    if k.get("tautan"):
+        ids = [d["transaksi_id"] async for d in db[TAUTAN].find({"status": "aktif"}, {"transaksi_id": 1, "_id": 0})]
+        for flt in (f, fp):
+            if k["tautan"] == "sudah":
+                flt["id"] = {"$in": ids}
+            else:
+                flt["id"] = {"$nin": ids}
+                flt["debit"] = {"$gt": 0}   # "belum ditautkan" hanya bermakna untuk uang keluar
     ringkasan = await _ringkas(db, f)
     items = [d async for d in db[TXNS].find(f, {"_id": 0}).sort([("tanggal", -1), ("berkas_sumber", 1), ("baris_sumber", 1)])
              .skip(skip).limit(limit)]
-    fp = _filter(k, dengan_tanggal=False)
     fp["tanggal"] = None
     pend_items = [d async for d in db[TXNS].find(fp, {"_id": 0}).sort([("created_at", -1)]).limit(500)]
     pend = await _ringkas(db, fp)

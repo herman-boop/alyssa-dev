@@ -55,6 +55,7 @@ import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
 import rekon_bank  # Rekon Bank (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi
+import rekon_tautan  # Rekon-Audit Tahap 2: tautan transaksi bank -> supplier (hanya bukti)
 import expenses as expenses_mod  # Biaya Umum & Administratif (Fase 3, isolated, terpisah dari HPP)
 import ledger_status  # status tagihan supplier (Belum/Sebagian/Lunas) dari ledger — pure
 import pnl  # Laporan Laba Rugi (Pendapatan − HPP − Biaya) — bagian pure/agregasi
@@ -251,6 +252,7 @@ async def _rekon_startup():
         logger.warning(f"[startup] gagal bikin index rekon: {e}")
     try:
         await rekon_bank.ensure_indexes(db)
+        await rekon_tautan.ensure_indexes(db)
     except Exception as e:
         logger.warning(f"[startup] gagal bikin index rekon bank: {e}")
 
@@ -5633,10 +5635,80 @@ async def rekon_bank_riwayat(entitas: str = ""):
 
 @api_router.get("/admin/rekon-bank/transaksi", dependencies=[Depends(require_admin_pin)])
 async def rekon_bank_transaksi(cari: str = "", entitas: str = "", bulan: str = "", tahun: str = "", dari: str = "", sampai: str = "",
-                               hanya_debit: str = "", limit: int = 200, skip: int = 0):
+                               hanya_debit: str = "", tautan: str = "", limit: int = 200, skip: int = 0):
     try:
-        return await rekon_bank.cari_transaksi(db, {"cari": cari, "entitas": entitas, "bulan": bulan, "tahun": tahun, "dari": dari,
-                                                    "sampai": sampai, "hanya_debit": hanya_debit}, limit, skip)
+        hasil = await rekon_bank.cari_transaksi(db, {"cari": cari, "entitas": entitas, "bulan": bulan, "tahun": tahun, "dari": dari,
+                                                     "sampai": sampai, "hanya_debit": hanya_debit, "tautan": tautan}, limit, skip)
+        return await rekon_tautan.tempel(db, hasil)
+    except rekon_bank.GalatInput as e:
+        raise HTTPException(400, str(e))
+
+
+# ── Tahap 2: tautan transaksi bank -> supplier, HANYA sebagai bukti (tidak menyentuh pembayaran/sisa supplier) ──
+def _rt_http(e):
+    if isinstance(e, rekon_tautan.TidakDitemukan):
+        return HTTPException(404, str(e))
+    if isinstance(e, rekon_tautan.Konflik):
+        return HTTPException(409, str(e))
+    if isinstance(e, rekon_bank.GalatInput):
+        return HTTPException(400, str(e))
+    return None
+
+
+class RekonTautanBody(BaseModel):
+    transaksi_id: str
+    supplier_id: str
+    catatan: str = ""
+    alasan: str = ""
+
+
+@api_router.get("/admin/rekon-bank/supplier", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_supplier(q: str = ""):
+    return await rekon_tautan.cari_supplier(db, q)
+
+
+@api_router.post("/admin/rekon-bank/tautan", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_tautkan(body: RekonTautanBody, request: Request):
+    try:
+        return await rekon_tautan.tautkan(db, body.transaksi_id, body.supplier_id, await _audit_actor(request), body.catatan)
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+
+
+@api_router.patch("/admin/rekon-bank/tautan", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_ubah_tautan(body: RekonTautanBody, request: Request):
+    try:
+        return await rekon_tautan.ubah_supplier(db, body.transaksi_id, body.supplier_id, body.alasan, await _audit_actor(request))
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+
+
+@api_router.delete("/admin/rekon-bank/tautan/{transaksi_id}", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_lepas_tautan(transaksi_id: str, request: Request, alasan: str = ""):
+    try:
+        return await rekon_tautan.lepas(db, transaksi_id, alasan, await _audit_actor(request))
+    except Exception as e:
+        h = _rt_http(e)
+        if h:
+            raise h
+        raise
+
+
+@api_router.get("/admin/rekon-bank/tautan/riwayat/{transaksi_id}", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_riwayat_tautan(transaksi_id: str):
+    return await rekon_tautan.riwayat_tautan(db, transaksi_id)
+
+
+@api_router.get("/admin/rekon-bank/bukti-supplier/{supplier_id}", dependencies=[Depends(require_admin_pin)])
+async def rekon_bank_bukti_supplier(supplier_id: str):
+    try:
+        return await rekon_tautan.bukti_supplier(db, supplier_id)
     except rekon_bank.GalatInput as e:
         raise HTTPException(400, str(e))
 
