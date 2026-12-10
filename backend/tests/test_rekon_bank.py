@@ -29,7 +29,7 @@ def run(coro):
 
 # ───────────────────────────── pembuat PDF ─────────────────────────────
 
-def estatement(rows, periode="OKTOBER 2026", rek="0072890271", halaman_kedua=None):
+def estatement(rows, periode="OKTOBER 2026", rek="0072890271", halaman_kedua=None, x_judul_ket=100, x_ket=100):
     """rows: [(tgl 'DD/MM' atau None=sambungan, keterangan, mutasi, saldo)] dalam satu halaman (atau dua)."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(595, 842))
@@ -39,7 +39,7 @@ def estatement(rows, periode="OKTOBER 2026", rek="0072890271", halaman_kedua=Non
         c.drawString(40, y0, f"NO. REKENING : {rek}")
         c.drawString(40, y0 - 12, f"PERIODE : {periode}")
         y = y0 - 40
-        for x, t in ((40, "TANGGAL"), (100, "KETERANGAN"), (330, "CBG"), (410, "MUTASI"), (490, "SALDO")):
+        for x, t in ((40, "TANGGAL"), (x_judul_ket, "KETERANGAN"), (330, "CBG"), (410, "MUTASI"), (490, "SALDO")):
             c.drawString(x, y, t)
         return y - 14
 
@@ -47,7 +47,7 @@ def estatement(rows, periode="OKTOBER 2026", rek="0072890271", halaman_kedua=Non
         for tgl, ket, mut, saldo in daftar:
             if tgl:
                 c.drawString(40, y, tgl)
-            c.drawString(100, y, ket)
+            c.drawString(x_ket, y, ket)
             if mut:
                 c.drawRightString(470, y, mut)
             if saldo:
@@ -366,3 +366,43 @@ def test_api_kode_galat(api):
     pdf = estatement([("01/10", "A", "100.00 DB", "900.00")])
     assert _kirim(c, pdf, "a.pdf", PT).status_code == 200
     assert _kirim(c, estatement([("02/10", "B", "100.00 DB", "800.00")]), "b.pdf", CV).status_code == 409   # rekening milik PT
+
+
+# ── PDF BCA asli: teks KETERANGAN dicetak di kiri judul kolomnya; dua dokumen digabung jadi satu berkas ──
+
+def test_estatement_asli_teks_keterangan_di_kiri_judul_kolom():
+    """Judul KETERANGAN di x=168 tetapi teksnya mulai x=90 (cetakan asli). Dulu 'SALDO AWAL' tertelan ke kolom
+    TANGGAL dan satu baris kosong ikut tersimpan sebagai transaksi."""
+    pdf = estatement([
+        ("01/11", "SALDO AWAL", "", "39,577,165.91"),
+        ("01/11", "TRSF E-BANKING DB", "3,000,000.00 DB", "36,577,165.91"),
+        (None, "RIFAI", "", ""),
+    ], periode="NOVEMBER 2026", x_judul_ket=168, x_ket=90)
+    r = P.baca_pdf(pdf, "nov.pdf")
+    assert len(r["transaksi"]) == 1
+    t = r["transaksi"][0]
+    assert t["tanggal"] == "2026-11-01" and t["debit"] == 3000000.0 and t["saldo"] == 36577165.91
+    assert "TRSF E-BANKING DB" in t["keterangan"] and "RIFAI" in t["keterangan"]
+    assert t["masalah"] == []
+
+
+def test_pdf_gabungan_estatement_dan_mutasi_ditolak_dengan_nomor_halaman():
+    pypdf = pytest.importorskip("pypdf")
+    e = estatement([("01/10", "TRSF E-BANKING DB", "100,000.00 DB", "900,000.00")], periode="OKTOBER 2026")
+    m = mutasi([([], ("01/12/2026", "TRSF E-BANKING DB", "200,000.00 DB", "6,320,175.91"), [])],
+               rentang="01/12/2026 - 10/12/2026")
+    w = pypdf.PdfWriter()
+    for sumber in (m, e):
+        for pg in pypdf.PdfReader(io.BytesIO(sumber)).pages:
+            w.add_page(pg)
+    buf = io.BytesIO()
+    w.write(buf)
+    with pytest.raises(P.GalatFormat) as exc:
+        P.baca_pdf(buf.getvalue(), "gabungan.pdf")
+    pesan = str(exc.value)
+    assert "Mutasi Rekening" in pesan and "e-statement" in pesan and "hal." in pesan
+
+
+def test_periksa_campuran_tidak_menolak_satu_jenis():
+    e = estatement([("01/10", "TRSF E-BANKING DB", "100,000.00 DB", "900,000.00")])
+    P.periksa_campuran(P.baca_baris_pdf(e))   # tidak melempar
