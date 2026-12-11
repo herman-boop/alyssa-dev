@@ -16,6 +16,47 @@ export function supplierAutoDocNo(d) {
   const now = d ? new Date(d) : new Date();
   return `RPS/AAL/${String(now.getDate()).padStart(2, "0")}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getFullYear()).slice(2)}/${now.getFullYear()}`;
 }
+// Gaya "Hemat Kertas (gaya Excel)": tabel rapat berbingkai seperti lembar Excel, huruf kecil, ruang antar-baris tipis,
+// supaya satu supplier muat di sedikit halaman A4. Isi/angka sama persis dengan format biasa — hanya tampilannya.
+const HEMAT_CSS = `
+    @page { size:A4 portrait; margin:8mm; }
+    body { font-family:Arial, Helvetica, sans-serif; font-size:10.5px; font-weight:400; }
+    .doc-sheet { max-width:none; }
+    .sp-head { gap:8px; padding-bottom:4px; margin-bottom:6px; border-bottom:1.5px solid var(--gold); }
+    .sp-head img { width:30px; height:30px; } .sp-head .sep { display:none; }
+    .sp-pt { font-size:13px; } .sp-tag { font-size:9px; margin-top:0; }
+    .sp-title { font-size:14px; margin:0 0 4px; }
+    .sp-info { display:grid; grid-template-columns:1fr 1fr; column-gap:16px; margin-bottom:6px; }
+    .sp-line { grid-template-columns:78px 10px 1fr; padding:1px 2px; font-size:10.5px; font-weight:400; }
+    .sp-line .v { text-align:left; font-weight:700; }
+    .rps-sec { font-size:10.5px; margin:8px 0 3px; padding-left:6px; border-left:3px solid var(--gold); }
+    table.rps { border:1px solid #777; border-radius:0; border-collapse:collapse; margin-bottom:2px; }
+    table.rps th { font-size:9px; padding:3px 4px; border:1px solid #777; background:#E8ECF2; }
+    table.rps td { font-size:10px; font-weight:400; padding:2px 4px; line-height:1.2; border:1px solid #999; }
+    table.rps td b { font-weight:700; }
+    table.rps td.ref { font-size:9.5px; }
+    table.rps .rp-note { font-size:8.5px; font-weight:400; margin-top:0; display:inline; margin-left:4px; }
+    table.rps .rp-inv { font-size:8.5px; padding:0 4px; margin:0 0 0 4px; border-radius:3px; }
+    table.rps .rp-st { font-size:9px; }
+    .pill-ok { font-size:8.5px; padding:0 6px; }
+    table.rps tr.tb td { border:1px solid #999; border-top:none; padding:1px 4px; font-size:9px; }
+    table.rps tr.grp td { padding:2px 4px; border-left:3px solid var(--gold); }
+    table.rps tr.grp .gname { font-size:10px; } table.rps tr.grp .gunit { font-size:9px; }
+    table.rps tr.grpsub td { font-size:10px; }
+    table.rps tfoot { display:table-row-group; }   /* TOTAL cuma di akhir tabel, bukan diulang di tiap halaman */
+    table.rps tfoot .tot td { padding:3px 4px; font-size:10.5px; border:1px solid #777; border-top:1.5px solid var(--navy); }
+    .rps-bar { padding:3px 4px 0; margin-top:0; } .rps-bar .lbl { font-size:9px; } .rps-bar .val { font-size:10.5px; }
+    .rps-sum .row { padding:2px 6px; font-size:10.5px; border:1px solid #999; border-top:none; font-weight:400; }
+    .rps-sum .row:first-child { border-top:1px solid #999; }
+    .rps-sum .row .v { font-weight:700; }
+    .rps-grand { margin-top:5px; min-height:0; border-radius:0; padding:0 0 0 8px; }
+    .rps-grand .k { font-size:11px; } .rps-grand .v { font-size:13px; padding:0 10px; margin:3px 0; border-left-width:2px; }
+    .rps-pill { font-size:9px; padding:1px 8px; } .rps-badge { margin-top:3px; }
+    .rps-ket { margin-top:6px; border-radius:0; } .rps-ket .h { font-size:9px; padding:2px 6px; } .rps-ket .b { padding:4px 6px; font-size:10px; font-weight:400; line-height:1.3; }
+    .rps-note { font-size:8.5px; font-weight:400; line-height:1.35; margin-top:6px; }
+    .sp-foot { font-size:8.5px; margin-top:6px; padding-top:3px; border-top-width:1px; }
+`;
+
 // Bangun HTML Ringkasan Supplier A4 (dipakai cetak, preview, dan gambar WhatsApp). opt.forImage → tanpa dialog cetak.
 function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   opt = opt || {};
@@ -239,6 +280,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     @page { size:A4 portrait; margin:10mm; }
     @media print { thead{display:table-header-group;} tbody tr{break-inside:avoid;} .avoid-break{break-inside:avoid;page-break-inside:avoid;} }
     ${opt.forImage ? ".doc-sheet { max-width:none; width:790px; padding:24px; }" : ""}
+    ${opt.hemat ? HEMAT_CSS : ""}
   </style></head><body>
   <div class="doc-sheet">
     <div class="sp-head">
@@ -302,6 +344,13 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
 export function printSupplierA4(sup, jobsOverride, noDocOverride, tglOverride) {
   if (!sup) return;
   const r = buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, {});
+  const w = window.open("", "aal_print"); w.document.write(r.html); w.document.close();
+}
+
+// Cetak A4 "Hemat Kertas" (gaya Excel): isi sama, tabel rapat supaya sedikit halaman.
+export function printSupplierHemat(sup, jobsOverride, noDocOverride, tglOverride) {
+  if (!sup) return;
+  const r = buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, { hemat: true });
   const w = window.open("", "aal_print"); w.document.write(r.html); w.document.close();
 }
 
@@ -2179,6 +2228,13 @@ export default function SupplierPage() {
               style={{ width: "100%", textAlign: "left", display: "flex", gap: 12, alignItems: "center", padding: "14px 16px", marginBottom: 10, borderRadius: 12, border: `1px solid ${C.line}`, background: C.inpBg, color: C.ink, cursor: "pointer" }}>
               <span style={{ fontSize: 26, flexShrink: 0 }}>🏢</span>
               <span><div style={{ fontWeight: 800, fontSize: 14 }}>Perusahaan / Supplier</div><div style={{ fontSize: 11.5, color: C.mute, marginTop: 1 }}>Format formal untuk pelayaran &amp; perusahaan</div></span>
+            </button>
+
+            <button data-testid="sup-format-hemat"
+              onClick={() => { printSupplierHemat(selected, formatChooser.jobs, formatChooser.noDoc, formatChooser.tgl); setFormatChooser(null); setRekapOpen(false); }}
+              style={{ width: "100%", textAlign: "left", display: "flex", gap: 12, alignItems: "center", padding: "14px 16px", marginBottom: 10, borderRadius: 12, border: `1px solid ${C.line}`, background: C.inpBg, color: C.ink, cursor: "pointer" }}>
+              <span style={{ fontSize: 26, flexShrink: 0 }}>📊</span>
+              <span><div style={{ fontWeight: 800, fontSize: 14 }}>Hemat Kertas (gaya Excel)</div><div style={{ fontSize: 11.5, color: C.mute, marginTop: 1 }}>Tabel rapat berbingkai, huruf kecil — muat di sedikit halaman A4</div></span>
             </button>
 
             <button data-testid="sup-format-driver"
