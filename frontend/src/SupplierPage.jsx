@@ -1234,6 +1234,43 @@ export default function SupplierPage() {
     } catch (e) { flash(e?.response?.data?.detail || "Gagal alokasi"); }
     finally { setAllocSaving(false); }
   };
+  /* ═══ Dana dikembalikan supplier — dicatat MANUAL di tab Pembayaran (Sisa ikut naik) ═══ */
+  const [kembaliPay, setKembaliPay] = useState(null);   // pembayaran Rekon yang dikurangi
+  const [kembaliForm, setKembaliForm] = useState({ nominal: "", tanggal: "", catatan: "" });
+  const [kembaliPrev, setKembaliPrev] = useState(null);
+  const [kembaliBusy, setKembaliBusy] = useState(false);
+  const openKembali = (p) => { setKembaliPay(p); setKembaliForm({ nominal: "", tanggal: new Date().toISOString().slice(0, 10), catatan: "" }); setKembaliPrev(null); };
+  const kembaliKandidat = ((selected && selected.rekon_payments) || []).filter((p) => p.status !== "reversed" && !isBankFee(p) && Number(p.amount) > 0);
+  const kembaliNom = Math.round(Number(String(kembaliForm.nominal).replace(/[^0-9]/g, "")) || 0);
+  useEffect(() => {
+    if (!kembaliPay || kembaliNom <= 0) { setKembaliPrev(null); return; }
+    let batal = false;
+    axios.post(`${API}/admin/suppliers/${selected.id}/rekon-payments/${kembaliPay.id}/pengembalian`, { nominal: kembaliNom, hanya_pratinjau: true }, { headers })
+      .then((r) => { if (!batal) setKembaliPrev({ ok: true, ...r.data }); })
+      .catch((e) => { if (!batal) setKembaliPrev({ ok: false, err: e?.response?.data?.detail || "Nominal tidak valid" }); });
+    return () => { batal = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kembaliPay, kembaliNom]);
+  const simpanKembali = async () => {
+    if (!kembaliPay || kembaliNom <= 0 || kembaliBusy) return;
+    setKembaliBusy(true);
+    try {
+      await axios.post(`${API}/admin/suppliers/${selected.id}/rekon-payments/${kembaliPay.id}/pengembalian`, { nominal: kembaliNom, tanggal: kembaliForm.tanggal, catatan: kembaliForm.catatan }, { headers });
+      setKembaliPay(null);
+      await reloadSelected(selected.id); setListRefreshTick((t) => t + 1);
+      flash(`✓ Dana dikembalikan ${fRp(kembaliNom)} dicatat — Sisa naik`);
+    } catch (e) { flash(e?.response?.data?.detail || "Gagal mencatat pengembalian"); }
+    finally { setKembaliBusy(false); }
+  };
+  const batalKembali = async (p, o) => {
+    if (!window.confirm(`Batalkan pengembalian ${fRp(o.amount)}?\nPembayaran kembali seperti semula (Sisa turun lagi).`)) return;
+    try {
+      await axios.delete(`${API}/admin/suppliers/${selected.id}/rekon-payments/${p.id}/pengembalian/${o.id}`, { headers });
+      await reloadSelected(selected.id); setListRefreshTick((t) => t + 1);
+      flash("✓ Pengembalian dibatalkan");
+    } catch (e) { flash(e?.response?.data?.detail || "Gagal membatalkan"); }
+  };
+
   const reverseRekon = async (p) => {
     const reason = window.prompt(`Batalkan (Reverse) pembayaran Rekon ${fRp(p.amount)}?\nData tetap tersimpan (audit). Alasan:`, "");
     if (reason === null) return;
@@ -1593,6 +1630,11 @@ export default function SupplierPage() {
           {tab === "pembayaran" && (
             <div>
               <SupplierBuktiBank key={selected.id} supplierId={selected.id} headers={headers} api={API} />
+              {kembaliKandidat.length > 0 && (
+                <button style={{ ...BTN_GHOST, width: "100%", marginBottom: 10, color: C.gold, borderColor: C.gold }} onClick={() => openKembali(kembaliKandidat[0])} data-testid="sup-kembali-buka">
+                  ↩ Catat dana dikembalikan supplier (manual)
+                </button>
+              )}
               {unpaidJobs.length === 0 ? (
                 <div style={{ textAlign: "center", padding: 40, color: C.mute, background: C.card, border: `1px solid ${C.line}`, borderRadius: 14 }}>🎉 Semua tagihan supplier ini sudah lunas.</div>
               ) : (
@@ -1901,6 +1943,17 @@ export default function SupplierPage() {
                             {isBankFee(p) && <span style={{ fontSize: 10.5, fontWeight: 700, color: C.mute, marginLeft: 6 }}>· biaya admin bank</span>}
                           </div>
                           <div style={{ fontSize: 11, color: C.mute, marginTop: 2 }}>{fDate(p.tanggal)}{p.catatan ? ` · ${p.catatan}` : ""} · btx {p.bank_transaction_id}</div>
+                          {(p.refund_offsets || []).length > 0 && (
+                            <div style={{ fontSize: 11.5, color: C.gold, marginTop: 3 }} data-testid={`sup-rekon-kembali-${p.id}`}>
+                              ↩ Transfer {fRp(p.amount_asli || p.amount)} dikurangi dana dikembalikan {fRp((p.refund_offsets || []).reduce((a, o) => a + (Number(o.amount) || 0), 0))}
+                              {(p.refund_offsets || []).filter((o) => String(o.id || "").startsWith("manual-")).map((o) => (
+                                <span key={o.id} style={{ marginLeft: 8 }}>
+                                  · {fRp(o.amount)}{o.tanggal ? ` (${fDate(o.tanggal)})` : ""}{o.catatan ? ` ${o.catatan}` : ""}{" "}
+                                  <button style={{ background: "none", border: "none", color: C.red, textDecoration: "underline", cursor: "pointer", fontSize: 11.5, padding: 0 }} onClick={() => batalKembali(p, o)} data-testid={`sup-rekon-kembali-batal-${o.id}`}>Batalkan</button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           {(p.allocations || []).length > 0 ? (
                             <div style={{ fontSize: 11.5, color: C.green, marginTop: 3 }}>
                               → Bayar: {p.allocations.map((a) => { const j = jobById[a.job_id]; const nm = (j && (j.nopol || j.vehicle_type)) || a.job_id; return `${nm} ${fRp(a.amount)}`; }).join("  ·  ")}
@@ -1911,6 +1964,7 @@ export default function SupplierPage() {
                         </div>
                         <div style={{ display: "flex", gap: 6 }}>
                           <button style={{ ...BTN_GHOST, padding: "6px 10px" }} onClick={() => openAlloc(p)} data-testid={`sup-rekon-alloc-${p.id}`}>Alokasikan</button>
+                          {!isBankFee(p) && <button style={{ ...BTN_GHOST, padding: "6px 10px", color: C.gold, borderColor: C.gold }} onClick={() => openKembali(p)} data-testid={`sup-rekon-kembali-btn-${p.id}`}>↩ Dana dikembalikan</button>}
                           <button style={{ ...BTN_GHOST, padding: "6px 10px", color: C.red, borderColor: C.red }} onClick={() => reverseRekon(p)}>Reverse</button>
                         </div>
                       </div>
@@ -2040,6 +2094,32 @@ export default function SupplierPage() {
       )}
 
       {/* ── Modal alokasi pembayaran Rekon ── */}
+      {kembaliPay && (
+        <Modal title="↩ Dana dikembalikan supplier" onClose={() => setKembaliPay(null)}
+          foot={<button style={BTN} disabled={kembaliBusy || kembaliNom <= 0 || !(kembaliPrev && kembaliPrev.ok)} onClick={simpanKembali} data-testid="sup-kembali-simpan">{kembaliBusy ? "…" : "Catat pengembalian"}</button>}>
+          <label style={{ fontSize: 12, color: C.mute }}>Dikembalikan dari transfer yang mana?</label>
+          <select style={{ ...I, marginBottom: 6 }} value={kembaliPay.id} onChange={(e) => { const x = kembaliKandidat.find((k) => k.id === e.target.value); if (x) { setKembaliPay(x); setKembaliPrev(null); } }} data-testid="sup-kembali-pilih">
+            {kembaliKandidat.map((k) => <option key={k.id} value={k.id}>{fDate(k.tanggal)} · {fRp(k.amount)}{(k.allocations || []).length ? "" : " · belum dialokasikan"}</option>)}
+          </select>
+          <div style={{ fontSize: 12, color: C.mute, marginBottom: 10, lineHeight: 1.5 }}>
+            Nominal ini dikurangi dari transfer itu, jadi tagihan unit terbuka lagi dan <b style={{ color: C.ink }}>Sisa naik</b>. Bisa dibatalkan.
+          </div>
+          <label style={{ fontSize: 12, color: C.mute }}>Nominal dikembalikan (Rp)</label>
+          <input style={{ ...I, marginBottom: 10 }} inputMode="numeric" value={kembaliForm.nominal} onChange={(e) => setKembaliForm((f) => ({ ...f, nominal: e.target.value }))} placeholder="mis. 6200000" data-testid="sup-kembali-nominal" />
+          <label style={{ fontSize: 12, color: C.mute }}>Tanggal uang kembali</label>
+          <input type="date" style={{ ...I, marginBottom: 10 }} value={kembaliForm.tanggal} onChange={(e) => setKembaliForm((f) => ({ ...f, tanggal: e.target.value }))} data-testid="sup-kembali-tanggal" />
+          <label style={{ fontSize: 12, color: C.mute }}>Catatan (opsional)</label>
+          <input style={{ ...I, marginBottom: 10 }} value={kembaliForm.catatan} onChange={(e) => setKembaliForm((f) => ({ ...f, catatan: e.target.value }))} placeholder="mis. dikembalikan, supplier hanya tagih Inv 01" data-testid="sup-kembali-catatan" />
+          {kembaliPrev && !kembaliPrev.ok && <div style={{ fontSize: 12, color: C.red }} data-testid="sup-kembali-err">{kembaliPrev.err}</div>}
+          {kembaliPrev && kembaliPrev.ok && (
+            <div style={{ fontSize: 12, color: C.ink, background: "#1a1408", border: `1px solid ${C.gold}`, borderRadius: 8, padding: "8px 10px", lineHeight: 1.6 }} data-testid="sup-kembali-prev">
+              Pembayaran jadi <b>{fRp(kembaliPrev.amount_baru)}</b>.<br />
+              Dikurangi dari: {(kembaliPrev.dikurangi || []).length ? kembaliPrev.dikurangi.map((d) => `${d.unit} ${fRp(d.amount)}`).join(", ") : "—"}
+              {kembaliPrev.dari_belum_alokasi > 0 && <><br />Dari Belum Dialokasikan: {fRp(kembaliPrev.dari_belum_alokasi)}</>}
+            </div>
+          )}
+        </Modal>
+      )}
       {allocPay && (
         <Modal title={`Alokasikan ${fRp(allocPay.amount)}`} onClose={() => setAllocPay(null)}
           foot={<button style={BTN} disabled={allocSaving} onClick={saveAlloc} data-testid="sup-alloc-save">{allocSaving ? "…" : "💾 Simpan Alokasi"}</button>}>

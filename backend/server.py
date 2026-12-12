@@ -10452,6 +10452,65 @@ async def rekon_tembak_semua(supplier_id: str, body: Dict[str, Any] = Body(...))
     return {"ok": True, **summary}
 
 
+def _rb_refund_manual_id(o: dict) -> bool:
+    return str((o or {}).get("id") or "").startswith("manual-")
+
+
+@api_router.post("/admin/suppliers/{supplier_id}/rekon-payments/{rekon_payment_id}/pengembalian", dependencies=[Depends(require_admin_pin)])
+async def rekon_pengembalian_manual(supplier_id: str, rekon_payment_id: str, body: Dict[str, Any] = Body(...)):
+    """Dana dikembalikan supplier, dicatat MANUAL di tab Pembayaran (tanpa perlu menautkan uang masuk di Rekon-Audit).
+    Nominal pembayaran dikurangi, alokasi dikurangi dari unit terakhir, Sisa tagihan ikut naik. Reversible lewat DELETE.
+    body: {nominal, tanggal?, catatan?, hanya_pratinjau?}"""
+    sup = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+    if not sup:
+        raise HTTPException(404, "Supplier tidak ditemukan")
+    pay = next((p for p in (sup.get("rekon_payments") or []) if p.get("id") == rekon_payment_id), None)
+    if not pay:
+        raise HTTPException(404, "Pembayaran Rekon tidak ditemukan")
+    try:
+        nom = int(round(float((body or {}).get("nominal") or 0)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Nominal tidak valid")
+    try:
+        rc = rekon_sync.rencana_pengembalian(pay, nom)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    jobs = {j.get("id"): j for j in (sup.get("jobs") or [])}
+    pratinjau = [{"job_id": d["job_id"], "amount": d["amount"],
+                  "unit": ((jobs.get(d["job_id"]) or {}).get("nopol") or (jobs.get(d["job_id"]) or {}).get("vehicle_type") or d["job_id"])}
+                 for d in rc["dikurangi"]]
+    if (body or {}).get("hanya_pratinjau"):
+        return {"ok": True, "pratinjau": True, "amount_baru": rc["amount_baru"], "dikurangi": pratinjau,
+                "dari_belum_alokasi": rc["dari_belum_alokasi"]}
+    rid = "manual-" + uuid.uuid4().hex[:10]
+    res = await rekon_sync.terapkan_pengembalian(db, supplier_id, rekon_payment_id, rid, nom,
+                                                 str((body or {}).get("tanggal") or "")[:10], "")
+    if res.get("error"):
+        raise HTTPException(400, res["error"])
+    cat = str((body or {}).get("catatan") or "").strip()[:200]
+    if cat:
+        sup2 = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0}) or {}
+        rps = list(sup2.get("rekon_payments") or [])
+        for pp in rps:
+            for o in (pp.get("refund_offsets") or []):
+                if o.get("id") == rid:
+                    o["catatan"] = cat
+        await db.supplier_profiles.update_one({"id": supplier_id}, {"$set": {"rekon_payments": rps}})
+    return {"ok": True, "id": rid, "amount_baru": rc["amount_baru"], "dikurangi": pratinjau,
+            "dari_belum_alokasi": rc["dari_belum_alokasi"]}
+
+
+@api_router.delete("/admin/suppliers/{supplier_id}/rekon-payments/{rekon_payment_id}/pengembalian/{refund_id}", dependencies=[Depends(require_admin_pin)])
+async def rekon_pengembalian_manual_batal(supplier_id: str, rekon_payment_id: str, refund_id: str):
+    """Batalkan pengembalian MANUAL (nominal dan alokasi kembali seperti semula). Yang dari Rekon-Audit dibatalkan di sana."""
+    if not refund_id.startswith("manual-"):
+        raise HTTPException(400, "Pengembalian dari Rekon-Audit dibatalkan lewat tombol Batalkan koreksi di Rekon-Audit.")
+    res = await rekon_sync.batalkan_pengembalian(db, supplier_id, rekon_payment_id, refund_id)
+    if res.get("error"):
+        raise HTTPException(400, res["error"])
+    return {"ok": True, **{k: v for k, v in res.items() if k != "error"}}
+
+
 @api_router.post("/admin/suppliers/{supplier_id}/rekon-payments/{rekon_payment_id}/tembak", dependencies=[Depends(require_admin_pin)])
 async def rekon_tembak_to_units(supplier_id: str, rekon_payment_id: str, body: Dict[str, Any] = Body(...)):
     """TEMBAK 1 pembayaran Rekon ke unit-unit yang dicentang di Rekap (supaya langsung
