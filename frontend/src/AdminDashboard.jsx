@@ -6970,7 +6970,11 @@ function printInvoiceDotMatrix(rec, kontak) {
   const t = invTotalFromRec(rec);
   const taxIncl = !!m.taxInclusive, withTax = !!m.withTax;
   const subtotal = lines.reduce((a, l) => a + (Number(l.harga) || 0) * (Number(l.qty) || 1), 0);
-  const dpp = withTax && taxIncl ? Math.round(subtotal / 1.011) : subtotal;
+  // Harga sudah termasuk PPN 1,1%: tiap baris ditampilkan TANPA PPN (harga ÷ 1,011, 2 desimal) seperti faktur Jurnal / Faktur Pajak,
+  // sehingga jumlah baris = Total (DPP), lalu PPN = Netto − Total. Netto tetap sama dengan harga yang diketik.
+  const incl = withTax && taxIncl;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const exPpn = (v) => (incl ? r2(v / 1.011) : v);
   const noInv = m.no_invoice || rec.no_dokumen || "";
   const po = lines.map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean);
   const poTxt = [...new Set(po)].join(", ");
@@ -6978,8 +6982,10 @@ function printInvoiceDotMatrix(rec, kontak) {
   const alamat = String(ent.address || "").split(/,\s*/);
   const rows = lines.map((l) => {
     const q = Number(l.qty) || 1, h = Number(l.harga) || 0;
-    return `<tr><td class="nm">${nama(l)}</td><td>UNIT</td><td class="r">${q}</td><td class="r">${fRp(h)}</td><td class="r">0.0%</td><td class="r">0,00</td><td class="r">${fRp(h * q)}</td></tr>`;
+    return `<tr><td class="nm">${nama(l)}</td><td>UNIT</td><td class="r">${q}</td><td class="r">${fRp(exPpn(h))}</td><td class="r">0.0%</td><td class="r">0,00</td><td class="r">${fRp(exPpn(h * q))}</td></tr>`;
   }).join("");
+  const totalEx = incl ? r2(lines.reduce((a, l) => a + exPpn((Number(l.harga) || 0) * (Number(l.qty) || 1)), 0)) : subtotal;
+  const ppnTampil = incl ? r2(subtotal - totalEx) : t.ppn;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(noInv)}</title>
   <style>
     @page { size: A4 portrait; margin: 10mm; }
@@ -7024,9 +7030,9 @@ function printInvoiceDotMatrix(rec, kontak) {
   <div class="sum">
     <div class="box terb"><div>TERBILANG</div><div>${esc(String(terbilangRupiah(t.total)).toUpperCase())}</div></div>
     <div class="tot">
-      <div class="kv"><b>Total</b><span>${fRp(withTax && taxIncl ? dpp : subtotal)}</span></div>
+      <div class="kv"><b>Total</b><span>${fRp(totalEx)}</span></div>
       <div class="kv"><b>Diskon</b><span>0,00</span></div>
-      ${withTax ? `<div class="kv"><b>${taxIncl ? "termasuk " : ""}PPn 1.1 1.1%</b><span>${fRp(t.ppn)}</span></div>` : ""}
+      ${withTax ? `<div class="kv"><b>${taxIncl ? "termasuk " : ""}PPn 1.1 1.1%</b><span>${fRp(ppnTampil)}</span></div>` : ""}
       ${t.pph > 0 ? `<div class="kv"><b>PPh 23 (2%)</b><span>-${fRp(t.pph)}</span></div>` : ""}
       ${t.premi > 0 ? `<div class="kv"><b>Premi Asuransi</b><span>${fRp(t.premi)}</span></div>` : ""}
       <div class="kv"><b>Netto</b><span>${fRp(t.total)}</span></div>
