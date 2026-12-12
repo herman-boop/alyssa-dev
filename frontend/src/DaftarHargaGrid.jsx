@@ -18,8 +18,8 @@ export const COLS = {
     { key: "asal", label: "Asal", get: (r) => r.asal, filter: "text", w: 110 },
     { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 110 },
     { key: "harga", label: "Harga / unit", get: (r) => r.harga, num: true, filter: "range", w: 130, right: true },
-    { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 190 },
-    { key: "pihak", label: "Pelanggan", get: (r) => r.customer, filter: "text", w: 170 },
+    { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 160 },
+    { key: "pihak", label: "Pelanggan", get: (r) => r.customer, filter: "text", w: 150 },
     { key: "tanggal", label: "Tanggal", get: (r) => String(r.tanggal || "").slice(0, 10), filter: "text", w: 96, fmt: tg },
     { key: "no", label: "No. Invoice", get: (r) => r.no_invoice, filter: "text", w: 150 },
   ],
@@ -27,8 +27,8 @@ export const COLS = {
     { key: "asal", label: "Asal", get: (r) => r.asal, filter: "text", w: 110 },
     { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 110 },
     { key: "harga", label: "Harga / unit", get: (r) => r.harga, num: true, filter: "range", w: 130, right: true },
-    { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 190 },
-    { key: "pihak", label: "Supplier", get: (r) => r.supplier_nama, filter: "text", w: 170 },
+    { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 160 },
+    { key: "pihak", label: "Supplier", get: (r) => r.supplier_nama, filter: "text", w: 150 },
     { key: "nopol", label: "Nopol", get: (r) => r.nopol, filter: "text", w: 110 },
     { key: "tanggal", label: "Tanggal", get: (r) => String(r.tanggal || "").slice(0, 10), filter: "text", w: 96, fmt: tg },
   ],
@@ -225,7 +225,7 @@ export default function DaftarHargaGrid({ rows, mode }) {
                 <td className="dhg-ck dhg-s0"><input type="checkbox" checked={pilih.has(idx.get(r))} onChange={() => toggle(r)} data-testid="dhg-ck" /></td>
                 {cols.map((c) => {
                   const v = c.get(r);
-                  return <td key={c.key} className={(c.right ? "dhg-r " : "") + (c.key === "harga" ? "dhg-price" : "") + stk(c.key)} title={c.num ? undefined : String(v || "")} style={c.key === "kendaraan" || c.key === "pihak" ? { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" } : undefined}>
+                  return <td key={c.key} className={(c.right ? "dhg-r " : "") + (c.key === "harga" ? "dhg-price" : "") + stk(c.key)} title={c.num ? undefined : String(v || "")} style={c.key === "kendaraan" || c.key === "pihak" ? { maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis" } : undefined}>
                     {c.num ? rp(v) : (c.fmt ? c.fmt(v) : (v || "—"))}
                   </td>;
                 })}
