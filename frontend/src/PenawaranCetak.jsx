@@ -112,6 +112,18 @@ async function buildPenawaran(rows, meta, forImage) {
     ? (rows || []).reduce((s, e) => s + rowPremi(e), 0)
     : (insBase > 0 ? Math.round(insBase * (rate / 100)) : 0);
   const grandTotal = shipTotal + premi;
+  // Cetak/PDF: kalau isinya sedikit melebihi 1 halaman A4, kecilkan sedikit (zoom) supaya muat 1 halaman. Maksimal diperkecil sampai 70%;
+  // dokumen yang memang panjang (banyak rute) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (194 mm).
+  const fitScript = `<script>
+    function aalFit(){ try { var c = document.querySelector('.pdf-container'); if (!c) return; c.style.zoom = '1';
+      var pv = document.querySelector('.pv-bar'), pd = pv ? pv.style.display : ''; if (pv) pv.style.display = 'none';
+      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '194mm'; c.style.margin = '0';
+      var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (pv) pv.style.display = pd;
+      var z = (281 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+    window.addEventListener('beforeprint', aalFit);
+  <\/script>`;
+  // Keterangan umum tampil sebagai poin (satu baris = satu poin). Penanda ketikan manual (-, •, *, 1.) dibuang karena sudah diberi bullet.
+  const ketItems = String(catatan || "").split(/\n+/).map((x) => x.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/, "").trim()).filter(Boolean);
   const hasBreakdown = ppnOn || pph > 0 || premi > 0;
   // ── Kolom TEMPLATE LAMA (menyamping): No | Rute | Moda | Tipe Kendaraan | [Unit] | [Premi] | Harga | [Jumlah] ──
   const showQty = hasQty && !isDraft;
@@ -250,6 +262,10 @@ async function buildPenawaran(rows, meta, forImage) {
     .ph-valid { font-size:14px; font-weight:500; color:var(--ink); line-height:1.6; margin-bottom:8px; }
     .ph-valid b { font-weight:700; }
     .ph-valid b.cat { color:var(--gold); }
+    .ph-ket { font-size:13px; font-weight:500; color:var(--ink); line-height:1.4; margin:0 0 6px; break-inside:avoid; page-break-inside:avoid; }
+    .ph-ket b { font-weight:700; }
+    .ph-ket ul { margin:2px 0 0; padding-left:18px; }
+    .ph-ket li { margin:0 0 1px; padding-left:2px; }
     .ph-sign-row { display:flex; justify-content:flex-end; margin-top:10px; break-inside:avoid; page-break-inside:avoid; }
     .ph-sign-cell { width:260px; text-align:center; }
     .ph-sign-lbl { font-size:14px; font-weight:500; color:var(--ink); margin-bottom:6px; }
@@ -286,7 +302,7 @@ async function buildPenawaran(rows, meta, forImage) {
     @media print { .pdf-container { padding: 0; max-width: none; } }
     ${forImage ? `body { width: ${contW}px; } .pdf-container { width: ${contW}px; max-width: none; margin: 0; padding: 24px; }` : ""}
   </style></head><body class="${corp ? "tpl-corp" : "tpl-std"}${classic ? " tpl-classic" : ""}">
-  ${preview ? `<div class="pv-bar"><span>Preview — ${noDoc}</span><button onclick="try{window.opener&&window.opener.__aalPnwArsip&&window.opener.__aalPnwArsip('${noDoc}')}catch(e){};window.print()">🖨️ Cetak / Simpan PDF</button></div>` : ""}
+  ${preview ? `<div class="pv-bar"><span>Preview — ${noDoc}</span><button onclick="try{window.opener&&window.opener.__aalPnwArsip&&window.opener.__aalPnwArsip('${noDoc}')}catch(e){};try{aalFit()}catch(e){};window.print()">🖨️ Cetak / Simpan PDF</button></div>` : ""}
   <div class="pdf-container">
     <div class="ph-head">
       <img src="/logo.png" alt="Logo">
@@ -330,7 +346,7 @@ async function buildPenawaran(rows, meta, forImage) {
         <div class="ph-pay-name">Cabang ${DOC_BRAND.bank.cabang} &middot; a.n. ${DOC_BRAND.bank.an}</div>
       </div>
     </div>
-    ${catatan && String(catatan).trim() ? `<div class="ph-valid"><b>Keterangan:</b> ${esc(String(catatan).trim()).replace(/\n/g, "<br>")}</div>` : ""}
+    ${ketItems.length ? `<div class="ph-ket"><b>Keterangan:</b><ul>${ketItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
     <div class="ph-valid">
       <b class="cat">Catatan:</b> Harga di atas berlaku 7 (tujuh) hari sejak tanggal penawaran &amp; dapat berubah sewaktu-waktu mengikuti kondisi operasional. Untuk konfirmasi hubungi <b>0818 631 135</b>.
     </div>
@@ -345,9 +361,10 @@ async function buildPenawaran(rows, meta, forImage) {
     </div>
     <div class="ph-foot"><span>Penawaran ${noDoc}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
+  ${forImage ? "" : fitScript}
   ${forImage || preview ? "" : `  <script>
     // Tunggu font Inter siap (maks 1,5 dtk) supaya hasil cetak memakai font yang tajam, lalu buka dialog cetak.
-    Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ window.print(); });
+    Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ try { aalFit(); } catch (e) {} window.print(); });
   <\/script>`}
   </body></html>`;
   return { html, noDoc, contW, grandTotal: isDraft ? 0 : grandTotal };
