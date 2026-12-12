@@ -345,3 +345,33 @@ def test_koreksi_ditolak_jika_rekening_beda_atau_nominal_kebesaran_dan_tidak_men
     assert next(p for p in sup(db, run)["rekon_payments"] if p["id"] == pid)["amount"] == 20_000_000
     assert c.post("/api/admin/rekon-bank/tautan", json={"transaksi_id": "t7", "supplier_id": A, "pembayaran_kembali_id": "bukan-id"}).status_code == 400
     assert run(db[RT.TAUTAN].count_documents({"transaksi_id": "t7", "status": "aktif"})) == 0
+
+
+# ── Pengembalian dana dicatat MANUAL di tab Pembayaran ───────────────────────
+def test_pengembalian_manual_menaikkan_sisa_lalu_bisa_dibatalkan(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)                                   # transfer 20 jt: j1 12 jt + j2 8 jt
+    url = f"/api/admin/suppliers/{A}/rekon-payments/{pid}/pengembalian"
+    pr = c.post(url, json={"nominal": 6_200_000, "hanya_pratinjau": True}).json()
+    assert pr["pratinjau"] and pr["amount_baru"] == 13_800_000 and pr["dikurangi"] == [{"job_id": "j2", "amount": 6_200_000, "unit": "S j2 HN"}]
+    assert sup(db, run)["rekon_payments"][0]["amount"] == 20_000_000       # pratinjau tidak menyimpan apa pun
+    r = c.post(url, json={"nominal": 6_200_000, "tanggal": "2026-11-13", "catatan": "dikembalikan supplier"})
+    assert r.status_code == 200, r.text
+    rid = r.json()["id"]
+    assert rid.startswith("manual-")
+    p = sup(db, run)["rekon_payments"][0]
+    assert p["amount"] == 13_800_000 and p["amount_asli"] == 20_000_000
+    assert p["refund_offsets"][0]["catatan"] == "dikembalikan supplier" and p["refund_offsets"][0]["amount"] == 6_200_000
+    assert job_sisa(c, "j2")["sisa"] == 10_200_000                         # Sisa naik 6,2 jt (8 jt dibayar -> 1,8 jt)
+    assert c.post(url, json={"nominal": 99_000_000}).status_code == 400    # lebih besar dari pembayaran
+    assert c.post(url, json={"nominal": 0}).status_code == 400
+    b = c.delete(f"{url}/{rid}")
+    assert b.status_code == 200, b.text
+    p = sup(db, run)["rekon_payments"][0]
+    assert p["amount"] == 20_000_000 and "amount_asli" not in p and job_sisa(c, "j2")["sisa"] == 4_000_000
+
+
+def test_pengembalian_dari_rekon_tidak_bisa_dibatalkan_lewat_jalur_manual(env):
+    c, db, run = env
+    pid = kasus_pengembalian(c, db, run)
+    assert c.delete(f"/api/admin/suppliers/{A}/rekon-payments/{pid}/pengembalian/bt-t7").status_code == 400
