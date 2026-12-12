@@ -34,6 +34,8 @@ def rows_from_invoices(invoices, limit=5000):
         no = str(d.get("no_dokumen") or meta.get("no_invoice") or "")
         tgl = str(meta.get("tanggalInvoice") or d.get("created_at") or "")[:10]
         for l in (d.get("lines") or []):
+            if l.get("tambahan"):   # biaya tambahan (mis. Self Loader) bukan harga ongkir per unit
+                continue
             try:
                 harga = int(round(float(l.get("harga") or 0)))
             except (TypeError, ValueError):

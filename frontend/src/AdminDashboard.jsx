@@ -3974,6 +3974,8 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     harga: "",
     po: (u.customer_po_number || "").toString(),  // No. PO Customer per unit (opsional)
     ins: "",                                       // Nilai pertanggungan asuransi per unit (opsional)
+    tambah: "",                                    // Biaya tambahan per unit (mis. Self Loader), ikut penawaran; masuk total & pembukuan
+    tambahNama: "Self Loader",
   })));
   const [insRate, setInsRate] = useState("0.15");  // rate asuransi (%), sama untuk semua unit
   const [withTax, setWithTax] = useState(true);
@@ -4017,7 +4019,9 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     return ketBersih(`${veh}${u.nopol ? " " + u.nopol : ""} ${rute}${rangka}`);
   };
 
-  const subtotal = rows.reduce((s, r) => s + (r.checked ? hargaNum(r.harga) : 0), 0);
+  // Biaya tambahan hanya dihitung kalau unitnya ikut ditagih (dicentang & harga utama terisi).
+  const tambahRow = (r) => (r.checked && hargaNum(r.harga) > 0 && hargaNum(r.tambah) > 0) ? hargaNum(r.tambah) : 0;
+  const subtotal = rows.reduce((s, r) => s + (r.checked ? hargaNum(r.harga) : 0) + tambahRow(r), 0);
   // taxInclusive: harga yg diketik SUDAH termasuk 1.1% → pajak dipecah dari dalam (Total = subtotal).
   // else (default): 1.1% ditambah di atas harga (Total = subtotal + ppn).
   const dpp = withTax && taxInclusive ? Math.round(subtotal / 1.011) : subtotal;
@@ -4033,11 +4037,20 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
   const checkedCount = rows.filter((r) => r.checked && hargaNum(r.harga) > 0).length;
   const fRp = (n) => "Rp " + n.toLocaleString("id-ID");
 
+  // Baris tambahan (mis. Self Loader) = baris tersendiri tepat di bawah baris unitnya, bertanda `tambahan`
+  // (tidak dianggap harga ongkir per unit di Daftar Harga). Tanpa No. Rangka supaya tidak tertukar dengan baris utama.
+  const unitNama = (u) => (u.cargo || isCargo) ? (order.isi_kiriman || "Cargo / Barang")
+    : `${u.vehicle_type || ""}${u.tipe_model ? " " + u.tipe_model : ""}${u.nopol ? " " + u.nopol : ""}`.trim() || "Kendaraan";
   const buildLines = () => rows
     .map((r, i) => ({ r, u: orderUnits[i] }))
     .filter(({ r }) => r.checked && hargaNum(r.harga) > 0)
-    .map(({ r, u }) => ({ nama: isCargo ? "Jasa Pengiriman Cargo" : "Jasa Pengiriman", ket: unitKet(u), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null,
-      ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) }));
+    .flatMap(({ r, u }) => {
+      const utama = { nama: isCargo ? "Jasa Pengiriman Cargo" : "Jasa Pengiriman", ket: unitKet(u), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null,
+        ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) };
+      if (tambahRow(r) <= 0) return [utama];
+      const nm = String(r.tambahNama || "").trim() || "Biaya Tambahan";
+      return [utama, { nama: nm, ket: `+ ${nm} — ${unitNama(u)}`, qty: 1, harga: tambahRow(r), customer_po_number: null, tambahan: true }];
+    });
   const buildExtra = () => ({ jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF });
   const markInvoiced = () => {
     const ids = rows.filter((r) => r.checked && hargaNum(r.harga) > 0 && r.unit_id !== "legacy" && r.unit_id !== "cargo").map((r) => r.unit_id);
@@ -4123,11 +4136,24 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
                       onChange={(e) => setRow(i, { ins: e.target.value })} data-testid={`adm-invu-ins-${i}`} />
                     <span style={{ fontSize: 11, color: "var(--text-mute)", whiteSpace: "nowrap", minWidth: 84, textAlign: "right" }} data-testid={`adm-invu-premi-${i}`}>{premiRow(r) > 0 ? `Premi ${fRp(premiRow(r))}` : ""}</span>
                   </div>
+                  {!(u.cargo || isCargo) && (
+                    <div style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontSize: 11, color: "var(--text-3)", fontWeight: 700, whiteSpace: "nowrap" }}>➕ Biaya tambahan</span>
+                      <input type="text" className="adm-input" style={{ flex: 1, minWidth: 0, fontSize: 12, padding: "7px 9px" }}
+                        value={r.tambahNama} onChange={(e) => setRow(i, { tambahNama: e.target.value })}
+                        placeholder="contoh: Self Loader" data-testid={`adm-invu-tambah-nama-${i}`} />
+                      <span style={{ fontSize: 11, color: "var(--text-3)", fontWeight: 700 }}>Rp</span>
+                      <input inputMode="numeric" className="adm-input" style={{ width: 110, fontSize: 12, padding: "7px 9px", textAlign: "right" }}
+                        value={r.tambah ? hargaNum(r.tambah).toLocaleString("id-ID") : ""} placeholder="0"
+                        onChange={(e) => setRow(i, { tambah: e.target.value })} data-testid={`adm-invu-tambah-${i}`} />
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
           <div style={{ fontSize: 10.5, color: "var(--text-mute)", marginTop: -8, marginBottom: 16 }}>
+            ➕ <b>Biaya tambahan</b> (mis. Self Loader, sesuai penawaran) jadi baris tersendiri di bawah unitnya, ikut dihitung di subtotal, pajak, dan total, jadi otomatis masuk pembukuan. Kosongkan kalau tidak ada.<br />
             💡 Isi <b>No. PO Customer</b> kalau transaksi pakai PO — otomatis muncul di invoice sebagai pengganti "Jasa Pengiriman". Kosongkan kalau tanpa PO. Tak perlu pilih Retail/Corporate.
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: -6, marginBottom: 16, flexWrap: "wrap" }}>
@@ -4777,12 +4803,13 @@ function parseKet(ket) {
 // Ringkas 1 invoice (bisa multi-unit) jadi 1 baris tabel.
 function rowInfoFromRec(r) {
   const lines = Array.isArray(r.lines) ? r.lines : [];
-  const first = lines[0] ? parseKet(lines[0].ket) : { unit: "-", nopol: "", asal: "", tujuan: "", noRangka: "" };
-  const extra = lines.length > 1 ? ` +${lines.length - 1}` : "";
-  const qty = lines.reduce((s, l) => s + (Number(l.qty) || 1), 0) || lines.length;
+  const unitLines = lines.filter((l) => !l.tambahan);   // baris biaya tambahan (mis. Self Loader) bukan unit
+  const first = unitLines[0] ? parseKet(unitLines[0].ket) : { unit: "-", nopol: "", asal: "", tujuan: "", noRangka: "" };
+  const extra = unitLines.length > 1 ? ` +${unitLines.length - 1}` : "";
+  const qty = unitLines.reduce((s, l) => s + (Number(l.qty) || 1), 0) || unitLines.length;
   return {
     unit: (first.unit || "-") + extra,
-    nopol: first.nopol || (lines.length > 1 ? "(beragam)" : "—"),
+    nopol: first.nopol || (unitLines.length > 1 ? "(beragam)" : "—"),
     asal: r.meta?.asal_kota || first.asal || "—",
     tujuan: r.meta?.tujuan_kota || first.tujuan || "—",
     qty,
@@ -5332,7 +5359,7 @@ function TagihanHariIni({ headers, onBack }) {
                 <Row k="No. PO" v={poOf(detail)} />
                 <Row k="Customer" v={detail.customer || "-"} />
                 <div style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
-                  <div style={{ color: "var(--text-mute)", fontSize: 13, marginBottom: 4 }}>Unit ({info.lines.length})</div>
+                  <div style={{ color: "var(--text-mute)", fontSize: 13, marginBottom: 4 }}>Unit ({info.lines.filter((l) => !l.tambahan).length})</div>
                   {info.lines.map((l, idx) => { const p = parseKet(l.ket); return (
                     <div key={idx} style={{ fontSize: 12.5, color: "var(--text-2)", padding: "2px 0" }}>
                       • {p.unit}{p.nopol ? ` · ${p.nopol}` : ""} <span style={{ color: "var(--text-mute)" }}>{(p.asal || p.tujuan) ? `(${p.asal || "—"} → ${p.tujuan || "—"})` : ""}</span> — Rp {(Number(l.harga) || 0).toLocaleString("id-ID")}
@@ -6419,7 +6446,7 @@ function InvoiceEditModal({ rec, headers, onClose, onSaved, onPrint }) {
         </div>
         <div className="adm-modal-body">
           <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", marginBottom: 14 }}>
-            <div style={rowS}><span style={{ color: "var(--text-3)" }}>{lines.length} unit · Total Tagihan</span><b data-testid="invedit-total">{rp(total)}</b></div>
+            <div style={rowS}><span style={{ color: "var(--text-3)" }}>{lines.filter((l) => !l.tambahan).length} unit · Total Tagihan</span><b data-testid="invedit-total">{rp(total)}</b></div>
             {diterima > 0 && <div style={rowS}><span style={{ color: "var(--text-3)" }}>Pembayaran tercatat (tetap)</span><b style={{ color: "#3fb950" }}>− {rp(diterima)}</b></div>}
             {diterima > 0 && <div style={{ ...rowS, borderTop: "1px solid var(--border)", marginTop: 4, paddingTop: 8 }}><b>Sisa Tagihan</b><b>{rp(total - diterima)}</b></div>}
           </div>
@@ -6714,7 +6741,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     <div class="cs-sum">
       <div class="cs-note">
         ${pesan ? `<div><b>Pesan:</b> ${pesan}</div>` : ""}
-        ${extra.tipe === "asuransi" ? `<div><b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.</div>` : `<div><b>Jumlah Unit:</b> ${lines.length}</div>`}
+        ${extra.tipe === "asuransi" ? `<div><b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.</div>` : `<div><b>Jumlah Unit:</b> ${lines.filter((l) => !l.tambahan).length}</div>`}
         ${premi > 0 ? `<div><b>Asuransi:</b> premi ${insRate}% dari nilai pertanggungan Rp ${fRp(insBase)}, tidak dikenakan PPN.</div>` : ""}
         <div><b>Terbilang${hasPay ? " (Sisa)" : ""}:</b> <i>${terbilangRupiah(hasPay ? Math.abs(sisa) : total)}</i></div>
       </div>
@@ -6855,7 +6882,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
         ${pesan ? `<b>Pesan:</b> ${pesan}<br>` : ""}
         ${extra.tipe === "asuransi"
           ? `<b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.<br>`
-          : `<b>Jumlah Unit:</b> ${lines.length}<br>`}
+          : `<b>Jumlah Unit:</b> ${lines.filter((l) => !l.tambahan).length}<br>`}
         ${premi > 0 ? `<b>Asuransi:</b> premi ${insRate}% dari nilai pertanggungan Rp ${fRp(insBase)}, tidak dikenakan PPN.<br>` : ""}
         <b>Terbilang${hasPay ? " (Sisa)" : ""}:</b> <i class="inv-terbilang">${terbilangRupiah(hasPay ? Math.abs(sisa) : total)}</i>
       </div>

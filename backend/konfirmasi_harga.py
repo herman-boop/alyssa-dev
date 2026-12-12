@@ -32,6 +32,8 @@ def harga_invoice(unit, order, invoices):
     if len(rk) >= 6:
         for d in invoices or []:
             for l in d.get("lines") or []:
+                if l.get("tambahan"):   # biaya tambahan (mis. Self Loader) bukan harga ongkir unit
+                    continue
                 if rk in _key(_plain(l.get("ket"))):
                     h = _int(l.get("harga"))
                     if h > 0:
@@ -40,8 +42,9 @@ def harga_invoice(unit, order, invoices):
     if len(units) <= 1:
         oid = str(order.get("order_id") or "")
         cocok = [d for d in (invoices or []) if oid and oid in [str(x) for x in (d.get("order_ids") or [])]]
-        if len(cocok) == 1 and len(cocok[0].get("lines") or []) == 1:
-            h = _int(cocok[0]["lines"][0].get("harga"))
+        utama = [[l for l in (d.get("lines") or []) if not l.get("tambahan")] for d in cocok]
+        if len(cocok) == 1 and len(utama[0]) == 1:
+            h = _int(utama[0][0].get("harga"))
             if h > 0:
                 return h, cocok[0].get("no_dokumen") or ""
     return 0, ""
