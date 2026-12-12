@@ -8,13 +8,15 @@ import { PenawaranCetakButton, METODE_LIST } from "./PenawaranCetak";
 
 const rp = (n) => "Rp " + Number(n || 0).toLocaleString("id-ID");
 const tg = (t) => (t ? String(t).slice(0, 10).split("-").reverse().join("/") : "");
+// Kolom pegangan (centang, Asal, Tujuan) menempel di kiri saat tabel digeser ke samping, supaya rute selalu terlihat.
+const stk = (k) => (k === "asal" ? " dhg-s1" : k === "tujuan" ? " dhg-s2" : "");
 const low = (s) => String(s == null ? "" : s).toLowerCase();
 
 /* Kolom per mode. get = nilai teks untuk filter/urut; num = nilai angka (harga). */
 export const COLS = {
   jual: [
-    { key: "asal", label: "Asal", get: (r) => r.asal, filter: "text", w: 120 },
-    { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 120 },
+    { key: "asal", label: "Asal", get: (r) => r.asal, filter: "text", w: 110 },
+    { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 110 },
     { key: "harga", label: "Harga / unit", get: (r) => r.harga, num: true, filter: "range", w: 130, right: true },
     { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 190 },
     { key: "pihak", label: "Pelanggan", get: (r) => r.customer, filter: "text", w: 170 },
@@ -22,8 +24,8 @@ export const COLS = {
     { key: "no", label: "No. Invoice", get: (r) => r.no_invoice, filter: "text", w: 150 },
   ],
   beli: [
-    { key: "asal", label: "Asal", get: (r) => r.asal, filter: "text", w: 120 },
-    { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 120 },
+    { key: "asal", label: "Asal", get: (r) => r.asal, filter: "text", w: 110 },
+    { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 110 },
     { key: "harga", label: "Harga / unit", get: (r) => r.harga, num: true, filter: "range", w: 130, right: true },
     { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 190 },
     { key: "pihak", label: "Supplier", get: (r) => r.supplier_nama, filter: "text", w: 170 },
@@ -101,7 +103,7 @@ const CSS = `
 .dhg-wrap{border:1px solid #30363d;border-radius:12px;overflow:hidden;background:#0d1117}
 .dhg-scroll{overflow:auto;max-height:68vh;-webkit-overflow-scrolling:touch}
 .dhg-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;color:#e6edf3;font-variant-numeric:tabular-nums}
-.dhg-table th,.dhg-table td{padding:8px 10px;border-bottom:1px solid #1c2433;white-space:nowrap;text-align:left}
+.dhg-table th,.dhg-table td{padding:8px 8px;border-bottom:1px solid #1c2433;white-space:nowrap;text-align:left}
 .dhg-table thead th{position:sticky;background:#111826;z-index:2}
 .dhg-th{top:0;height:34px;line-height:18px;box-sizing:border-box;font-weight:800;font-size:11.5px;letter-spacing:.4px;text-transform:uppercase;color:#9fb0c8;cursor:pointer;user-select:none}
 .dhg-th:hover{color:#fff}
@@ -114,6 +116,16 @@ const CSS = `
 .dhg-ck{width:38px;min-width:38px;text-align:center!important;padding:6px 4px!important}
 .dhg-ck input{width:16px;height:16px;accent-color:#EF9F27;cursor:pointer}
 .dhg-table tbody tr.dhg-on{background:rgba(239,159,39,.16)}
+.dhg-s0,.dhg-s1,.dhg-s2{position:sticky;background:#0d1117}
+.dhg-s0{left:0;width:38px;min-width:38px;max-width:38px;box-sizing:border-box}
+.dhg-s1,.dhg-s2{width:110px;min-width:110px;max-width:110px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
+.dhg-s1{left:38px}
+.dhg-s2{left:148px;border-right:1px solid #30363d}
+.dhg-table tbody td.dhg-s0,.dhg-table tbody td.dhg-s1,.dhg-table tbody td.dhg-s2{z-index:1}
+.dhg-table tbody tr:nth-child(even) td.dhg-s0,.dhg-table tbody tr:nth-child(even) td.dhg-s1,.dhg-table tbody tr:nth-child(even) td.dhg-s2{background:#11161d}
+.dhg-table tbody tr:hover td.dhg-s0,.dhg-table tbody tr:hover td.dhg-s1,.dhg-table tbody tr:hover td.dhg-s2{background:#1d1a10}
+.dhg-table tbody tr.dhg-on td.dhg-s0,.dhg-table tbody tr.dhg-on td.dhg-s1,.dhg-table tbody tr.dhg-on td.dhg-s2{background:#241c0a}
+.dhg-table thead th.dhg-s0,.dhg-table thead th.dhg-s1,.dhg-table thead th.dhg-s2{background:#111826;z-index:4}
 .dhg-act{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px;border-bottom:1px solid #EF9F27;background:#1a1405}
 .dhg-act input.dhg-in{padding:7px 9px;border-radius:6px;border:1px solid #5a4a1a;background:#0d1117;color:#e6edf3;font-size:12.5px;outline:none;min-width:180px}
 .dhg-price{font-weight:800;color:#f5f7fb}
@@ -195,9 +207,9 @@ export default function DaftarHargaGrid({ rows, mode }) {
       <div className="dhg-scroll">
         <table className="dhg-table">
           <thead>
-            <tr><th className="dhg-th dhg-ck" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={semuaTercentang} onChange={toggleSemua} title="Centang semua hasil filter" data-testid="dhg-all" /></th>{cols.map((c) => <th key={c.key} className={"dhg-th" + (c.right ? " dhg-r" : "")} style={{ minWidth: c.w }} onClick={() => clickSort(c.key)}>{c.label}{arrow(c.key)}</th>)}</tr>
-            <tr><th className="dhg-flt" />{cols.map((c) => (
-              <th key={c.key} className="dhg-flt">
+            <tr><th className="dhg-th dhg-ck dhg-s0" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={semuaTercentang} onChange={toggleSemua} title="Centang semua hasil filter" data-testid="dhg-all" /></th>{cols.map((c) => <th key={c.key} className={"dhg-th" + (c.right ? " dhg-r" : "") + stk(c.key)} style={{ minWidth: c.w }} onClick={() => clickSort(c.key)}>{c.label}{arrow(c.key)}</th>)}</tr>
+            <tr><th className="dhg-flt dhg-s0" />{cols.map((c) => (
+              <th key={c.key} className={"dhg-flt" + stk(c.key)}>
                 {c.filter === "range" ? (
                   <div style={{ display: "flex", gap: 4 }}>
                     <input inputMode="numeric" placeholder="min" value={filters.hargaMin || ""} onChange={setF("hargaMin")} data-testid="dhg-f-min" />
@@ -210,10 +222,10 @@ export default function DaftarHargaGrid({ rows, mode }) {
           <tbody>
             {shown.slice(0, limit).map((r, i) => (
               <tr key={(r.doc_id || r.job_id || "") + ":" + i} data-testid="dhg-row" className={pilih.has(idx.get(r)) ? "dhg-on" : ""}>
-                <td className="dhg-ck"><input type="checkbox" checked={pilih.has(idx.get(r))} onChange={() => toggle(r)} data-testid="dhg-ck" /></td>
+                <td className="dhg-ck dhg-s0"><input type="checkbox" checked={pilih.has(idx.get(r))} onChange={() => toggle(r)} data-testid="dhg-ck" /></td>
                 {cols.map((c) => {
                   const v = c.get(r);
-                  return <td key={c.key} className={(c.right ? "dhg-r " : "") + (c.key === "harga" ? "dhg-price" : "")} title={c.num ? undefined : String(v || "")} style={c.key === "kendaraan" || c.key === "pihak" ? { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" } : undefined}>
+                  return <td key={c.key} className={(c.right ? "dhg-r " : "") + (c.key === "harga" ? "dhg-price" : "") + stk(c.key)} title={c.num ? undefined : String(v || "")} style={c.key === "kendaraan" || c.key === "pihak" ? { maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" } : undefined}>
                     {c.num ? rp(v) : (c.fmt ? c.fmt(v) : (v || "—"))}
                   </td>;
                 })}
