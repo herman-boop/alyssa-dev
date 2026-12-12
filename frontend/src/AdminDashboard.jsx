@@ -4782,6 +4782,26 @@ function loadMekariMarks() { try { return JSON.parse(localStorage.getItem(MEKARI
 function saveMekariMarks(m) { try { localStorage.setItem(MEKARI_LS_KEY, JSON.stringify(m)); } catch {} }
 
 // Status "Lunas" disimpan lokal (localStorage) — tanpa ubah backend.
+// Pencarian arsip dokumen per UNIT: nopol (boleh sebagian) atau No. Rangka. Mobil baru belum punya nopol, jadi
+// No. Rangka dicari dari BELAKANG: 4 karakter terakhir (atau lebih) cukup. Dibaca dari baris `ket` tiap unit invoice.
+const nkUnit = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+export function infoCariUnit(rec) {
+  const nopol = [], rangka = [];
+  ((rec && rec.lines) || []).forEach((l) => {
+    if (!l || l.tambahan) return;
+    const p = parseKet(l.ket);
+    const a = nkUnit(`${p.unit} ${p.nopol}`), b = nkUnit(p.noRangka);
+    if (a) nopol.push(a);
+    if (b) rangka.push(b);
+  });
+  return { nopol: nopol.join(" "), rangka };
+}
+export function cocokUnitToken(info, t) {
+  if (!t) return false;
+  if (info.nopol.includes(t)) return true;
+  return info.rangka.some((r) => (t.length >= 4 && r.endsWith(t)) || (t.length >= 8 && r.includes(t)));
+}
+
 const LUNAS_LS_KEY = "aal_lunas_v1";
 function loadLunas() { try { return JSON.parse(localStorage.getItem(LUNAS_LS_KEY) || "{}"); } catch { return {}; } }
 function saveLunas(m) { try { localStorage.setItem(LUNAS_LS_KEY, JSON.stringify(m)); } catch {} }
@@ -6000,7 +6020,7 @@ function HistoriDokumen({ headers }) {
       const d = docDate(rec);
       if (fDari && (!d || d < fDari)) return false;
       if (fSampai && (!d || d > fSampai)) return false;
-      if (toks.length) { const blob = searchBlob(rec); if (!toks.every((t) => blob.includes(t))) return false; }
+      if (toks.length) { const blob = searchBlob(rec), un = infoCariUnit(rec); if (!toks.every((t) => blob.includes(t) || cocokUnitToken(un, t))) return false; }
       return true;
     });
   }, [items, fEntity, fCust, fDari, fSampai, fQ]);
@@ -6167,7 +6187,7 @@ function HistoriDokumen({ headers }) {
               </div>
               <div><label style={lblS}>Dari Tanggal</label><input type="date" style={inpS} value={fDari} onChange={(e) => setFDari(e.target.value)} data-testid="dochist-dari" /></div>
               <div><label style={lblS}>Sampai Tanggal</label><input type="date" style={inpS} value={fSampai} onChange={(e) => setFSampai(e.target.value)} data-testid="dochist-sampai" /></div>
-              <div><label style={lblS}>Cari (No. Dok / Customer / PO)</label><input type="text" style={inpS} value={fQ} onChange={(e) => setFQ(e.target.value)} placeholder="cth: INV-000123 / PT Maju / PO-77" data-testid="dochist-q" /></div>
+              <div><label style={lblS}>Cari (No. Dok / Customer / PO / Nopol / No. Rangka)</label><input type="text" style={inpS} value={fQ} onChange={(e) => setFQ(e.target.value)} placeholder="cth: INV-000123 / PT Maju / B 1234 XYZ / 4 angka belakang no. rangka" data-testid="dochist-q" /></div>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
               <button style={btnS} onClick={quickBulan} data-testid="dochist-bulan">Bulan ini</button>
