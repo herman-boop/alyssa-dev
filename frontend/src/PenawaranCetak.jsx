@@ -101,10 +101,10 @@ async function buildPenawaran(rows, meta, forImage) {
   // per baris opsi (per unit, tanpa total & pajak). Rute tanpa opsi memakai nilai pertanggungan rute.
   const optPremi = (o) => { const n = Number(o && o.ins) || 0; return n > 0 ? Math.round(n * (rate / 100)) : 0; };
   const draftIns = isDraft && (rows || []).some((e) => { const op = routeOptions(e); return op.length ? op.some((o) => optPremi(o) > 0) : rowNilai(e) > 0; });
-  // Sel "Premi Asuransi" + sel "Total" (harga + premi, per unit). Baris tanpa asuransi: "-" di keduanya.
+  // Sel "Premi Asuransi" + sel "Total" (harga + premi, per unit). Baris tanpa asuransi: premi "-", Total = harga. Tetap TANPA grand total antar-rute.
   const premiCellDraft = (nilai, harga) => nilai > 0
     ? `<td class="r">${fRp(Math.round(nilai * (rate / 100)))}<div class="ph-note">Nilai Pertanggungan ${fRp(nilai)}</div></td><td class="r"><b>${fRp((Number(harga) || 0) + Math.round(nilai * (rate / 100)))}</b></td>`
-    : `<td class="r">-</td><td class="r">-</td>`;
+    : `<td class="r">-</td><td class="r">${Number(harga) > 0 ? `<b>${fRp(Number(harga))}</b>` : "-"}</td>`;   // tanpa asuransi: Total = harga (tidak dikosongkan)
   const insBase = perRow
     ? (rows || []).reduce((s, e) => s + rowNilai(e) * routeQty(e), 0)
     : (Number(String(insVal ?? "").replace(/[^0-9]/g, "")) || 0);
