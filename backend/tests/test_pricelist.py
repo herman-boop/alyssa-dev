@@ -60,3 +60,13 @@ def test_pricelist_supplier_tidak_lagi_404(env):
     assert r.status_code == 200, r.text
     assert [(x["rute"], x["harga"]) for x in r.json()["items"]] == [("Surabaya → Lombok", 2300000)]      # hanya yang lunas
     assert c.get("/api/admin/suppliers/tidak-ada").status_code == 404                                  # rute {supplier_id} tetap bekerja
+
+
+def test_baris_biaya_tambahan_bukan_harga_unit():
+    """Self Loader dkk (baris `tambahan`) ikut total invoice, tapi bukan harga ongkir per unit di Daftar Harga."""
+    inv = [{"id": "a", "no_dokumen": "INV9", "customer": "PT SAN TRAKTOR", "created_at": "2026-12-12T00:00:00Z", "meta": {"tanggalInvoice": "2026-12-12"},
+            "lines": [{"nama": "Jasa Pengiriman", "ket": "Grader SG17-B6 (JAKARTA–KALIMANTAN TENGAH)", "qty": 1, "harga": 35500000},
+                      {"nama": "Self Loader", "ket": "+ Self Loader — Grader SG17-B6", "qty": 1, "harga": 4500000, "tambahan": True}]}]
+    rows = pj.rows_from_invoices(inv)
+    assert [r["harga"] for r in rows] == [35500000]
+    assert rows[0]["asal"] == "JAKARTA" and rows[0]["tujuan"] == "KALIMANTAN TENGAH"

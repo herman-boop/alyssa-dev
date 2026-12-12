@@ -58,3 +58,11 @@ def test_endpoint(monkeypatch):
     ws = load_workbook(io.BytesIO(r.content)).active
     assert [ws.cell(row=4, column=k).value for k in (1, 2, 5, 6, 7, 8)] == [1, "B 9520 KAW", "JAKARTA", "MEDAN", 5000000, 4500000]
     assert c.post("/api/admin/konfirmasi-harga/xlsx", json={"items": []}).status_code == 400
+
+
+def test_baris_tambahan_tidak_mengganggu_harga_invoice():
+    o = {"order_id": "OT", "units": [{"unit_id": "u", "nopol": "", "no_rangka": ""}]}
+    inv = [{"no_dokumen": "INV-T", "order_ids": ["OT"], "lines": [
+        {"ket": "Grader SG17 (JKT–KALTENG)", "harga": 35500000, "qty": 1},
+        {"ket": "+ Self Loader — Grader SG17", "harga": 4500000, "qty": 1, "tambahan": True}]}]
+    assert kh.harga_invoice(o["units"][0], o, inv) == (35500000, "INV-T")    # tetap harga unit, bukan lolos/ketimpa baris tambahan
