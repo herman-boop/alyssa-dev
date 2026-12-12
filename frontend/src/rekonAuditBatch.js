@@ -47,3 +47,32 @@ export function periksaBatch(daftar) {
   if (rentang && rentang.bulan > MAKS_BULAN) return { boleh: false, alasan: PESAN_TERLALU_PANJANG, rentang, urut };
   return { boleh: true, rentang, urut };
 }
+
+/* ── Ketahanan unggah (terutama dari HP) ─────────────────────────────────────────────────────────────────────────────── */
+export const PESAN_BERKAS_TAK_TERBACA =
+  "Berkas tidak bisa dibaca dari perangkat ini (masih terunduh, kosong, atau tersimpan di cloud). Unduh ulang filenya lalu pilih lagi, atau upload dari komputer.";
+export const PESAN_KONEKSI_PUTUS =
+  "Koneksi ke server terputus (sudah dicoba 3 kali). Cek sinyal atau Wi-Fi lalu coba lagi. Kalau berkas dipilih dari HP, unduh ulang berkasnya.";
+
+/** Baca berkas ke memori SEBELUM dikirim. Di Android, berkas dari Unduhan/cloud kadang tidak terbaca saat dikirim dan hasilnya hanya
+ *  "Network Error"; dengan ini penyebabnya jelas dan kiriman tidak bergantung lagi pada berkas aslinya. */
+export async function salinKeMemori(file) {
+  let buf;
+  try { buf = await file.arrayBuffer(); } catch { throw new Error(PESAN_BERKAS_TAK_TERBACA); }
+  if (!buf || !buf.byteLength) throw new Error(PESAN_BERKAS_TAK_TERBACA);
+  return new File([buf], file.name, { type: file.type || "application/pdf" });
+}
+
+/** Ulang HANYA bila server tidak menjawab sama sekali (koneksi putus / server restart). Galat dengan jawaban server (400, 422, 409, ...) tidak
+ *  diulang. Aman: periode hanya membaca, dan unggah tidak menyimpan baris yang sama dua kali. */
+export async function kirimDenganUlang(fn, { maks = 3, tunda = 1500, tidur = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let terakhir;
+  for (let i = 0; i < maks; i += 1) {
+    try { return await fn(); } catch (e) {
+      terakhir = e;
+      if (e && e.response) throw e;
+      if (i < maks - 1) await tidur(tunda * (i + 1));
+    }
+  }
+  throw terakhir;
+}

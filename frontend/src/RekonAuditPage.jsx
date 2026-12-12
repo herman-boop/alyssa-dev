@@ -10,7 +10,7 @@
    - Transaksi PEND (belum dibukukan BCA, tanpa tanggal) selalu dilaporkan di blok sendiri: filter tanggal membuangnya diam-diam. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { periksaBatch, namaPeriode, namaBulan, MAKS_BERKAS } from "./rekonAuditBatch";
+import { periksaBatch, namaPeriode, namaBulan, MAKS_BERKAS, salinKeMemori, kirimDenganUlang, PESAN_KONEKSI_PUTUS } from "./rekonAuditBatch";
 
 const API = (process.env.REACT_APP_BACKEND_URL || "") + "/api";
 const FELIS = (process.env.REACT_APP_FELIS_URL || "https://felis-alyssa-production.up.railway.app").replace(/\/+$/, "");
@@ -19,7 +19,7 @@ const BATAS_MUATAN = 2000;   // pagar pencarian tanpa kata kunci di atas rekenin
 const rp = (n) => "Rp " + (Number(n) || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 const fTgl = (s) => { if (!s) return "PEND"; const [y, m, d] = String(s).slice(0, 10).split("-"); return y && m && d ? `${d}/${m}/${y}` : s; };
 const fWaktu = (s) => { try { return new Date(s).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" }); } catch { return s; } };
-const detail = (e) => e?.response?.data?.detail || e?.message || "Gagal";
+const detail = (e) => e?.response?.data?.detail || (!e?.response && e?.message === "Network Error" ? PESAN_KONEKSI_PUTUS : e?.message) || "Gagal";
 
 const card = { color: "#e6edf3", background: "#161b22", border: "1px solid #30363d", borderRadius: 12, padding: 14, marginBottom: 12 };
 const inp = { background: "#0d1117", border: "1px solid #30363d", borderRadius: 8, padding: "8px 12px", color: "#e6edf3", fontSize: 13, width: "100%", boxSizing: "border-box", fontFamily: "inherit" };
@@ -57,19 +57,28 @@ export default function RekonAuditPage() {
 
   /* ───────── unggah ───────── */
   const proses = async (daftar) => {
-    const files = Array.from(daftar || []);
-    if (!files.length) return;
+    const asli = Array.from(daftar || []);
+    if (!asli.length) return;
     if (!pemilik) { setPesan({ t: "Pilih dulu rekening milik siapa.", err: true }); return; }
-    if (files.length > MAKS_BERKAS) { setPesan({ t: `Maksimal ${MAKS_BERKAS} file rekening koran dalam satu import.`, err: true }); return; }
+    if (asli.length > MAKS_BERKAS) { setPesan({ t: `Maksimal ${MAKS_BERKAS} file rekening koran dalam satu import.`, err: true }); return; }
     setBusy(true); setPesan({ t: "", err: false });
-    setProg(files.map((x) => ({ nama: x.name, st: "membaca" })));
+    setProg(asli.map((x) => ({ nama: x.name, st: "membaca" })));
+    // 0. Salin tiap berkas ke memori dulu. Gagal baca = pesan jelas, dan tidak ada yang dikirim.
+    const files = [];
+    for (const f of asli) {
+      try { files.push(await salinKeMemori(f)); } catch (e) {
+        setProg(asli.map((x) => ({ nama: x.name, st: x === f ? "gagal" : "siap", ket: x === f ? detail(e) : "" })));
+        setPesan({ t: "Ada berkas yang tidak bisa dibaca, jadi belum ada yang disimpan. Perbaiki atau keluarkan berkas itu, lalu pilih ulang.", err: true });
+        setBusy(false); return;
+      }
+    }
 
     // 1. Baca periode SEMUA berkas tanpa menyimpan. Satu saja gagal -> tidak ada yang disimpan (tidak setengah jalan).
     const baca = [];
     for (let i = 0; i < files.length; i += 1) {
       try {
         const fd = new FormData(); fd.append("berkas", files[i]);
-        const r = await axios.post(`${API}/admin/rekon-bank/periode`, fd, { headers, timeout: 120000 });
+        const r = await kirimDenganUlang(() => axios.post(`${API}/admin/rekon-bank/periode`, fd, { headers, timeout: 120000 }));
         baca.push({ file: files[i], periode: r.data.periode, info: r.data });
       } catch (e) { baca.push({ file: files[i], galat: detail(e) }); }
     }
@@ -90,7 +99,7 @@ export default function RekonAuditPage() {
       setProg((p) => p.map((x, k) => (k === i ? { ...x, st: "menyimpan" } : x)));
       try {
         const fd = new FormData(); fd.append("entitas", pemilik); fd.append("berkas", b.file);
-        const r = await axios.post(`${API}/admin/rekon-bank/unggah`, fd, { headers, timeout: 180000 });
+        const r = await kirimDenganUlang(() => axios.post(`${API}/admin/rekon-bank/unggah`, fd, { headers, timeout: 180000 }));
         setProg((p) => p.map((x, k) => (k === i ? { ...x, st: "ok", hasil: r.data } : x)));
       } catch (e) {
         gagal += 1;
