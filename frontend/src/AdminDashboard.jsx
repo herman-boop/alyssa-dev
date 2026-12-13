@@ -7088,10 +7088,12 @@ function buildKwitansiHtml(rec, pay, kwNo) {
   const sisa = total - cum;
   const amount = Number(pay.amount) || 0;
   const noInv = meta.no_invoice || rec.no_dokumen || "—";
-  const orders = (rec.order_ids && rec.order_ids.length) ? rec.order_ids.join(", ") : (meta.order_id || "");
+  // No. PO Pelanggan: isian khusus di faktur, kalau kosong PO per unit (unik, digabung koma). Tidak lagi menampilkan No. Pesanan (kode ORD panjang).
+  const poPel = String(meta.no_po_pelanggan || "").trim()
+    || [...new Set((rec.lines || []).map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
   const customer = rec.customer || meta.customer_nama || "";
   const { stempel, ttdNama, ttdJabatan } = meta;
-  const untuk = `Pembayaran Faktur ${noInv}${orders ? ` (No. Pesanan: ${orders})` : ""}`;
+  const untuk = `Pembayaran Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""}`;
   const statusTxt = sisa <= 0 ? "LUNAS" : `Pembayaran sebagian — sisa tagihan Rp ${fRp(sisa)}`;
   // Rincian pembayaran ini: jasa (DPP) + PPN − PPh 23, dibagi proporsional pada BAGIAN JASA faktur (DPP + PPN − PPh).
   // Pembayaran dialokasikan berurutan (kumulatif): DP mengisi sebagian bagian jasa, pelunasan mengisi sisanya, lalu premi
