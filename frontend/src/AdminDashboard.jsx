@@ -354,10 +354,16 @@ function Dashboard({ pin, me, onLogout }) {
   const [showDriverDoc, setShowDriverDoc] = useState(false);
   useEffect(() => {
     if (!jadwalCart.length) return;
-    axios.get(`${API}/admin/driver-wa`, { headers }).then((r) => {
-      const m = {}; (r.data?.items || []).forEach((x) => { if (x.no_hp) m[kunciNamaDriver(x.driver_nama)] = x.no_hp; });
+    // No HP: data master Driver (tab Driver, tempat SIM/KTP & no HP diinput) diutamakan; nomor notifikasi WA jadi cadangan.
+    Promise.all([
+      axios.get(`${API}/admin/drivers`, { headers }).then((r) => r.data?.items || []).catch(() => []),
+      axios.get(`${API}/admin/driver-wa`, { headers }).then((r) => r.data?.items || []).catch(() => []),
+    ]).then(([master, wa]) => {
+      const m = {};
+      wa.forEach((x) => { if (x.no_hp) m[kunciNamaDriver(x.driver_nama)] = x.no_hp; });
+      master.forEach((x) => { if (x.no_hp) m[kunciNamaDriver(x.nama)] = x.no_hp; });
       setDriverHp(m);
-    }).catch(() => {});
+    });
   }, [jadwalCart.length, headers]);
   const setLowbed = (unitKey, val) => setLowbedMap((m) => {
     const n = { ...m, [unitKey]: val.toUpperCase() }; if (!val.trim()) delete n[unitKey];
@@ -961,7 +967,7 @@ function Dashboard({ pin, me, onLogout }) {
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} data-testid="driver-doc-modal" onClick={() => setShowDriverDoc(false)}>
           <div style={{ background: "#0d1117", border: "1px solid #30363d", borderRadius: 12, padding: 18, width: "min(980px, 100%)", maxHeight: "90vh", overflow: "auto", color: "#e6edf3" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>🧑‍✈️ Daftar Driver</div>
-            <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>No HP diambil dari tab Driver. Isi No Pol lowbed / self loader tiap unit (diingat untuk berikutnya); kosongkan kalau jalan sendiri.</div>
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>No HP diambil dari data Driver. Isi No Pol lowbed / self loader tiap unit (diingat untuk berikutnya); kosongkan kalau jalan sendiri.</div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                 <thead><tr style={{ textAlign: "left", color: "#8b949e" }}><th style={{ padding: 6 }}>No</th><th style={{ padding: 6 }}>Driver</th><th style={{ padding: 6 }}>No HP</th><th style={{ padding: 6 }}>Tujuan</th><th style={{ padding: 6 }}>No Pol</th><th style={{ padding: 6 }}>No Pol Truck (Lowbed / Self Loader)</th></tr></thead>
