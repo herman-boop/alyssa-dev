@@ -52,7 +52,7 @@ export function daftarDriverRows(cart, orders, extra = {}) {
   });
 }
 
-export const KOLOM_DRIVER = ["NO", "NAMA DRIVER", "NO HP", "ASAL", "TUJUAN", "KET.", "TIPE UNIT", "NO POL", "LOWBED / SELF LOADER"];
+export const KOLOM_DRIVER = ["NO", "NAMA DRIVER", "NO HP", "ASAL", "TUJUAN", "KET.", "TIPE UNIT", "NO POL", "NO POL TRUCK"];
 
 export function daftarDriverCsv(rows) {
   const q = (v) => { const s = String(v == null ? "" : v); return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

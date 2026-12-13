@@ -964,7 +964,7 @@ function Dashboard({ pin, me, onLogout }) {
             <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>No HP diambil dari tab Driver. Isi No Pol lowbed / self loader tiap unit (diingat untuk berikutnya); kosongkan kalau jalan sendiri.</div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                <thead><tr style={{ textAlign: "left", color: "#8b949e" }}><th style={{ padding: 6 }}>No</th><th style={{ padding: 6 }}>Driver</th><th style={{ padding: 6 }}>No HP</th><th style={{ padding: 6 }}>Tujuan</th><th style={{ padding: 6 }}>No Pol</th><th style={{ padding: 6 }}>No Pol Lowbed / Self Loader</th></tr></thead>
+                <thead><tr style={{ textAlign: "left", color: "#8b949e" }}><th style={{ padding: 6 }}>No</th><th style={{ padding: 6 }}>Driver</th><th style={{ padding: 6 }}>No HP</th><th style={{ padding: 6 }}>Tujuan</th><th style={{ padding: 6 }}>No Pol</th><th style={{ padding: 6 }}>No Pol Truck (Lowbed / Self Loader)</th></tr></thead>
                 <tbody>{driverRows().map((r) => (
                   <tr key={r.no} style={{ borderTop: "1px solid #21262d" }}>
                     <td style={{ padding: 6 }}>{r.no}</td>
@@ -972,7 +972,7 @@ function Dashboard({ pin, me, onLogout }) {
                     <td style={{ padding: 6, color: r.hp ? "#e6edf3" : "#f85149" }}>{r.hp || "belum ada"}</td>
                     <td style={{ padding: 6 }}>{r.tujuan}</td>
                     <td style={{ padding: 6 }}>{r.nopol}</td>
-                    <td style={{ padding: 6 }}><input className="adm-input" style={{ width: 150 }} value={r.lowbed} placeholder="B 1234 XYZ" onChange={(e) => setLowbed(r.unitKey, e.target.value)} data-testid={`driver-lowbed-${r.no}`} /></td>
+                    <td style={{ padding: 6 }}><input className="adm-input" style={{ width: 150 }} value={r.lowbed} placeholder="No pol truck, mis. B 1234 XYZ" onChange={(e) => setLowbed(r.unitKey, e.target.value)} data-testid={`driver-lowbed-${r.no}`} /></td>
                   </tr>))}</tbody>
               </table>
             </div>
