@@ -77,17 +77,18 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   const _bankOrder = [];
   jobs.forEach((j) => (j.payments || []).forEach((p) => {
     const key = p.batch_id || p.id;
-    if (!_bankMap.has(key)) { _bankMap.set(key, { tanggal: p.tanggal || "", amount: 0, bank: String(p.bank || "").trim(), ref: String(p.no_referensi || "").trim(), tipe: String(p.tipe || "").trim(), invs: new Set() }); _bankOrder.push(key); }
+    if (!_bankMap.has(key)) { _bankMap.set(key, { tanggal: p.tanggal || "", amount: 0, bank: String(p.bank || "").trim(), ref: String(p.no_referensi || "").trim(), tipe: String(p.tipe || "").trim(), invs: new Set(), units: new Map() }); _bankOrder.push(key); }
     const b = _bankMap.get(key);
     const invNo = String(j.no_invoice_supplier || "").trim();
     if (invNo) b.invs.add(invNo);
     b.amount += (p.amount || 0);
+    if ((p.amount || 0) > 0) b.units.set(j.id, { nopol: j.nopol || j.no_rangka || "-", amount: ((b.units.get(j.id) || {}).amount || 0) + (p.amount || 0) });
     if (!b.tanggal && p.tanggal) b.tanggal = p.tanggal;
     if (!b.bank && p.bank) b.bank = String(p.bank).trim();
     if (!b.ref && p.no_referensi) b.ref = String(p.no_referensi).trim();
     if (!b.tipe && p.tipe) b.tipe = String(p.tipe).trim();
   }));
-  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); return { ...b, invs: [...b.invs] }; });
+  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); return { ...b, invs: [...b.invs], units: [...b.units.values()] }; });
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   // Pembayaran Rekon Bank yang SUDAH dialokasikan ikut Riwayat (porsi TERALOKASI
   // saja). Unallocated TIDAK dihitung sebagai pembayaran tagihan. Rekon tersimpan
@@ -102,9 +103,12 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     // kalau di data masih teralokasi, diringkas SATU baris supaya total tetap cocok.
     if (isBankFee(p)) { _feeAlloc += alloc; _feeN += 1; _feeTgl = p.tanggal || _feeTgl; return; }
     const invsRekon = [...new Set((p.allocations || []).map((a) => String((jobById.get(a.job_id) || {}).no_invoice_supplier || "").trim()).filter(Boolean))];
+    const entLabel = (e) => e === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : e === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : "";
+    const unitsRekon = (p.allocations || []).filter((a) => a.job_id && (a.amount || 0) > 0).map((a) => ({ nopol: (jobById.get(a.job_id) || {}).nopol || (jobById.get(a.job_id) || {}).no_rangka || "-", amount: a.amount || 0 }));
     payTx.push({
       tanggal: p.tanggal || p.created_at || "", amount: alloc,
-      bank: (p.rekon && p.rekon.source_entity_label) || "", ref: p.bank_transaction_id || "",
+      bank: (p.rekon && p.rekon.source_entity_label) || entLabel(p.source_entity || (p.rekon && p.rekon.source_entity)), ref: p.bank_transaction_id || "",
+      units: unitsRekon, total: Number(p.amount) || 0,
       tipe: "rekon", invs: invsRekon,
       asli: p.amount_asli || 0, kembali: (p.refund_offsets || []).reduce((a, o) => a + (Number(o.amount) || 0), 0),
     });
@@ -119,7 +123,8 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     if (p.tipe === "kompensasi") return "Kompensasi";
     if (p.tipe === "biaya_admin") return `Biaya admin bank (${p.n} transaksi)`;
     if (p.tipe === "rekon") return "Rekon Bank" + (p.bank ? ` · ${p.bank}` : "") + invOf(p)
-      + (p.kembali > 0 ? ` · transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}` : "");
+      + (p.kembali > 0 ? ` · transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}`
+        : (p.total > p.amount ? ` · transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke tagihan ini` : ""));
     const parts = [p.bank, p.ref].filter(Boolean);
     return (parts.length ? parts.join(" · ") : "—") + invOf(p);
   };
@@ -181,9 +186,16 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     return head + rows + sub;
   }).join("");
 
+  // Unit yang dibayar oleh tiap transfer (nopol + nominal), supaya supplier tahu uangnya untuk unit mana. Maksimal 6 baris.
+  const unitLines = (p) => {
+    const u = Array.isArray(p.units) ? p.units : [];
+    if (!u.length || p.tipe === "kompensasi" || p.tipe === "biaya_admin") return "";
+    const tampil = u.slice(0, 6).map((x) => `${esc(x.nopol)} ${rp(x.amount)}`).join(" &middot; ");
+    return `<div class="rp-note">&#8627; ${tampil}${u.length > 6 ? ` &middot; +${u.length - 6} unit lainnya` : ""}</div>`;
+  };
   const payBody = payTx.map((p) => `<tr>
       <td>${fDate(p.tanggal) || "-"}</td>
-      <td class="ref">${esc(refOf(p))}</td>
+      <td class="ref">${esc(refOf(p))}${unitLines(p)}</td>
       <td class="r"><b>${rp(p.amount)}</b></td>
       <td class="r"><span class="pill-ok">Diterima</span></td>
     </tr>`).join("");
@@ -236,7 +248,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     table.rps tbody tr, table.rps tfoot tr { break-inside:avoid; page-break-inside:avoid; }
     table.rps th { text-align:left; font-size:12.5px; text-transform:uppercase; letter-spacing:.3px; color:var(--navy); background:var(--lb); font-weight:800; padding:10px 6px; white-space:nowrap; }
     table.rps th.r { text-align:right; } table.rps th.c { text-align:center; }
-    table.rps td { padding:9px 6px; font-size:15px; font-weight:600; line-height:1.3; border-top:1px solid var(--ln); vertical-align:top; color:var(--ink); }
+    table.rps td { padding:7px 6px; font-size:15px; font-weight:600; line-height:1.3; border-top:1px solid var(--ln); vertical-align:top; color:var(--ink); }
     table.rps td b { font-weight:800; }
     table.rps td.c { text-align:center; } table.rps td.r { text-align:right; white-space:nowrap; }
     table.rps td.ref { color:var(--ink); font-size:14px; }
@@ -334,6 +346,13 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     <div class="sp-foot"><span>Ringkasan ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
   ${opt.forImage ? "" : `<script>
+    /* Muat 1 halaman A4: kalau isinya sedikit melebihi satu halaman, tampilan dikecilkan otomatis (paling kecil 65%).
+       Ringkasan yang memang panjang (banyak unit) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (190 mm). */
+    function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
+      var os = c.getAttribute('style'); c.style.width = '190mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
+      var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os);
+      var z = (277 * 96 / 25.4 - 24) / h; if (z < 1 && z >= 0.65) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+    window.addEventListener('beforeprint', aalFit);
     Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ window.print(); });
   <\/script>`}
   </body></html>`;
