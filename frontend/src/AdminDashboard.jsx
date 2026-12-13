@@ -7125,7 +7125,8 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
       <tr><td>Jasa pengiriman (DPP)</td><td class="num">Rp ${fRp(rinci.kJasa)}</td></tr>
       ${tt.ppn > 0 ? `<tr><td>PPN Logistik (1,1%)</td><td class="num">Rp ${fRp(rinci.kPpn)}</td></tr>` : ""}
       ${tt.pph > 0 ? `<tr><td>Potongan PPh 23 (2%)</td><td class="num">- Rp ${fRp(rinci.kPph)}</td></tr>` : ""}
-      ${rinci.kPremi > 0 ? `<tr><td>Premi asuransi (tanpa PPN)</td><td class="num">Rp ${fRp(rinci.kPremi)}</td></tr>` : ""}
+      ${rinci.kPremi > 0 || rinci.kLebih > 0 ? `<tr class="kw-rinci-sub"><td>Subtotal jasa (dasar faktur pajak)</td><td class="num">Rp ${fRp(rinci.kJasa + rinci.kPpn - rinci.kPph)}</td></tr>` : ""}
+      ${rinci.kPremi > 0 ? `<tr><td>Premi asuransi (tanpa PPN, di luar faktur pajak)</td><td class="num">Rp ${fRp(rinci.kPremi)}</td></tr>` : ""}
       ${rinci.kLebih > 0 ? `<tr><td>Kelebihan pembayaran</td><td class="num">Rp ${fRp(rinci.kLebih)}</td></tr>` : ""}
       <tr class="last"><td>Jumlah diterima</td><td class="num">Rp ${fRp(amount)}</td></tr>
     </table>` : "";
@@ -7153,6 +7154,7 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
     table.kw-sum td { padding:6px 8px; border-bottom:1px solid ${DOC_BRAND.line}; background:${DOC_BRAND.paperMist}; }
     table.kw-sum td.num { text-align:right; font-weight:700; }
     table.kw-sum tr.last td { font-weight:900; font-size:11.5px; border-bottom:1.5px solid ${DOC_BRAND.navy}; }
+    table.kw-rinci tr.kw-rinci-sub td { font-weight:800; background:#fff; border-bottom:1px solid ${DOC_BRAND.line}; border-top:1px solid ${DOC_BRAND.line}; }
     table.kw-rinci tr.kw-rinci-h td { background:#fff; font-weight:800; font-size:10px; text-transform:uppercase; letter-spacing:.4px; color:${DOC_BRAND.muted}; padding:4px 0; border-bottom:1px solid ${DOC_BRAND.navy}; }
     .kw-status { display:inline-block; padding:3px 12px; border:1.5px solid ${DOC_BRAND.navy}; border-radius:12px; font-weight:800; font-size:10px; margin-bottom:6px; }
     .kw-note { font-size:9.5px; color:${DOC_BRAND.muted}; line-height:1.6; }
