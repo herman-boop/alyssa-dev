@@ -1262,7 +1262,6 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
   const [poCust, setPoCust] = useState("");
   const [tanggalInvoice, setTanggalInvoice] = useState(todayIso);
   const [jatuhTempo, setJatuhTempo] = useState(plusDays(30));
-  const [metode, setMetode] = useState("Transfer");
   const [pesan, setPesan] = useState("");
   const [withTax, setWithTax] = useState(false);
   const [ttdNama, setTtdNama] = useState("");
@@ -1306,7 +1305,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
       nama: "Reimburse Asuransi", ket: escH(r.ket.trim()).replace(/\n/g, "<br>"),
       qty: hargaNum(r.qty) || 1, harga: hargaNum(r.harga),
     }));
-    const extra = { tipe: "asuransi", po_customer: poCust.trim(), jatuhTempo, tanggalInvoice, metode, pesan,
+    const extra = { tipe: "asuransi", po_customer: poCust.trim(), jatuhTempo, tanggalInvoice, pesan,
       ttdNama, ttdJabatan, customer_nama: billTo.trim(), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
     return { lines, extra };
   };
@@ -1427,7 +1426,6 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, margin: "16px 0" }}>
             <div><label style={lbl}>Tanggal Invoice</label><input type="date" className="adm-input" value={tanggalInvoice} onChange={(e) => setTanggalInvoice(e.target.value)} /></div>
             <div><label style={lbl}>Jatuh Tempo</label><input type="date" className="adm-input" value={jatuhTempo} onChange={(e) => setJatuhTempo(e.target.value)} /></div>
-            <div><label style={lbl}>Metode Pembayaran</label><input type="text" className="adm-input" value={metode} onChange={(e) => setMetode(e.target.value)} /></div>
             <div><label style={lbl}>No. Invoice (opsional)</label><input type="text" className="adm-input" value={noInvoiceManual} onChange={(e) => setNoInvoiceManual(e.target.value)} placeholder="kosong = otomatis" /></div>
           </div>
           <div style={{ marginBottom: 12 }}>
@@ -3983,7 +3981,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
   const [withPph23, setWithPph23] = useState(true); // potong PPh 23 (2%) dari DPP
   const [jatuhTempo, setJatuhTempo] = useState(todayIso);
   const [tanggalInvoice, setTanggalInvoice] = useState(todayIso); // tanggal di invoice (bisa disamain dgn tgl pajak)
-  const [metode, setMetode] = useState("Cash on Delivery");
+  const [noPoPelanggan, setNoPoPelanggan] = useState(""); // No. PO Pelanggan (opsional) — tampil di header invoice, menggantikan Metode Pembayaran
   const [noInvoiceManual, setNoInvoiceManual] = useState(""); // No. Invoice manual (opsional) — samain dgn faktur pajak yg sudah terbit
   const [pesan, setPesan] = useState("");
   const [ttdNama, setTtdNama] = useState("");
@@ -4051,7 +4049,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
       const nm = String(r.tambahNama || "").trim() || "Biaya Tambahan";
       return [utama, { nama: nm, ket: `+ ${nm} — ${unitNama(u)}`, qty: 1, harga: tambahRow(r), customer_po_number: null, tambahan: true }];
     });
-  const buildExtra = () => ({ jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF });
+  const buildExtra = () => ({ jatuhTempo, tanggalInvoice, no_po_pelanggan: noPoPelanggan.trim() || undefined, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF });
   const markInvoiced = () => {
     const ids = rows.filter((r) => r.checked && hargaNum(r.harga) > 0 && r.unit_id !== "legacy" && r.unit_id !== "cargo").map((r) => r.unit_id);
     if (ids.length && headers) axios.post(`${API}/admin/orders/${order.order_id}/units/mark-invoiced`, { unit_ids: ids }, { headers }).catch(() => {});
@@ -4172,11 +4170,8 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
               <input type="date" className="adm-input" value={jatuhTempo} onChange={(e) => setJatuhTempo(e.target.value)} data-testid="adm-invoice-tempo" />
             </label>
             <label style={{ flex: 1 }}>
-              <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Metode Pembayaran</span>
-              <select className="adm-input" value={metode} onChange={(e) => setMetode(e.target.value)} data-testid="adm-invoice-metode">
-                <option>Cash on Delivery</option>
-                <option>Transfer Bank</option>
-              </select>
+              <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>No. PO Pelanggan</span>
+              <input type="text" className="adm-input" value={noPoPelanggan} onChange={(e) => setNoPoPelanggan(e.target.value)} placeholder="opsional" data-testid="adm-invoice-no-po" />
             </label>
           </div>
           <label style={{ display: "block", marginBottom: 14 }}>
@@ -5391,7 +5386,7 @@ function TagihanHariIni({ headers, onBack }) {
                 <Row k="PPN (1.1%)" v={detail.meta?.withTax ? `Rp ${t.ppn.toLocaleString("id-ID")}` : "—"} />
                 <Row k="PPh 23 (2%)" v={detail.meta?.withPph23 ? `− Rp ${t.pph.toLocaleString("id-ID")}` : "—"} />
                 <Row k="Total Tagihan" v={<span style={{ color: "var(--gold-xl)", fontWeight: 900 }}>Rp {t.total.toLocaleString("id-ID")}</span>} />
-                <Row k="Metode Pembayaran" v={detail.meta?.metode || "—"} />
+                <Row k="No. PO Pelanggan" v={detail.meta?.no_po_pelanggan || [...new Set((detail.lines || []).map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ") || "—"} />
                 <Row k="Jatuh Tempo" v={fmtDMY(detail.meta?.jatuhTempo)} />
                 <Row k="Catatan" v={detail.meta?.pesan || "—"} />
                 <Row k="Pembayaran Diterima" v={`Rp ${invPayFromRec(detail).diterima.toLocaleString("id-ID")}`} />
@@ -5993,7 +5988,7 @@ function HistoriDokumen({ headers }) {
     if (rec.created_at) { try { return new Date(rec.created_at).toISOString().slice(0, 10); } catch { return ""; } }
     return "";
   };
-  const poOfRec = (rec) => (rec.lines || []).map((l) => (l.customer_po_number ?? l.po ?? "")).filter(Boolean).join(" ");
+  const poOfRec = (rec) => [rec.meta?.no_po_pelanggan, ...(rec.lines || []).map((l) => (l.customer_po_number ?? l.po ?? ""))].filter(Boolean).join(" ");
   // Pencarian abaikan titik/koma/spasi/strip: "PT.Transkon" = "PT TRANSKON", "INV-0171" = "INV0171".
   const nk = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const searchBlob = (rec) => nk([
@@ -6541,7 +6536,7 @@ function InvoiceEditModal({ rec, headers, onClose, onSaved, onPrint }) {
 }
 
 /* ── Cetak Faktur/Invoice (fungsi modul, bisa dicetak ulang dari Histori) ──
-   extra: { customer_nama, order_id, jatuhTempo, metode, pesan, ttdNama,
+   extra: { customer_nama, order_id, jatuhTempo, no_po_pelanggan, pesan, ttdNama,
             ttdJabatan, stempel, no_invoice? }  → return nomor faktur */
 // Cetak faktur: "No. Rangka" dipindah ke baris yang sama dengan unit dan dipendekkan ke 7 karakter
 // terakhir (mis. MMBENKL30PH080777 → H080777) supaya tiap unit 1 baris dan faktur muat 1 halaman.
@@ -6621,7 +6616,11 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   opt = opt || {};
   extra = extra || {};
   lines = normInvoiceLines(lines);
-  const { jatuhTempo, metode, pesan, ttdNama, ttdJabatan, taxInclusive, withPph23 } = extra;
+  const { jatuhTempo, pesan, ttdNama, ttdJabatan, taxInclusive, withPph23 } = extra;
+  // No. PO Pelanggan di header: isian khusus > PO Customer (invoice asuransi) > PO per unit (unik, digabung koma)
+  const poHeader = String(extra.no_po_pelanggan || "").trim()
+    || (extra.tipe === "asuransi" ? String(extra.po_customer || "").trim() : "")
+    || [...new Set(lines.map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
   const stempel = extra.tanpaStempel ? null : (extra.stempel || DOC_DEFAULT_STEMPEL);   // per-faktur, kalau tidak ada pakai bawaan; "tanpaStempel" = cetak polos (untuk stempel basah)
   const subtotal = lines.reduce((s, l) => s + (l.harga || 0) * (l.qty || 1), 0);
   // taxInclusive: harga SUDAH termasuk 1.1% → pajak dipecah dari dalam (total = subtotal).
@@ -6660,7 +6659,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   const corpHtml = tplCorp ? (() => {
     const poOfL = (l) => (l.customer_po_number ?? l.po ?? "").toString().trim();
     const poList = [...new Set(lines.map(poOfL).filter(Boolean))];
-    const poTxt = extra.tipe === "asuransi" ? (extra.po_customer || "") : poList.join(", ");
+    const poTxt = String(extra.no_po_pelanggan || "").trim() || (extra.tipe === "asuransi" ? (extra.po_customer || "") : poList.join(", "));
     const withPOc = lines.filter((l) => poOfL(l)).length;
     const col2 = withPOc === lines.length ? "No. PO" : withPOc === 0 ? "Nama Barang" : "Referensi";
     const cell2 = (l) => poOfL(l) || (l.nama || "Jasa Pengiriman");
@@ -6865,10 +6864,8 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
         <tr><td>Faktur #</td><td>${noInvoice}</td></tr>
         <tr><td>Tanggal</td><td>${tgl}</td></tr>
         <tr><td>Jatuh Tempo</td><td>${fmtTgl(jatuhTempo)}</td></tr>
-        <tr><td>Metode Pembayaran</td><td>${metode || "Cash on Delivery"}</td></tr>
-        ${extra.tipe === "asuransi"
-          ? `<tr><td>No. PO Customer</td><td>${escH(extra.po_customer) || "—"}</td></tr>`
-          : `<tr><td>No. Pesanan</td><td>${extra.order_id || "—"}</td></tr>`}
+        <tr><td>No. PO Pelanggan</td><td>${escH(poHeader) || "—"}</td></tr>
+        ${extra.tipe === "asuransi" ? "" : `<tr><td>No. Pesanan</td><td>${extra.order_id || "—"}</td></tr>`}
       </table>
     </div>
     <div class="inv-total-bar"><span>${hasPay ? sisaLabel : "Total Tagihan"}</span><span>Rp ${fRp(hasPay ? Math.abs(sisa) : total)}</span></div>
@@ -6977,7 +6974,7 @@ function printInvoiceDotMatrix(rec, kontak) {
   const exPpn = (v) => (incl ? r2(v / 1.011) : v);
   const noInv = m.no_invoice || rec.no_dokumen || "";
   const po = lines.map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean);
-  const poTxt = [...new Set(po)].join(", ");
+  const poTxt = String(m.no_po_pelanggan || "").trim() || [...new Set(po)].join(", ");
   const nama = (l) => esc(String(ketSatuBaris(l.ket) || l.nama || "Jasa Pengiriman").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
   const alamat = String(ent.address || "").split(/,\s*/);
   const rows = lines.map((l) => {
@@ -7020,7 +7017,7 @@ function printInvoiceDotMatrix(rec, kontak) {
       <div class="kv"><b>PO No</b><span>${esc(poTxt)}</span></div>
       <div class="kv"><b>Tgl.Faktur</b><span>${fTgl(m.tanggalInvoice || (rec.created_at || "").slice(0, 10))}</span></div>
       <div class="kv"><b>Jatuh Tempo</b><span>${fTgl(m.jatuhTempo)}</span></div>
-      <div class="kv"><b>Cara Bayar</b><span>${esc(m.metode || "")}</span></div></div>
+      ${m.metode ? `<div class="kv"><b>Cara Bayar</b><span>${esc(m.metode)}</span></div>` : ""}</div>
     <div class="c3"><div>KEPADA YTH.</div><div>${esc(rec.customer || m.customer_nama || "")}</div>
       ${kontak && kontak.alamat ? `<div>${esc(kontak.alamat)}</div>` : ""}
       ${kontak && kontak.no_hp ? `<div>Telp: ${esc(kontak.no_hp)}</div>` : ""}
@@ -7581,7 +7578,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
   const [withPph23, setWithPph23] = useState(true); // potong PPh 23 (2%) dari DPP
   const [jatuhTempo, setJatuhTempo] = useState(todayIso);
   const [tanggalInvoice, setTanggalInvoice] = useState(todayIso); // tanggal di invoice (bisa disamain dgn tgl pajak)
-  const [metode, setMetode] = useState("Cash on Delivery");
+  const [noPoPelanggan, setNoPoPelanggan] = useState(""); // No. PO Pelanggan (opsional) — menggantikan Metode Pembayaran
   const [noInvoiceManual, setNoInvoiceManual] = useState(""); // No. Invoice manual (opsional)
   const [pesan, setPesan] = useState("");
   const [ttdNama, setTtdNama] = useState("");
@@ -7646,7 +7643,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
         ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) }));
     const orderIds = Array.from(new Set(rows.map((r) => r.order_id).filter(Boolean)));
     const cust = billTo.trim() || (customers.length === 1 ? customers[0] : `${customers.length} customer`);
-    const extra = { jatuhTempo, tanggalInvoice, metode, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, customer_nama: cust, order_id: orderIds.join(", "), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
+    const extra = { jatuhTempo, tanggalInvoice, no_po_pelanggan: noPoPelanggan.trim() || undefined, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, customer_nama: cust, order_id: orderIds.join(", "), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
     return { lines, orderIds, cust, extra };
   };
   const doPrint = async () => {
@@ -7746,11 +7743,8 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
               <input type="date" className="adm-input" value={jatuhTempo} onChange={(e) => setJatuhTempo(e.target.value)} />
             </label>
             <label style={{ flex: 1 }}>
-              <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Metode Pembayaran</span>
-              <select className="adm-input" value={metode} onChange={(e) => setMetode(e.target.value)}>
-                <option>Cash on Delivery</option>
-                <option>Transfer Bank</option>
-              </select>
+              <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>No. PO Pelanggan</span>
+              <input type="text" className="adm-input" value={noPoPelanggan} onChange={(e) => setNoPoPelanggan(e.target.value)} placeholder="opsional" data-testid="adm-invoice-no-po" />
             </label>
           </div>
           <label style={{ display: "block", marginBottom: 14 }}>
