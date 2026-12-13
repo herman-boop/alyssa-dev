@@ -7094,24 +7094,29 @@ function buildKwitansiHtml(rec, pay, kwNo) {
   const untuk = `Pembayaran Faktur ${noInv}${orders ? ` (No. Pesanan: ${orders})` : ""}`;
   const statusTxt = sisa <= 0 ? "LUNAS" : `Pembayaran sebagian — sisa tagihan Rp ${fRp(sisa)}`;
   // Rincian pembayaran ini: jasa (DPP) + PPN − PPh 23, dibagi proporsional pada BAGIAN JASA faktur (DPP + PPN − PPh).
-  // Premi asuransi (di luar PPN/PPh) diperhitungkan setelah bagian jasa terbayar penuh, jadi DP sebagian tidak memuat asuransi.
-  // Jumlah semua baris selalu = jumlah diterima. Hanya tampil kalau faktur punya PPN atau PPh.
+  // Pembayaran dialokasikan berurutan (kumulatif): DP mengisi sebagian bagian jasa, pelunasan mengisi sisanya, lalu premi
+  // asuransi (di luar PPN/PPh) diperhitungkan setelah bagian jasa terbayar penuh. Dengan begitu tiap pembayaran = dasar
+  // faktur pajaknya sendiri (DP dan pelunasan), dan jumlah semua baris selalu = jumlah diterima. Tampil kalau faktur punya PPN atau PPh.
   const tt = invTotalFromRec(rec);
   const dpp = (meta.withTax && meta.taxInclusive) ? tt.subtotal - tt.ppn : tt.subtotal;
   const netJasa = dpp + tt.ppn - tt.pph;
+  const alokasi = (C) => {   // alokasi kumulatif: C rupiah yang sudah diterima → komponen faktur
+    const rt = netJasa > 0 ? Math.min(1, Math.max(0, C) / netJasa) : 0;
+    const ppn = Math.round(tt.ppn * rt), pph = Math.round(tt.pph * rt);
+    let jasa = Math.round(dpp * rt);
+    let rem = C - (jasa + ppn - pph);
+    if (rt < 1) { jasa += rem; rem = 0; }                        // selisih pembulatan masuk ke baris jasa
+    const premi = Math.max(0, Math.min(rem, tt.premi));
+    return { rt, jasa, ppn, pph, premi, lebih: rem - premi };
+  };
   let rinci = null;
   if (amount > 0 && netJasa > 0 && (tt.ppn > 0 || tt.pph > 0)) {
-    const rt = Math.min(1, amount / netJasa);
-    let kJasa = Math.round(dpp * rt), kPpn = Math.round(tt.ppn * rt), kPph = Math.round(tt.pph * rt);
-    let rem = amount - (kJasa + kPpn - kPph);
-    if (rt < 1) { kJasa += rem; rem = 0; }                       // selisih pembulatan masuk ke baris jasa
-    const kPremi = Math.max(0, Math.min(rem, tt.premi));
-    const kLebih = rem - kPremi;
-    rinci = { rt, kJasa, kPpn, kPph, kPremi, kLebih };
+    const a1 = alokasi(cum), a0 = alokasi(cum - amount);
+    rinci = { rt: a1.rt - a0.rt, kJasa: a1.jasa - a0.jasa, kPpn: a1.ppn - a0.ppn, kPph: a1.pph - a0.pph, kPremi: a1.premi - a0.premi, kLebih: a1.lebih - a0.lebih, pecahan: a0.rt > 0 || a1.rt < 1 };
   }
   const rinciHtml = rinci ? `
     <table class="kw-sum kw-rinci">
-      <tr class="kw-rinci-h"><td colspan="2">Rincian pembayaran ini${rinci.rt < 1 ? ` — ${(rinci.rt * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari bagian jasa faktur` : ""}</td></tr>
+      <tr class="kw-rinci-h"><td colspan="2">Rincian pembayaran ini${rinci.pecahan ? ` — ${(rinci.rt * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari bagian jasa faktur` : ""}</td></tr>
       <tr><td>Jasa pengiriman (DPP)</td><td class="num">Rp ${fRp(rinci.kJasa)}</td></tr>
       ${tt.ppn > 0 ? `<tr><td>PPN Logistik (1,1%)</td><td class="num">Rp ${fRp(rinci.kPpn)}</td></tr>` : ""}
       ${tt.pph > 0 ? `<tr><td>Potongan PPh 23 (2%)</td><td class="num">- Rp ${fRp(rinci.kPph)}</td></tr>` : ""}
