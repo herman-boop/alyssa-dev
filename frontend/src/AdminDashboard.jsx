@@ -5443,6 +5443,11 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
   const [rekId, setRekId] = useState(() => { try { return localStorage.getItem("aal_pay_rek") || ""; } catch { return ""; } });
   useEffect(() => { axios.get(`${API}/admin/kas/accounts`, { headers }).then((r) => setRekening((r.data.items || []).filter((a) => a.jenis === "bank" || a.jenis === "kas"))).catch(() => {}); /* eslint-disable-next-line */ }, []);
   const [busy, setBusy] = useState(false);
+  const [fpId, setFpId] = useState(null);                 // pembayaran yang sedang dibuka di panel Data Faktur Pajak
+  const [fpUnit, setFpUnit] = useState(() => { try { return localStorage.getItem("aal_fp_unit") || ""; } catch { return ""; } });
+  const [fpRute, setFpRute] = useState("");
+  const [fpSalin, setFpSalin] = useState("");
+  const salinFp = async (kunci, teks) => { try { await navigator.clipboard.writeText(String(teks)); setFpSalin(kunci); setTimeout(() => setFpSalin(""), 1500); } catch { window.prompt("Salin teks ini:", String(teks)); } };
   const [err, setErr] = useState("");
 
   const total = invTotalFromRec(rec).total;
@@ -5558,7 +5563,34 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
                   </label>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers)} title="Cetak kwitansi lengkap dengan TTD, stempel, dan materai" data-testid="invpay-kwitansi">🧾 Kwitansi</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers, { polos: true })} title="Kwitansi polos — tanpa TTD/stempel/materai, untuk tanda tangan basah" data-testid="invpay-kwitansi-polos">🧾 Polos</button>
+                  <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => { setFpId(fpId === p.id ? null : p.id); setFpRute(""); }} title="Data siap salin untuk membuat faktur pajak (harga jual, PPN, uraian)" data-testid="invpay-fp">📋 Faktur Pajak</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => remove(p)} disabled={busy} title="Hapus (koreksi salah input)" data-testid="invpay-del">🗑️</button>
+                  {fpId === p.id ? (() => {
+                    const d = fakturPajakData(rec, p);
+                    const jUnit = fpUnit || d.jenisUnit, rute = fpRute || d.rute;
+                    const uraian = uraianFakturPajak(d, jUnit, rute);
+                    const baris = (k, label, nilai, teks) => (
+                      <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
+                        <span style={{ width: 120, color: "var(--text-mute)" }}>{label}</span>
+                        <b style={{ flex: 1, wordBreak: "break-word" }}>{nilai}</b>
+                        <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => salinFp(k, teks)} data-testid={`invpay-fp-salin-${k}`}>{fpSalin === k ? "✓ Tersalin" : "Salin"}</button>
+                      </div>);
+                    return (
+                      <div style={{ flexBasis: "100%", background: "var(--bg-soft, #f6f8fb)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }} data-testid="invpay-fp-panel">
+                        <div style={{ fontWeight: 800, marginBottom: 6 }}>Data faktur pajak · {d.jenis}{d.jenis !== "Pembayaran" ? ` ${d.pct.toLocaleString("id-ID", { maximumFractionDigits: 2 })}%` : ""}</div>
+                        {!d.adaPajak ? <div style={{ color: "var(--text-mute)" }}>Faktur ini tanpa PPN/PPh, jadi tidak ada faktur pajak.</div> : (<>
+                          {baris("harga", "Harga jual", rp(d.harga), String(d.harga))}
+                          {baris("ppn", "PPN", rp(d.ppn), String(d.ppn))}
+                          {baris("uraian", "Uraian", uraian, uraian)}
+                          <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                            <input className="adm-input" style={{ flex: 1, minWidth: 140 }} value={fpUnit || d.jenisUnit} placeholder="Jenis unit (mis. Excavator)" data-testid="invpay-fp-unit"
+                              onChange={(e) => { setFpUnit(e.target.value); try { localStorage.setItem("aal_fp_unit", e.target.value); } catch { /* abaikan */ } }} />
+                            <input className="adm-input" style={{ flex: 1, minWidth: 140 }} value={fpRute || d.rute} placeholder="Rute (mis. Cakung - Kalteng)" data-testid="invpay-fp-rute" onChange={(e) => setFpRute(e.target.value)} />
+                          </div>
+                          {d.premi > 0 ? <div style={{ marginTop: 6, color: "var(--text-mute)" }}>Premi asuransi {rp(d.premi)} tidak masuk faktur pajak.</div> : null}
+                        </>)}
+                      </div>);
+                  })() : null}
                 </div>
               ))}
             </div>
@@ -7072,6 +7104,61 @@ function printInvoiceDotMatrix(rec, kontak) {
   if (w) { w.document.write(html); w.document.close(); }
 }
 
+/* Alokasi pembayaran kumulatif ke komponen faktur: bagian jasa (DPP + PPN − PPh) terisi dulu, lalu premi asuransi
+   (di luar PPN/PPh), lalu kelebihan. Dipakai kwitansi dan "Data Faktur Pajak" supaya angkanya selalu sama. */
+function alokasiFaktur(rec) {
+  const meta = rec.meta || {};
+  const tt = invTotalFromRec(rec);
+  const dpp = (meta.withTax && meta.taxInclusive) ? tt.subtotal - tt.ppn : tt.subtotal;
+  const netJasa = dpp + tt.ppn - tt.pph;
+  const alokasi = (C) => {   // C rupiah yang sudah diterima → komponen faktur
+    const rt = netJasa > 0 ? Math.min(1, Math.max(0, C) / netJasa) : 0;
+    const ppn = Math.round(tt.ppn * rt), pph = Math.round(tt.pph * rt);
+    let jasa = Math.round(dpp * rt);
+    let rem = C - (jasa + ppn - pph);
+    if (rt < 1) { jasa += rem; rem = 0; }                        // selisih pembulatan masuk ke baris jasa
+    const premi = Math.max(0, Math.min(rem, tt.premi));
+    return { rt, jasa, ppn, pph, premi, lebih: rem - premi };
+  };
+  return { tt, dpp, netJasa, alokasi };
+}
+
+/* Data untuk membuat faktur pajak (Coretax) dari satu pembayaran: harga jual (DPP) dan PPN bagian jasa saja,
+   tanpa premi asuransi. Jenis menurut posisi pembayaran: Uang muka / Pembayaran termin / Pelunasan / Pembayaran. */
+function fakturPajakData(rec, pay) {
+  const meta = rec.meta || {};
+  const sorted = [...(rec.payments || [])].sort((a, b) => (a.tanggal || "").localeCompare(b.tanggal || "") || (a.created_at || "").localeCompare(b.created_at || ""));
+  const idx = sorted.findIndex((x) => x.id === pay.id);
+  const upto = idx >= 0 ? sorted.slice(0, idx + 1) : [pay];
+  const cum = upto.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+  const amount = Number(pay.amount) || 0;
+  const { tt, netJasa, alokasi } = alokasiFaktur(rec);
+  const a1 = alokasi(cum), a0 = alokasi(cum - amount);
+  const awal = a0.rt <= 0, akhir = a1.rt >= 1;
+  const lines = rec.lines || [];
+  const poPel = String(meta.no_po_pelanggan || "").trim()
+    || [...new Set(lines.map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
+  const m = lines.map((l) => String(l.ket || "").match(/\(([^()]*?)\s*[–-]\s*([^()]*?)\)/)).find(Boolean);
+  return {
+    jenis: awal && akhir ? "Pembayaran" : awal ? "Uang muka" : akhir ? "Pelunasan" : "Pembayaran termin",
+    pct: Math.round((a1.rt - a0.rt) * 10000) / 100,
+    harga: a1.jasa - a0.jasa, ppn: a1.ppn - a0.ppn, premi: a1.premi - a0.premi,
+    adaPajak: netJasa > 0 && (tt.ppn > 0 || tt.pph > 0),
+    unit: lines.reduce((t, l) => t + (Number(l.qty) || 1), 0), poPel,
+    noInv: meta.no_invoice || rec.no_dokumen || "",
+    rute: m ? `${m[1].trim()} - ${m[2].trim()}` : "",
+    jenisUnit: String((lines[0] && lines[0].nama) || "").trim(),
+  };
+}
+
+/* Uraian faktur pajak: jenis unit dibuat umum (tanpa seri), plus nomor invoice dan PO supaya mudah dicocokkan. */
+function uraianFakturPajak(d, jenisUnit, rute) {
+  const pc = d.pct.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+  const awalan = d.jenis === "Uang muka" ? `Uang muka (DP ${pc}%)` : d.jenis === "Pelunasan" ? `Pelunasan (${pc}%)`
+    : d.jenis === "Pembayaran termin" ? `Pembayaran termin (${pc}%)` : "Pembayaran";
+  return `${awalan} jasa pengiriman ${d.unit} unit ${jenisUnit}${rute ? ` rute ${rute}` : ""}, Invoice ${d.noInv}${d.poPel ? `, PO ${d.poPel}` : ""}`.replace(/\s+/g, " ").trim();
+}
+
 /* ── Kwitansi / Tanda Terima Pembayaran customer (1 kwitansi per pembayaran) ──
    Dibuat dari catatan pembayaran di faktur. Nomor kwitansi tetap per pembayaran
    (cetak ulang = nomor sama). Sisa tagihan dihitung KUMULATIF sampai pembayaran
@@ -7102,18 +7189,7 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
   // Pembayaran dialokasikan berurutan (kumulatif): DP mengisi sebagian bagian jasa, pelunasan mengisi sisanya, lalu premi
   // asuransi (di luar PPN/PPh) diperhitungkan setelah bagian jasa terbayar penuh. Dengan begitu tiap pembayaran = dasar
   // faktur pajaknya sendiri (DP dan pelunasan), dan jumlah semua baris selalu = jumlah diterima. Tampil kalau faktur punya PPN atau PPh.
-  const tt = invTotalFromRec(rec);
-  const dpp = (meta.withTax && meta.taxInclusive) ? tt.subtotal - tt.ppn : tt.subtotal;
-  const netJasa = dpp + tt.ppn - tt.pph;
-  const alokasi = (C) => {   // alokasi kumulatif: C rupiah yang sudah diterima → komponen faktur
-    const rt = netJasa > 0 ? Math.min(1, Math.max(0, C) / netJasa) : 0;
-    const ppn = Math.round(tt.ppn * rt), pph = Math.round(tt.pph * rt);
-    let jasa = Math.round(dpp * rt);
-    let rem = C - (jasa + ppn - pph);
-    if (rt < 1) { jasa += rem; rem = 0; }                        // selisih pembulatan masuk ke baris jasa
-    const premi = Math.max(0, Math.min(rem, tt.premi));
-    return { rt, jasa, ppn, pph, premi, lebih: rem - premi };
-  };
+  const { tt, dpp, netJasa, alokasi } = alokasiFaktur(rec);
   let rinci = null;
   if (amount > 0 && netJasa > 0 && (tt.ppn > 0 || tt.pph > 0)) {
     const a1 = alokasi(cum), a0 = alokasi(cum - amount);
