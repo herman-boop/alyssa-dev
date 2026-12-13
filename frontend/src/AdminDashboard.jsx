@@ -5563,6 +5563,7 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
                   </label>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers)} title="Cetak kwitansi lengkap dengan TTD, stempel, dan materai" data-testid="invpay-kwitansi">🧾 Kwitansi</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers, { polos: true })} title="Kwitansi polos — tanpa TTD/stempel/materai, untuk tanda tangan basah" data-testid="invpay-kwitansi-polos">🧾 Polos</button>
+                  <button className="adm-btn adm-btn-sm adm-btn-ghost" disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await imageKwitansi(rec.id, p.id, headers); } catch (e) { setErr(e?.response?.data?.detail || e?.message || "Gagal membuat gambar kwitansi."); } finally { setBusy(false); } }} title="Kwitansi digital (gambar) lengkap dengan TTD, stempel, dan materai — kirim lewat WhatsApp atau simpan, tanpa cetak dan scan" data-testid="invpay-kwitansi-gambar">📱 Gambar</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => { setFpId(fpId === p.id ? null : p.id); setFpRute(""); }} title="Data siap salin untuk membuat faktur pajak (harga jual, PPN, uraian)" data-testid="invpay-fp">📋 Faktur Pajak</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => remove(p)} disabled={busy} title="Hapus (koreksi salah input)" data-testid="invpay-del">🗑️</button>
                   {fpId === p.id ? (() => {
@@ -7212,6 +7213,7 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
     @page { size: A4 portrait; margin: 12mm; }
     html { print-color-adjust: exact; -webkit-print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: antialiased; }
     .doc-sheet { padding: 0; max-width: 186mm; margin: 0 auto; }
+    ${opt.forImage ? ".doc-sheet { max-width:none; width:751px; padding:24px; }" : ""}
     .doc-title { font-size: 23px; }
     .doc-title, .doc-brand-name { color: #000 !important; }
     .doc-footer { font-size: 9px; }
@@ -7281,8 +7283,21 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
     </div>
     ${docFooter({ docNo: `Kwitansi ${esc(kwNo)}` })}
   </div>
-  <script>window.onload=()=>window.print()<\/script>
+  ${opt.forImage ? "" : "<script>window.onload=()=>window.print()<\/script>"}
   </body></html>`;
+}
+
+/* Kwitansi digital: gambar PNG (lengkap dengan TTD, stempel, materai) untuk dibagikan lewat WhatsApp atau disimpan,
+   tanpa cetak lalu scan. */
+async function imageKwitansi(recId, payId, headers) {
+  const { data: rec } = await axios.get(`${API}/admin/doc-history/${recId}`, { headers });
+  const pay = (rec.payments || []).find((p) => p.id === payId);
+  if (!pay) throw new Error("Pembayaran tidak ditemukan");
+  const { data: nk } = await axios.post(`${API}/admin/doc-history/${recId}/payments/${payId}/kwitansi-no`, {}, { headers });
+  const html = buildKwitansiHtml(rec, pay, nk.no_kwitansi, { forImage: true });
+  const blob = await htmlKePng(html, 751, ".doc-sheet");
+  if (!blob) throw new Error("gambar kosong");
+  return bagikanPng(blob, nk.no_kwitansi, `Kwitansi ${nk.no_kwitansi}`);
 }
 
 async function printKwitansi(recId, payId, headers, opt = {}) {
