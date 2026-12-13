@@ -5556,7 +5556,8 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
                     <input type="file" accept="image/*,application/pdf" style={{ display: "none" }} disabled={busy}
                       onChange={(e) => { const fl = e.target.files?.[0]; e.target.value = ""; uploadRowBukti(p.id, fl); }} data-testid="invpay-row-bukti" />
                   </label>
-                  <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers)} title="Cetak kwitansi pembayaran ini" data-testid="invpay-kwitansi">🧾 Kwitansi</button>
+                  <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers)} title="Cetak kwitansi lengkap dengan TTD, stempel, dan materai" data-testid="invpay-kwitansi">🧾 Kwitansi</button>
+                  <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers, { polos: true })} title="Kwitansi polos — tanpa TTD/stempel/materai, untuk tanda tangan basah" data-testid="invpay-kwitansi-polos">🧾 Polos</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => remove(p)} disabled={busy} title="Hapus (koreksi salah input)" data-testid="invpay-del">🗑️</button>
                 </div>
               ))}
@@ -7075,7 +7076,7 @@ function printInvoiceDotMatrix(rec, kontak) {
    Dibuat dari catatan pembayaran di faktur. Nomor kwitansi tetap per pembayaran
    (cetak ulang = nomor sama). Sisa tagihan dihitung KUMULATIF sampai pembayaran
    ini, jadi cetak ulang kwitansi lama tetap konsisten walau ada pembayaran baru. */
-function buildKwitansiHtml(rec, pay, kwNo) {
+function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
   const meta = rec.meta || {};
   const fRp = (n) => (Number(n) || 0).toLocaleString("id-ID") + ",00";
   const fmtTgl = (iso) => { if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "—"; const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}-${m}-${y}`; };
@@ -7092,7 +7093,9 @@ function buildKwitansiHtml(rec, pay, kwNo) {
   const poPel = String(meta.no_po_pelanggan || "").trim()
     || [...new Set((rec.lines || []).map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
   const customer = rec.customer || meta.customer_nama || "";
-  const { stempel, ttdNama, ttdJabatan } = meta;
+  const { ttdNama, ttdJabatan } = meta;
+  // Cetak biasa: pakai gambar gabungan TTD + stempel + materai (milik faktur, atau bawaan). Polos: tanpa gambar, area TTD dikosongkan untuk tanda tangan basah.
+  const stempel = opt.polos ? null : (meta.stempel || DOC_DEFAULT_STEMPEL);
   const untuk = `Pembayaran Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""}`;
   const statusTxt = sisa <= 0 ? "LUNAS" : `Pembayaran sebagian — sisa tagihan Rp ${fRp(sisa)}`;
   // Rincian pembayaran ini: jasa (DPP) + PPN − PPh 23, dibagi proporsional pada BAGIAN JASA faktur (DPP + PPN − PPh).
@@ -7159,6 +7162,8 @@ function buildKwitansiHtml(rec, pay, kwNo) {
     .kw-sign-lbl { font-size:10px; color:${DOC_BRAND.muted}; margin-bottom:6px; }
     .kw-sign-stamp { height:78px; display:flex; align-items:center; justify-content:center; margin-bottom:2px; }
     .kw-sign-stamp img { max-height:78px; max-width:200px; object-fit:contain; }
+    .kw-sign-stamp.ada { height:auto; min-height:78px; }
+    .kw-sign-stamp.ada img { max-height:120px; max-width:240px; }
     .kw-sign-stamp.empty { height:56px; }
     .kw-sign-pt { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; }
     .kw-sign-name { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; margin-top:2px; }
@@ -7187,10 +7192,10 @@ function buildKwitansiHtml(rec, pay, kwNo) {
     <div class="kw-status">${statusTxt}</div>
     <div class="kw-note">Kwitansi ini merupakan bukti penerimaan pembayaran atas faktur tersebut di atas.</div>
     <div class="kw-sign-row">
-      ${amount > 5000000 ? `<div class="kw-materai"><b>Meterai Rp10.000</b><span>(nominal di atas Rp5 juta)</span></div>` : "<div></div>"}
+      ${amount > 5000000 && !stempel ? `<div class="kw-materai"><b>Meterai Rp10.000</b><span>(nominal di atas Rp5 juta)</span></div>` : "<div></div>"}
       <div class="kw-sign-cell">
         <div class="kw-sign-lbl">Hormat Kami,</div>
-        <div class="kw-sign-stamp ${stempel ? "" : "empty"}">${stempel ? `<img src="${stempel}" alt="stempel">` : ""}</div>
+        <div class="kw-sign-stamp ${stempel ? "ada" : "empty"}">${stempel ? `<img src="${stempel}" alt="stempel">` : ""}</div>
         <div class="kw-sign-pt">PT. Alyssa Auto Logistik</div>
         ${ttdNama ? `<div class="kw-sign-name">( ${esc(ttdNama)} )</div>` : ""}
         ${ttdJabatan ? `<div class="kw-sign-jab">${esc(ttdJabatan)}</div>` : ""}
@@ -7202,14 +7207,14 @@ function buildKwitansiHtml(rec, pay, kwNo) {
   </body></html>`;
 }
 
-async function printKwitansi(recId, payId, headers) {
+async function printKwitansi(recId, payId, headers, opt = {}) {
   const w = window.open("", "aal_print"); // buka dulu (gesture) biar nggak keblok popup
   try {
     const { data: rec } = await axios.get(`${API}/admin/doc-history/${recId}`, { headers });
     const pay = (rec.payments || []).find((p) => p.id === payId);
     if (!pay) throw new Error("Pembayaran tidak ditemukan");
     const { data: nk } = await axios.post(`${API}/admin/doc-history/${recId}/payments/${payId}/kwitansi-no`, {}, { headers });
-    const html = buildKwitansiHtml(rec, pay, nk.no_kwitansi);
+    const html = buildKwitansiHtml(rec, pay, nk.no_kwitansi, opt);
     if (!w) { alert("Popup diblokir browser. Izinkan popup untuk mencetak kwitansi."); return; }
     w.document.write(html); w.document.close();
   } catch (e) {
