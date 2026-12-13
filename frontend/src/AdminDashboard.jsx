@@ -38,7 +38,7 @@ import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
 import PermintaanHarga from "./PermintaanHarga";
 import SimpanKeKalkulator from "./SimpanKeKalkulator";
-import { daftarDriverRows, daftarDriverCsv } from "./daftarDriver";
+import { daftarDriverRows, daftarDriverCsv, kunciNamaDriver } from "./daftarDriver";
 import { namaUntukLink, pesanLinkTugas } from "./pesanLinkTugas";
 import { htmlDaftarDriver, kirimGambarDaftarDriver } from "./daftarDriverDoc";
 import { DOC_BRAND, DOC_BANKS, docBank, DOC_BASE_CSS, docHeader, docFooter, terbilangRupiah, nextDocNo, DOC_ENTITIES, DEFAULT_ENTITY_ID, getActiveEntityId, setActiveEntityId, getEntity } from "@/docTheme";
@@ -348,6 +348,23 @@ function Dashboard({ pin, me, onLogout }) {
   }, []);
   const clearCart = useCallback(() => setJadwalCart([]), []);
   const [driverWaBusy, setDriverWaBusy] = useState(false);
+  // Daftar Driver: No HP diambil dari tab Driver (driver-wa); No Pol lowbed/self loader diisi di sini, diingat per unit.
+  const [driverHp, setDriverHp] = useState({});
+  const [lowbedMap, setLowbedMap] = useState(() => { try { return JSON.parse(localStorage.getItem("aal_lowbed_unit") || "{}") || {}; } catch (e) { return {}; } });
+  const [showDriverDoc, setShowDriverDoc] = useState(false);
+  useEffect(() => {
+    if (!jadwalCart.length) return;
+    axios.get(`${API}/admin/driver-wa`, { headers }).then((r) => {
+      const m = {}; (r.data?.items || []).forEach((x) => { if (x.no_hp) m[kunciNamaDriver(x.driver_nama)] = x.no_hp; });
+      setDriverHp(m);
+    }).catch(() => {});
+  }, [jadwalCart.length, headers]);
+  const setLowbed = (unitKey, val) => setLowbedMap((m) => {
+    const n = { ...m, [unitKey]: val.toUpperCase() }; if (!val.trim()) delete n[unitKey];
+    try { localStorage.setItem("aal_lowbed_unit", JSON.stringify(n)); } catch (e) { /* abaikan */ }
+    return n;
+  });
+  const driverRows = () => daftarDriverRows(jadwalCart, orders, { hp: driverHp, lowbed: lowbedMap });
   const [konfBusy, setKonfBusy] = useState(false);
   const unduhKonfirmasiHarga = async () => {
     if (!jadwalCart.length) return;
@@ -378,7 +395,7 @@ function Dashboard({ pin, me, onLogout }) {
     } catch (e) { setDupModal((m) => ({ ...m, busy: false, err: e?.response?.data?.detail || "Gagal menduplikat PO. Coba lagi." })); }
   };
   const kirimWaDaftarDriver = async () => {
-    const rows = daftarDriverRows(jadwalCart, orders);
+    const rows = driverRows();
     if (!rows.length) return;
     setDriverWaBusy(true);
     try {
@@ -906,8 +923,8 @@ function Dashboard({ pin, me, onLogout }) {
             <button className="adm-btn adm-btn-sm" onClick={clearCart}>Kosongkan</button>
             {roleCanInvoice() && <button className="adm-btn adm-btn-sm adm-btn-blue" onClick={() => setShowInvoiceGab(true)} data-testid="adm-cartbar-invoice">Buat Invoice Gabungan</button>}
             <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => setShowJadwalGab(true)} data-testid="adm-cartbar-jadwal">Buat Jadwal Gabungan</button>
-            <button className="adm-btn adm-btn-sm" onClick={() => printDaftarDriver(daftarDriverRows(jadwalCart, orders))} data-testid="adm-cartbar-driver" title="Daftar driver per unit yang dicentang (cetak / simpan PDF)">🧑‍✈️ Daftar Driver</button>
-            <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(daftarDriverRows(jadwalCart, orders))} data-testid="adm-cartbar-driver-csv" title="Unduh CSV (buka di Excel)">⬇ CSV</button>
+            <button className="adm-btn adm-btn-sm" onClick={() => setShowDriverDoc(true)} data-testid="adm-cartbar-driver" title="Daftar driver per unit yang dicentang: isi No Pol lowbed / self loader, lalu cetak / simpan PDF">🧑‍✈️ Daftar Driver</button>
+            <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(driverRows())} data-testid="adm-cartbar-driver-csv" title="Unduh CSV (buka di Excel)">⬇ CSV</button>
             <button className="adm-btn adm-btn-sm" disabled={konfBusy} onClick={unduhKonfirmasiHarga} data-testid="adm-cartbar-konfharga" title="Excel: NO | NO POL | HARGA DEAL | HARGA INVOICE | SELISIH untuk unit yang dicentang">{konfBusy ? "Membuat…" : "🧾 Konfirmasi Harga"}</button>
             <button className="adm-btn adm-btn-sm" onClick={() => setDupModal({ nama: "", busy: false, err: "" })} data-testid="adm-cartbar-duplikat" title="Salin PO unit yang dicentang ke pelanggan lain (tagihan terpisah)">📑 Duplikat PO</button>
             <button className="adm-btn adm-btn-sm" disabled={driverWaBusy} onClick={kirimWaDaftarDriver} data-testid="adm-cartbar-driver-wa" title="Kirim daftar driver lewat WhatsApp sebagai gambar tajam">{driverWaBusy ? "Membuat…" : "📲 WhatsApp"}</button>
@@ -936,6 +953,34 @@ function Dashboard({ pin, me, onLogout }) {
                   <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={jalankanDuplikat} disabled={dupModal.busy} data-testid="adm-dup-ok">{dupModal.busy ? "Menyalin…" : "Buat Duplikat"}</button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {showDriverDoc && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} data-testid="driver-doc-modal" onClick={() => setShowDriverDoc(false)}>
+          <div style={{ background: "#0d1117", border: "1px solid #30363d", borderRadius: 12, padding: 18, width: "min(980px, 100%)", maxHeight: "90vh", overflow: "auto", color: "#e6edf3" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>🧑‍✈️ Daftar Driver</div>
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>No HP diambil dari tab Driver. Isi No Pol lowbed / self loader tiap unit (diingat untuk berikutnya); kosongkan kalau jalan sendiri.</div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead><tr style={{ textAlign: "left", color: "#8b949e" }}><th style={{ padding: 6 }}>No</th><th style={{ padding: 6 }}>Driver</th><th style={{ padding: 6 }}>No HP</th><th style={{ padding: 6 }}>Tujuan</th><th style={{ padding: 6 }}>No Pol</th><th style={{ padding: 6 }}>No Pol Truck (Lowbed / Self Loader)</th></tr></thead>
+                <tbody>{driverRows().map((r) => (
+                  <tr key={r.no} style={{ borderTop: "1px solid #21262d" }}>
+                    <td style={{ padding: 6 }}>{r.no}</td>
+                    <td style={{ padding: 6, fontWeight: 700 }}>{r.driver || "—"}</td>
+                    <td style={{ padding: 6, color: r.hp ? "#e6edf3" : "#f85149" }}>{r.hp || "belum ada"}</td>
+                    <td style={{ padding: 6 }}>{r.tujuan}</td>
+                    <td style={{ padding: 6 }}>{r.nopol}</td>
+                    <td style={{ padding: 6 }}><input className="adm-input" style={{ width: 150 }} value={r.lowbed} placeholder="No pol truck, mis. B 1234 XYZ" onChange={(e) => setLowbed(r.unitKey, e.target.value)} data-testid={`driver-lowbed-${r.no}`} /></td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <button className="adm-btn adm-btn-sm" onClick={() => setShowDriverDoc(false)}>Tutup</button>
+              <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(driverRows())}>⬇ CSV</button>
+              <button className="adm-btn adm-btn-sm" disabled={driverWaBusy} onClick={kirimWaDaftarDriver}>📱 Gambar / WA</button>
+              <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => printDaftarDriver(driverRows())} data-testid="driver-doc-cetak">🖨️ Cetak / PDF</button>
             </div>
           </div>
         </div>

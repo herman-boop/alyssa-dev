@@ -26,7 +26,13 @@ export function namaDriverUnit(order, unit) {
 }
 
 /* cart = [{order_id, asal_kota, tujuan_kota, unit}], orders = daftar PO. -> baris tabel. */
-export function daftarDriverRows(cart, orders) {
+/* extra = { hp: {kunci-nama: no_hp}, lowbed: {kunci-unit: nopol lowbed/self loader} } (keduanya opsional). */
+export const kunciNamaDriver = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+export const kunciUnitLowbed = (u) => key((u && (u.nopol || u.no_rangka)) || "");
+
+export function daftarDriverRows(cart, orders, extra = {}) {
+  const hpMap = (extra && extra.hp) || {};
+  const lbMap = (extra && extra.lowbed) || {};
   const byId = new Map((orders || []).map((o) => [o.order_id, o]));
   return (cart || []).filter(Boolean).map((c, i) => {
     const o = byId.get(c.order_id) || {};
@@ -34,18 +40,21 @@ export function daftarDriverRows(cart, orders) {
     return {
       no: i + 1,
       driver: namaDriverUnit(o, u),
+      hp: hpMap[kunciNamaDriver(namaDriverUnit(o, u))] || "",
       asal: c.asal_kota || o.asal_kota || "",
       tujuan: u.tujuan || c.tujuan_kota || o.tujuan_kota || "",
       ket: "",
       tipe: `${u.vehicle_type || ""}${u.tipe_model ? " " + u.tipe_model : ""}`.trim(),
       nopol: u.nopol || u.no_rangka || "",
+      lowbed: String(lbMap[kunciUnitLowbed(u)] || "").trim().toUpperCase(),
+      unitKey: kunciUnitLowbed(u),
     };
   });
 }
 
-export const KOLOM_DRIVER = ["NO", "NAMA DRIVER", "ASAL", "TUJUAN", "KET.", "TIPE UNIT", "NO POL"];
+export const KOLOM_DRIVER = ["NO", "NAMA DRIVER", "NO HP", "ASAL", "TUJUAN", "KET.", "TIPE UNIT", "NO POL", "NO POL TRUCK"];
 
 export function daftarDriverCsv(rows) {
   const q = (v) => { const s = String(v == null ? "" : v); return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  return [KOLOM_DRIVER.join(";"), ...(rows || []).map((r) => [r.no, r.driver, r.asal, r.tujuan, r.ket, r.tipe, r.nopol].map(q).join(";"))].join("\r\n");
+  return [KOLOM_DRIVER.join(";"), ...(rows || []).map((r) => [r.no, r.driver, r.hp, r.asal, r.tujuan, r.ket, r.tipe, r.nopol, r.lowbed].map(q).join(";"))].join("\r\n");
 }
