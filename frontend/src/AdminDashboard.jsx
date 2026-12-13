@@ -1430,7 +1430,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
           </div>
           <div style={{ marginBottom: 12 }}>
             <label style={lbl}>Pesan / Catatan (opsional)</label>
-            <input type="text" className="adm-input" value={pesan} onChange={(e) => setPesan(e.target.value)} />
+            <textarea className="adm-input" rows={3} style={{ resize: "vertical", fontFamily: "inherit" }} value={pesan} onChange={(e) => setPesan(e.target.value)} placeholder={"Satu baris = satu poin"} />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
             <div><label style={lbl}>Penandatangan</label><input type="text" className="adm-input" value={ttdNama} onChange={(e) => setTtdNama(e.target.value)} placeholder="contoh: Ulpah" /></div>
@@ -4181,7 +4181,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
           </label>
           <label style={{ display: "block", marginBottom: 14 }}>
             <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Pesan / Catatan (opsional)</span>
-            <input type="text" className="adm-input" value={pesan} onChange={(e) => setPesan(e.target.value)} placeholder="contoh: Door to door" data-testid="adm-invoice-pesan" />
+            <textarea className="adm-input" rows={3} style={{ resize: "vertical", fontFamily: "inherit" }} value={pesan} onChange={(e) => setPesan(e.target.value)} placeholder={"Satu baris = satu poin. Contoh:\nDoor to door\nTujuan: site STP Km 35, Kalteng"} data-testid="adm-invoice-pesan" />
           </label>
 
           {/* ── Penandatangan + stempel digital ── */}
@@ -6617,6 +6617,9 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   extra = extra || {};
   lines = normInvoiceLines(lines);
   const { jatuhTempo, pesan, ttdNama, ttdJabatan, taxInclusive, withPph23 } = extra;
+  // Pesan/Catatan tampil sebagai poin (satu baris = satu poin), seperti Keterangan di penawaran. Penanda ketikan manual (-, •, *, 1.) dibuang karena sudah diberi bullet.
+  const pesanItems = String(pesan || "").split(/\n+/).map((x) => x.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/, "").trim()).filter(Boolean);
+  const pesanHtml = pesanItems.length ? `<div class="pesan-poin"><b>Pesan:</b><ul>${pesanItems.map((x) => `<li>${String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</li>`).join("")}</ul></div>` : "";
   // No. PO Pelanggan di header: isian khusus > PO Customer (invoice asuransi) > PO per unit (unik, digabung koma)
   const poHeader = String(extra.no_po_pelanggan || "").trim()
     || (extra.tipe === "asuransi" ? String(extra.po_customer || "").trim() : "")
@@ -6759,7 +6762,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     </table>
     <div class="cs-sum">
       <div class="cs-note">
-        ${pesan ? `<div><b>Pesan:</b> ${pesan}</div>` : ""}
+        ${pesanHtml}
         ${extra.tipe === "asuransi" ? `<div><b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.</div>` : `<div><b>Jumlah Unit:</b> ${lines.filter((l) => !l.tambahan).length}</div>`}
         ${premi > 0 ? `<div><b>Asuransi:</b> premi ${insRate}% dari nilai pertanggungan Rp ${fRp(insBase)}, tidak dikenakan PPN.</div>` : ""}
         <div><b>Terbilang${hasPay ? " (Sisa)" : ""}:</b> <i>${terbilangRupiah(hasPay ? Math.abs(sisa) : total)}</i></div>
@@ -6827,6 +6830,9 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     .inv-summary { display:flex; justify-content:space-between; gap:24px; margin-bottom:18px; }
     .inv-note { flex:1; font-size:10px; color:${DOC_BRAND.muted}; line-height:1.7; }
     .inv-note b { color:${DOC_BRAND.ink}; }
+    .pesan-poin { line-height:1.4; margin:0 0 4px; break-inside:avoid; page-break-inside:avoid; }
+    .pesan-poin ul { margin:2px 0 0; padding-left:16px; }
+    .pesan-poin li { margin:0 0 1px; padding-left:2px; }
     .inv-terbilang { font-size:9px; font-style:italic; }           /* Terbilang 9px Italic */
     .inv-totals-box { width:230px; }
     .inv-totals-box .row { display:flex; justify-content:space-between; padding:5px 0; font-size:10.5px; color:${DOC_BRAND.muted}; }
@@ -6888,7 +6894,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
           <td class="${/ · Rangka: /.test(ketSatuBaris(l.ket)) ? "ket1" : ""}">${(ketSatuBaris(l.ket) || "&nbsp;").replace(/( · Rangka: [^<]*)/, '<span class="rk">$1</span>')}</td>
           <td class="num">${l.qty || 1}</td>
           <td class="num">${fRp(l.harga)}</td>
-          ${perRowIns ? `<td class="num">${premiOf(l) > 0 ? `${fRp(premiOf(l))}<div style="font-size:8.5px;opacity:.7">Nilai Rp ${fRp(Number(l.ins_nilai) || 0)}</div>` : "-"}</td>` : ""}
+          ${perRowIns ? `<td class="num">${premiOf(l) > 0 ? fRp(premiOf(l)) : "-"}</td>` : ""}
           <td class="num">${fRp((l.harga || 0) * (l.qty || 1))}</td>
         </tr>`).join("")}
       </tbody>
@@ -6896,7 +6902,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     })()}
     <div class="inv-summary">
       <div class="inv-note">
-        ${pesan ? `<b>Pesan:</b> ${pesan}<br>` : ""}
+        ${pesanHtml}
         ${extra.tipe === "asuransi"
           ? `<b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.<br>`
           : `<b>Jumlah Unit:</b> ${lines.filter((l) => !l.tambahan).length}<br>`}
@@ -6946,6 +6952,16 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     </div>
     ${docFooter({ docNo: `Faktur ${noInvoice}` })}
   </div>
+  ${opt.forImage ? "" : `<script>
+    /* Cetak/PDF: kalau isinya sedikit melebihi 1 halaman A4, kecilkan (zoom) supaya muat 1 halaman — paling kecil 80%.
+       Faktur yang memang panjang (banyak unit) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (186 mm). */
+    function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
+      var bar = document.querySelector('.pv-bar'), bd = bar ? bar.style.display : ''; if (bar) bar.style.display = 'none';
+      var os = c.getAttribute('style'); c.style.width = '186mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
+      var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (bar) bar.style.display = bd;
+      var z = (273 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.8) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+    window.addEventListener('beforeprint', aalFit);
+  <\/script>`}
   ${opt.forImage || opt.preview ? "" : `<script>window.onload=()=>window.print()<\/script>`}
   </body></html>`;
   const html = tplCorp ? corpHtml : origHtml;
@@ -7754,7 +7770,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
           </label>
           <label style={{ display: "block", marginBottom: 14 }}>
             <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Pesan / Catatan (opsional)</span>
-            <input type="text" className="adm-input" value={pesan} onChange={(e) => setPesan(e.target.value)} placeholder="contoh: Door to door" />
+            <textarea className="adm-input" rows={3} style={{ resize: "vertical", fontFamily: "inherit" }} value={pesan} onChange={(e) => setPesan(e.target.value)} placeholder={"Satu baris = satu poin. Contoh:\nDoor to door\nTujuan: site STP Km 35, Kalteng"} />
           </label>
           <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12, marginBottom: 14 }}>
             <div style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 700, marginBottom: 8 }}>Penandatangan</div>
