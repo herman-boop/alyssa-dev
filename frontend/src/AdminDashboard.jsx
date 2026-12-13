@@ -7093,6 +7093,32 @@ function buildKwitansiHtml(rec, pay, kwNo) {
   const { stempel, ttdNama, ttdJabatan } = meta;
   const untuk = `Pembayaran Faktur ${noInv}${orders ? ` (No. Pesanan: ${orders})` : ""}`;
   const statusTxt = sisa <= 0 ? "LUNAS" : `Pembayaran sebagian — sisa tagihan Rp ${fRp(sisa)}`;
+  // Rincian pembayaran ini: jasa (DPP) + PPN − PPh 23, dibagi proporsional pada BAGIAN JASA faktur (DPP + PPN − PPh).
+  // Premi asuransi (di luar PPN/PPh) diperhitungkan setelah bagian jasa terbayar penuh, jadi DP sebagian tidak memuat asuransi.
+  // Jumlah semua baris selalu = jumlah diterima. Hanya tampil kalau faktur punya PPN atau PPh.
+  const tt = invTotalFromRec(rec);
+  const dpp = (meta.withTax && meta.taxInclusive) ? tt.subtotal - tt.ppn : tt.subtotal;
+  const netJasa = dpp + tt.ppn - tt.pph;
+  let rinci = null;
+  if (amount > 0 && netJasa > 0 && (tt.ppn > 0 || tt.pph > 0)) {
+    const rt = Math.min(1, amount / netJasa);
+    let kJasa = Math.round(dpp * rt), kPpn = Math.round(tt.ppn * rt), kPph = Math.round(tt.pph * rt);
+    let rem = amount - (kJasa + kPpn - kPph);
+    if (rt < 1) { kJasa += rem; rem = 0; }                       // selisih pembulatan masuk ke baris jasa
+    const kPremi = Math.max(0, Math.min(rem, tt.premi));
+    const kLebih = rem - kPremi;
+    rinci = { rt, kJasa, kPpn, kPph, kPremi, kLebih };
+  }
+  const rinciHtml = rinci ? `
+    <table class="kw-sum kw-rinci">
+      <tr class="kw-rinci-h"><td colspan="2">Rincian pembayaran ini${rinci.rt < 1 ? ` — ${(rinci.rt * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari bagian jasa faktur` : ""}</td></tr>
+      <tr><td>Jasa pengiriman (DPP)</td><td class="num">Rp ${fRp(rinci.kJasa)}</td></tr>
+      ${tt.ppn > 0 ? `<tr><td>PPN Logistik (1,1%)</td><td class="num">Rp ${fRp(rinci.kPpn)}</td></tr>` : ""}
+      ${tt.pph > 0 ? `<tr><td>Potongan PPh 23 (2%)</td><td class="num">- Rp ${fRp(rinci.kPph)}</td></tr>` : ""}
+      ${rinci.kPremi > 0 ? `<tr><td>Premi asuransi (tanpa PPN)</td><td class="num">Rp ${fRp(rinci.kPremi)}</td></tr>` : ""}
+      ${rinci.kLebih > 0 ? `<tr><td>Kelebihan pembayaran</td><td class="num">Rp ${fRp(rinci.kLebih)}</td></tr>` : ""}
+      <tr class="last"><td>Jumlah diterima</td><td class="num">Rp ${fRp(amount)}</td></tr>
+    </table>` : "";
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(kwNo)}</title>
   <style>
     ${DOC_BASE_CSS}
@@ -7117,6 +7143,7 @@ function buildKwitansiHtml(rec, pay, kwNo) {
     table.kw-sum td { padding:6px 8px; border-bottom:1px solid ${DOC_BRAND.line}; background:${DOC_BRAND.paperMist}; }
     table.kw-sum td.num { text-align:right; font-weight:700; }
     table.kw-sum tr.last td { font-weight:900; font-size:11.5px; border-bottom:1.5px solid ${DOC_BRAND.navy}; }
+    table.kw-rinci tr.kw-rinci-h td { background:#fff; font-weight:800; font-size:10px; text-transform:uppercase; letter-spacing:.4px; color:${DOC_BRAND.muted}; padding:4px 0; border-bottom:1px solid ${DOC_BRAND.navy}; }
     .kw-status { display:inline-block; padding:3px 12px; border:1.5px solid ${DOC_BRAND.navy}; border-radius:12px; font-weight:800; font-size:10px; margin-bottom:6px; }
     .kw-note { font-size:9.5px; color:${DOC_BRAND.muted}; line-height:1.6; }
     .kw-sign-row { display:flex; justify-content:space-between; align-items:flex-end; margin-top:22px; }
@@ -7144,6 +7171,7 @@ function buildKwitansiHtml(rec, pay, kwNo) {
       ${pay.catatan ? `<div class="kw-row"><span class="kw-k">Keterangan</span><span class="kw-v">${esc(pay.catatan)}</span></div>` : ""}
     </div>
     <div class="kw-amount"><span>Jumlah diterima</span><span>Rp ${fRp(amount)}</span></div>
+    ${rinciHtml}
     <table class="kw-sum">
       <tr><td>Total Tagihan Faktur</td><td class="num">Rp ${fRp(total)}</td></tr>
       <tr><td>Total Diterima (sampai kwitansi ini)</td><td class="num">Rp ${fRp(cum)}</td></tr>
