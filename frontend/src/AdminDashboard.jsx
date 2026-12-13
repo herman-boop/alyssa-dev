@@ -6852,6 +6852,12 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     .inv-sign-stamp { min-height:78px; display:flex; align-items:center; justify-content:center; margin-bottom:2px; }
     .inv-sign-stamp img { max-height:120px; max-width:240px; object-fit:contain; }
     .inv-sign-stamp.empty { height:56px; }
+    ${lines.length >= 8 || hasPay ? `/* faktur panjang / ada rincian pembayaran: padatkan jarak supaya tetap muat 1 halaman A4 */
+    .inv-meta-row { margin-bottom:10px; } .inv-total-bar { padding:8px 16px; margin-bottom:10px; }
+    table.inv-items { margin-bottom:8px; } .inv-summary { margin-bottom:8px; }
+    table.inv-pays { margin-bottom:8px; } .inv-pay-box { padding:8px 14px; margin-bottom:8px; }
+    .inv-sign-row { margin-top:6px; } .inv-sign-stamp { min-height:60px; } .inv-sign-stamp img { max-height:84px; }
+    .inv-sign-stamp.empty { height:36px; } .inv-sign-lbl { margin-bottom:2px; }` : ""}
     .inv-sign-pt { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; }
     .inv-sign-name { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; margin-top:2px; }
     .inv-sign-jab { font-size:9.5px; color:${DOC_BRAND.muted}; margin-top:2px; }
@@ -6953,13 +6959,13 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     ${docFooter({ docNo: `Faktur ${noInvoice}` })}
   </div>
   ${opt.forImage ? "" : `<script>
-    /* Cetak/PDF: kalau isinya sedikit melebihi 1 halaman A4, kecilkan (zoom) supaya muat 1 halaman — paling kecil 80%.
+    /* Cetak/PDF: kalau isinya sedikit melebihi 1 halaman A4, kecilkan (zoom) supaya muat 1 halaman — paling kecil 70%.
        Faktur yang memang panjang (banyak unit) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (186 mm). */
     function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
       var bar = document.querySelector('.pv-bar'), bd = bar ? bar.style.display : ''; if (bar) bar.style.display = 'none';
       var os = c.getAttribute('style'); c.style.width = '186mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
       var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (bar) bar.style.display = bd;
-      var z = (273 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.8) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+      var z = (273 * 96 / 25.4 - 24) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
     window.addEventListener('beforeprint', aalFit);
   <\/script>`}
   ${opt.forImage || opt.preview ? "" : `<script>window.onload=()=>window.print()<\/script>`}
