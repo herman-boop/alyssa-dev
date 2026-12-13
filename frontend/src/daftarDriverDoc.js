@@ -24,13 +24,13 @@ export function htmlDaftarDriver(rows, mode = "cetak") {
     table.dd tbody tr:nth-child(even) td { background:#fbf6ea; }
     table.dd tr { break-inside:avoid; page-break-inside:avoid; }
     table.dd thead { display:table-header-group; }
-    @page { size:A4; margin:12mm; }
+    @page { size:A4 landscape; margin:10mm; }
   </style></head><body>
   <div class="doc-sheet">
     ${docHeader({ docTitle: "DAFTAR DRIVER" })}
     <div style="font-size:${fs}px;margin-bottom:6px">${rows.length} unit &middot; dicetak ${tglId()}</div>
     <table class="dd"><thead><tr>${KOLOM_DRIVER.map((k) => `<th>${k}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr><td>${r.no}</td><td><b>${esc(r.driver) || "—"}</b></td><td>${esc(r.asal)}</td><td>${esc(r.tujuan)}</td><td>${esc(r.ket)}</td><td>${esc(r.tipe)}</td><td>${esc(r.nopol)}</td></tr>`).join("")}</tbody></table>
+    <tbody>${rows.map((r) => `<tr><td>${r.no}</td><td><b>${esc(r.driver) || "—"}</b></td><td>${esc(r.hp)}</td><td>${esc(r.asal)}</td><td>${esc(r.tujuan)}</td><td>${esc(r.ket)}</td><td>${esc(r.tipe)}</td><td>${esc(r.nopol)}</td><td>${esc(r.lowbed)}</td></tr>`).join("")}</tbody></table>
     ${docFooter({ docNo: "Daftar Driver" })}
   </div>
   ${gambar ? "" : "<script>window.onload=()=>window.print()<\/script>"}
