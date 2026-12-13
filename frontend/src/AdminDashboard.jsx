@@ -6888,7 +6888,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
           <td class="${/ · Rangka: /.test(ketSatuBaris(l.ket)) ? "ket1" : ""}">${(ketSatuBaris(l.ket) || "&nbsp;").replace(/( · Rangka: [^<]*)/, '<span class="rk">$1</span>')}</td>
           <td class="num">${l.qty || 1}</td>
           <td class="num">${fRp(l.harga)}</td>
-          ${perRowIns ? `<td class="num">${premiOf(l) > 0 ? `${fRp(premiOf(l))}<div style="font-size:8.5px;opacity:.7">Nilai Rp ${fRp(Number(l.ins_nilai) || 0)}</div>` : "-"}</td>` : ""}
+          ${perRowIns ? `<td class="num">${premiOf(l) > 0 ? fRp(premiOf(l)) : "-"}</td>` : ""}
           <td class="num">${fRp((l.harga || 0) * (l.qty || 1))}</td>
         </tr>`).join("")}
       </tbody>
@@ -6946,6 +6946,16 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     </div>
     ${docFooter({ docNo: `Faktur ${noInvoice}` })}
   </div>
+  ${opt.forImage ? "" : `<script>
+    /* Cetak/PDF: kalau isinya sedikit melebihi 1 halaman A4, kecilkan (zoom) supaya muat 1 halaman — paling kecil 80%.
+       Faktur yang memang panjang (banyak unit) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (186 mm). */
+    function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
+      var bar = document.querySelector('.pv-bar'), bd = bar ? bar.style.display : ''; if (bar) bar.style.display = 'none';
+      var os = c.getAttribute('style'); c.style.width = '186mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
+      var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (bar) bar.style.display = bd;
+      var z = (273 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.8) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+    window.addEventListener('beforeprint', aalFit);
+  <\/script>`}
   ${opt.forImage || opt.preview ? "" : `<script>window.onload=()=>window.print()<\/script>`}
   </body></html>`;
   const html = tplCorp ? corpHtml : origHtml;
