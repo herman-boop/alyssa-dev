@@ -6877,7 +6877,6 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
         <tr><td>Tanggal</td><td>${tgl}</td></tr>
         <tr><td>Jatuh Tempo</td><td>${fmtTgl(jatuhTempo)}</td></tr>
         <tr><td>No. PO Pelanggan</td><td>${escH(poHeader) || "—"}</td></tr>
-        ${extra.tipe === "asuransi" ? "" : `<tr><td>No. Pesanan</td><td>${extra.order_id || "—"}</td></tr>`}
       </table>
     </div>
     <div class="inv-total-bar"><span>${hasPay ? sisaLabel : "Total Tagihan"}</span><span>Rp ${fRp(hasPay ? Math.abs(sisa) : total)}</span></div>
