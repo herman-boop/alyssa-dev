@@ -1394,6 +1394,50 @@ export default function SupplierPage() {
     return Object.values(map).sort((a, b) => (b.tanggal || "").localeCompare(a.tanggal || ""));
   }, [jobs]);
   const [txnDetail, setTxnDetail] = useState(null);
+  /* ═══ Alokasi ulang transaksi pembayaran MANUAL ke unit lain (tanpa hapus transaksinya) ═══ */
+  const [realoOpen, setRealoOpen] = useState(false);
+  const [realoRows, setRealoRows] = useState([]);       // [{job_id, amount}]
+  const [realoSaving, setRealoSaving] = useState(false);
+  const realoTotal = realoRows.reduce((sum, r) => sum + pNum(r.amount), 0);
+  // Daya tampung unit = sisa sekarang + bagian transaksi ini yang sudah ada di unit itu (nanti dilepas dulu).
+  const realoCap = (j) => Math.max(0, (j.sisa || 0) + (txnDetail ? txnDetail.allocs.filter((a) => a.jobId === j.id).reduce((sum, a) => sum + (a.amount || 0), 0) : 0));
+  const openRealo = () => {
+    if (!txnDetail) return;
+    setRealoRows(txnDetail.allocs.map((a) => ({ job_id: a.jobId, amount: String(a.amount || "") })));
+    setRealoOpen(true);
+  };
+  // Isi otomatis: unit yang sudah menerima transfer ini dulu, lalu unit lain yang masih punya sisa; tidak pernah melebihi sisa unit.
+  const realoAuto = () => {
+    if (!txnDetail) return;
+    const own = txnDetail.allocs.map((a) => a.jobId);
+    const urut = [...(selected.jobs || [])].sort((a, b) => (own.includes(b.id) ? 1 : 0) - (own.includes(a.id) ? 1 : 0));
+    let sisaNominal = txnDetail.total || 0;
+    const rows = [];
+    for (const j of urut) {
+      if (sisaNominal <= 0) break;
+      const cap = realoCap(j);
+      if (cap <= 0) continue;
+      const give = Math.min(sisaNominal, cap);
+      rows.push({ job_id: j.id, amount: String(give) });
+      sisaNominal -= give;
+    }
+    setRealoRows(rows.length ? rows : [{ job_id: "", amount: "" }]);
+    if (sisaNominal > 0) flash(`⚠️ ${fRp(sisaNominal)} tidak muat di unit mana pun (semua sudah penuh)`);
+  };
+  const saveRealo = async () => {
+    if (!txnDetail || !selected) return;
+    const rows = realoRows.filter((r) => r.job_id && pNum(r.amount) > 0).map((r) => ({ job_id: r.job_id, amount: pNum(r.amount) }));
+    if (!rows.length) { flash("Pilih unit dan isi nominal dulu"); return; }
+    if (realoTotal !== (txnDetail.total || 0)) { flash(`Total alokasi harus sama dengan nominal transfer ${fRp(txnDetail.total)}`); return; }
+    setRealoSaving(true);
+    try {
+      await axios.post(`${API}/admin/suppliers/${selected.id}/payments/${encodeURIComponent(txnDetail.key)}/realokasi`, { allocations: rows }, { headers });
+      setRealoOpen(false); setRealoRows([]); setTxnDetail(null);
+      await reloadSelected(selected.id); setListRefreshTick((t) => t + 1);
+      flash("✓ Alokasi diperbarui — sisa tiap unit sudah dihitung ulang");
+    } catch (e) { flash(e?.response?.data?.detail || "Gagal alokasi ulang"); }
+    finally { setRealoSaving(false); }
+  };
   /* ═══ SELESAI: invoice/unit yang sudah lunas pindah ke tab "Selesai" (hanya tampilan; data tidak dihapus/diubah) ═══ */
   const settledJob = (j) => (j.total_harga || 0) > 0 && statusOf(j) === "lunas";
   const settledJobIds = useMemo(() => new Set(jobs.filter(settledJob).map((j) => j.id)), [jobs]);
@@ -2677,6 +2721,8 @@ export default function SupplierPage() {
               </>
             );
           })()}
+          <button style={{ ...BTN_GHOST, width: "100%", marginTop: 12 }} onClick={openRealo} data-testid="sup-txn-realo">🔀 Alokasi Ulang ke Unit Lain</button>
+          <div style={{ fontSize: 11.5, color: C.mute, marginTop: 6, textAlign: "center" }}>Pindahkan pembagian transfer ini ke unit lain tanpa menghapusnya. Tanggal, bank, referensi, dan bukti tetap.</div>
           {txnDetail.bukti_url && <a href={resolveUrl(txnDetail.bukti_url)} target="_blank" rel="noreferrer" style={{ ...BTN_GHOST, display: "block", textAlign: "center", marginTop: 12, textDecoration: "none" }}>📎 Lihat Bukti Transfer</a>}
           <input ref={txnBuktiRef} type="file" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => uploadTxnBukti(e.target.files?.[0] || null)} data-testid="sup-txn-bukti-file" />
           <button style={{ ...(txnDetail.bukti_url ? BTN_GHOST : BTN), width: "100%", marginTop: txnDetail.bukti_url ? 8 : 12 }} disabled={txnBuktiSaving} onClick={() => txnBuktiRef.current?.click()} data-testid="sup-txn-bukti-upload">
@@ -2689,6 +2735,31 @@ export default function SupplierPage() {
             {txnDeleting ? "Menghapus…" : "🗑️ Hapus Transaksi Ini"}
           </button>
           <div style={{ fontSize: 11.5, color: C.mute, marginTop: 6, textAlign: "center" }}>Buat batalin pembayaran yang salah input (mis. salah tanggal). Sisa tagihan unit otomatis kembali; tagihan/unit tidak terhapus.</div>
+        </Modal>
+      )}
+
+      {realoOpen && txnDetail && (
+        <Modal title={`Alokasi Ulang ${fRp(txnDetail.total)}`} onClose={() => setRealoOpen(false)}
+          foot={<><button style={BTN_GHOST} onClick={() => setRealoOpen(false)}>Batal</button><button style={{ ...BTN, opacity: realoTotal === (txnDetail.total || 0) ? 1 : 0.6 }} disabled={realoSaving} onClick={saveRealo} data-testid="sup-realo-save">{realoSaving ? "…" : "💾 Simpan Alokasi"}</button></>}>
+          <div style={{ fontSize: 12, color: C.mute, marginBottom: 10, lineHeight: 1.5 }}>
+            Bagi ulang transfer {fDate(txnDetail.tanggal)} ke unit yang benar. Total harus <b style={{ color: C.ink }}>sama persis</b> dengan {fRp(txnDetail.total)}, dan tiap unit tidak boleh melebihi sisanya.
+            {" "}Belum dibagi: <b style={{ color: realoTotal === (txnDetail.total || 0) ? C.green : C.gold }} data-testid="sup-realo-sisa">{fRp((txnDetail.total || 0) - realoTotal)}</b>
+            {realoTotal > (txnDetail.total || 0) && <span style={{ color: C.red }}> · melebihi nominal!</span>}
+          </div>
+          <button style={{ ...BTN, background: C.green, borderColor: C.green, marginBottom: 12, width: "100%" }} onClick={realoAuto} data-testid="sup-realo-auto">
+            ⚡ Isi Otomatis (tidak melebihi sisa tiap unit)
+          </button>
+          {realoRows.map((r, i) => (
+            <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+              <select style={{ ...I, flex: 1.6 }} value={r.job_id} onChange={(e) => setRealoRows((rows) => rows.map((x, k) => k === i ? { ...x, job_id: e.target.value } : x))} data-testid={`sup-realo-job-${i}`}>
+                <option value="">— pilih unit —</option>
+                {(selected.jobs || []).map((j) => <option key={j.id} value={j.id}>{j.nopol || j.no_rangka || j.kategori || j.id} · muat {fRp(realoCap(j))}</option>)}
+              </select>
+              <input inputMode="numeric" style={{ ...I, flex: 1 }} value={r.amount ? Number(onlyDigits(r.amount)).toLocaleString("id-ID") : ""} onChange={(e) => setRealoRows((rows) => rows.map((x, k) => k === i ? { ...x, amount: onlyDigits(e.target.value) } : x))} placeholder="Rp" data-testid={`sup-realo-amt-${i}`} />
+              <button style={{ ...BTN_GHOST, padding: "0 10px", color: C.red }} onClick={() => setRealoRows((rows) => rows.filter((_, k) => k !== i))}>✕</button>
+            </div>
+          ))}
+          <button style={{ ...BTN_GHOST, marginTop: 4 }} onClick={() => setRealoRows((rows) => [...rows, { job_id: "", amount: "" }])}>+ Tambah baris</button>
         </Modal>
       )}
 
