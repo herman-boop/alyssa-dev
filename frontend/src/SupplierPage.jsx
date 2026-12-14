@@ -1082,6 +1082,8 @@ export default function SupplierPage() {
   const setTarikHarga = (key, val) => setTarikSel((s) => ({ ...s, [key]: { ...s[key], total_harga: val } }));
   // Rute pembelian bisa diubah manual (mis. PO transit yang dilanjutkan supplier lain): awalnya dari PO.
   const setTarikRute = (key, field, val) => setTarikSel((s) => ({ ...s, [key]: { ...s[key], [field]: val } }));
+  // Jasa tanpa rute (mis. HPP jasa serah terima port): kosongkan Asal-Tujuan, jelaskan di Keterangan.
+  const kosongkanTarikRute = (key) => setTarikSel((s) => ({ ...s, [key]: { ...s[key], asal_kota: "", tujuan_kota: "" } }));
   const tarikRows = tarikOrders.flatMap(orderUnitsOf).filter((row) => {
     const q = tarikQ.trim().toLowerCase(); if (!q) return true;
     return `${row.nopol} ${row.no_rangka} ${row.vehicle_type} ${row.asal_kota} ${row.tujuan_kota} ${row.customer}`.toLowerCase().includes(q);
@@ -1097,7 +1099,7 @@ export default function SupplierPage() {
       for (const r of valid) {
         await axios.post(`${API}/admin/suppliers/${selected.id}/jobs`, {
           vehicle_type: r.vehicle_type, nopol: r.nopol, no_rangka: r.no_rangka,
-          asal_kota: String(r.asal_kota || "").trim(), tujuan_kota: String(r.tujuan_kota || "").trim(), total_harga: pNum(r.total_harga), catatan: "", tanggal: todayStr(),
+          asal_kota: String(r.asal_kota || "").trim(), tujuan_kota: String(r.tujuan_kota || "").trim(), total_harga: pNum(r.total_harga), catatan: String(r.catatan || "").trim(), tanggal: todayStr(),
           project_id: projectId, tag: jobTag.trim(),
         }, { headers });
       }
@@ -2209,8 +2211,13 @@ export default function SupplierPage() {
                     {on && <div style={{ marginTop: 8 }}><input style={I} inputMode="numeric" placeholder="HPP / Total Harga ke supplier (Rp)" value={fmtRpInput(tarikSel[row.key].total_harga)} onChange={(e) => setTarikHarga(row.key, onlyDigits(e.target.value))} /></div>}
                     {on && (
                       <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                        <div><div style={{ ...L }}>Asal (pembelian ini)</div><input style={I} value={tarikSel[row.key].asal_kota || ""} onChange={(e) => setTarikRute(row.key, "asal_kota", e.target.value)} placeholder="Kota asal" data-testid="sup-tarik-asal" /></div>
-                        <div><div style={{ ...L }}>Tujuan (pembelian ini)</div><input style={I} value={tarikSel[row.key].tujuan_kota || ""} onChange={(e) => setTarikRute(row.key, "tujuan_kota", e.target.value)} placeholder="Kota tujuan" data-testid="sup-tarik-tujuan" /></div>
+                        <div><div style={{ ...L }}>Asal (pembelian ini)</div><input style={I} value={tarikSel[row.key].asal_kota || ""} onChange={(e) => setTarikRute(row.key, "asal_kota", e.target.value)} placeholder="Kosongkan kalau tanpa rute" data-testid="sup-tarik-asal" /></div>
+                        <div><div style={{ ...L }}>Tujuan (pembelian ini)</div><input style={I} value={tarikSel[row.key].tujuan_kota || ""} onChange={(e) => setTarikRute(row.key, "tujuan_kota", e.target.value)} placeholder="Kosongkan kalau tanpa rute" data-testid="sup-tarik-tujuan" /></div>
+                        <div style={{ gridColumn: "1 / -1" }}>
+                          <div style={{ ...L }}>Keterangan (opsional)</div>
+                          <input style={I} value={tarikSel[row.key].catatan || ""} onChange={(e) => setTarikRute(row.key, "catatan", e.target.value)} placeholder="mis. Jasa serah terima port" data-testid="sup-tarik-ket" />
+                          <button type="button" style={{ ...BTN_GHOST, marginTop: 8, padding: "6px 12px", fontSize: 12, minHeight: 0 }} onClick={() => kosongkanTarikRute(row.key)} data-testid="sup-tarik-kosong">Kosongkan Asal–Tujuan</button>
+                        </div>
                       </div>
                     )}
                   </div>
