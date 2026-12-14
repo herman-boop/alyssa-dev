@@ -9134,13 +9134,16 @@ async def supplier_admin_pay_batch(
     batch_id = _gen_supplier_id()
     remaining = int(amount)
     applied = []
+    # Alokasi pembayaran Rekon di unit yang sama ikut dihitung sebagai "sudah dibayar", kalau tidak sisa unit
+    # kelihatan lebih besar dari aslinya: nominal menumpuk di unit pertama (kelebihan bayar) dan tidak mengalir ke unit berikutnya.
+    rekon_alloc = _supplier_rekon_overview(sup)["alloc_by_job"]
     for jid in ids:
         if remaining <= 0:
             break
         idx = next((i for i, j in enumerate(jobs) if j.get("id") == jid), None)
         if idx is None:
             continue
-        sisa = _supplier_job_totals(jobs[idx]).get("sisa_transfer") or 0
+        sisa = _supplier_job_totals(jobs[idx], extra_paid=rekon_alloc.get(jid, 0)).get("sisa_transfer") or 0
         if sisa <= 0:
             continue
         pay_amt = min(remaining, sisa)
@@ -9154,7 +9157,7 @@ async def supplier_admin_pay_batch(
         }
         jobs[idx].setdefault("payments", []).append(payment)
         remaining -= pay_amt
-        njt = _supplier_job_totals(jobs[idx])
+        njt = _supplier_job_totals(jobs[idx], extra_paid=rekon_alloc.get(jid, 0))
         applied.append({
             "job_id": jid, "nopol": jobs[idx].get("nopol") or "",
             "vehicle_type": jobs[idx].get("vehicle_type") or "",
@@ -9587,6 +9590,69 @@ async def delete_supplier_payment_txn(supplier_id: str, txn_key: str, request: R
                                reason=(alasan or "").strip()[:300] or "Dihapus lewat aplikasi", before=removed_rows,
                                extra={"jumlah_baris": removed})
     return {"ok": True, "txn_key": txn_key, "removed": removed}
+
+
+@api_router.post("/admin/suppliers/{supplier_id}/payments/{txn_key}/realokasi", dependencies=[Depends(require_admin_pin)])
+@_jobs_retry()
+async def realokasi_supplier_payment_txn(supplier_id: str, txn_key: str, request: Request, body: dict = Body(...)):
+    """ALOKASI ULANG 1 transaksi pembayaran MANUAL (1 transfer) ke unit lain tanpa menghapusnya.
+    `txn_key` = batch_id atau id payment tunggal. Body: {"allocations": [{"job_id", "amount"}]}.
+    Aturan (supaya tidak ada uang yang hilang / dobel): total alokasi baru HARUS sama dengan nominal
+    transaksi, tiap nominal > 0, dan tidak boleh melebihi sisa unit (setelah pembayaran ini dilepas dari
+    unit lamanya; alokasi Rekon ikut dihitung). Tanggal, bank, no. referensi, catatan, dan bukti tetap.
+    Snapshot sebelum/sesudah ditulis ke log audit."""
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Supplier tidak ditemukan")
+    jobs = doc.get("jobs") or []
+    want = {}
+    for r in (body.get("allocations") or []):
+        jid = str((r or {}).get("job_id") or "").strip()
+        try:
+            amt = int((r or {}).get("amount") or 0)
+        except (TypeError, ValueError):
+            amt = 0
+        if jid and amt > 0:
+            want[jid] = want.get(jid, 0) + amt
+    if not want:
+        raise HTTPException(400, "Isi minimal 1 unit dengan nominal lebih dari 0")
+    old = []
+    for j in jobs:
+        for p in (j.get("payments") or []):
+            if p.get("batch_id") == txn_key or p.get("id") == txn_key:
+                old.append({"job_id": j.get("id"), **p})
+    if not old:
+        raise HTTPException(404, "Transaksi pembayaran tidak ditemukan")
+    if any((o.get("tipe") or "") == "kompensasi" for o in old):
+        raise HTTPException(400, "Kompensasi tidak bisa dialokasi ulang — hapus lalu catat ulang")
+    total = sum(int(o.get("amount") or 0) for o in old)
+    if sum(want.values()) != total:
+        raise HTTPException(400, f"Total alokasi {sum(want.values()):,} harus sama dengan nominal transaksi {total:,}".replace(",", "."))
+    by_id = {j.get("id"): j for j in jobs}
+    for jid in want:
+        if jid not in by_id:
+            raise HTTPException(404, "Unit tidak ditemukan di supplier ini")
+    # Lepas dulu pembayaran ini dari unit lamanya, baru cek kapasitas sisa tiap unit tujuan.
+    for j in jobs:
+        j["payments"] = [p for p in (j.get("payments") or []) if not (p.get("batch_id") == txn_key or p.get("id") == txn_key)]
+    rekon_alloc = _supplier_rekon_overview(doc)["alloc_by_job"]
+    for jid, amt in want.items():
+        sisa = _supplier_job_totals(by_id[jid], extra_paid=rekon_alloc.get(jid, 0)).get("sisa_transfer") or 0
+        if amt > sisa:
+            nm = by_id[jid].get("nopol") or by_id[jid].get("no_rangka") or jid
+            raise HTTPException(400, f"{nm}: alokasi {amt:,} melebihi sisa unit {max(sisa, 0):,}".replace(",", "."))
+    tpl = {k: old[0].get(k) for k in ("tanggal", "tipe", "metode", "bank", "no_referensi", "catatan", "bukti_url", "source")}
+    new_rows = []
+    for jid, amt in want.items():
+        pay = {**{k: v for k, v in tpl.items() if v is not None}, "id": _gen_supplier_id(), "amount": int(amt), "batch_id": txn_key}
+        by_id[jid].setdefault("payments", []).append(pay)
+        new_rows.append({"job_id": jid, **pay})
+    await _jobs_commit(supplier_id, doc.get("jobs_ver"), {"jobs": jobs})
+    await supplier_audit.write(db, "payment.realokasi", await _audit_actor(request), supplier_id=supplier_id, payment_id=txn_key,
+                               reason="Alokasi ulang pembayaran manual", before=old, after=new_rows,
+                               extra={"total": total, "jumlah_unit": len(new_rows)})
+    return {"ok": True, "txn_key": txn_key, "total": total,
+            "alokasi": [{"job_id": r["job_id"], "amount": r["amount"]} for r in new_rows]}
 
 
 @api_router.post("/admin/suppliers/{supplier_id}/jobs/{job_id}/tambahan", dependencies=[Depends(require_admin_pin)])
