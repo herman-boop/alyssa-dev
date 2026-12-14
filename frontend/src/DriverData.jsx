@@ -174,7 +174,7 @@ function PrintSuratSearch({ drivers, onPrint, headers }) {
               <span style={{ fontSize: 20 }}>👤</span>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700 }}>{d.nama}</div>
-                <div style={{ fontSize: 10, color: "#8b949e" }}>{d.driver_id} · KTP: {d.no_ktp ? `****${d.no_ktp.slice(-4)}` : "—"} · SIM {d.tipe_sim || "—"}</div>
+                <div style={{ fontSize: 10, color: "#8b949e" }}>{d.driver_id} · HP: {d.no_hp || "—"} · KTP: {d.no_ktp ? `****${d.no_ktp.slice(-4)}` : "—"} · SIM {d.tipe_sim || "—"}</div>
               </div>
               <span style={{ marginLeft: "auto", fontSize: 11, color: "#EF9F27", fontWeight: 700 }}>{printing === d.driver_id ? "⏳..." : "🖨 Cetak"}</span>
             </button>

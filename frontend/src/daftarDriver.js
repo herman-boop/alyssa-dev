@@ -25,6 +25,33 @@ export function namaDriverUnit(order, unit) {
   return did && !/^DRV-[A-Z0-9]+$/i.test(did) ? did.toUpperCase() : "";
 }
 
+/* No HP yang sudah diisi langsung di Rute Leg (baris rombongan atau driver leg) untuk driver unit ini. */
+export function hpDariLeg(order, unit) {
+  const legs = Array.isArray(order && order.legs) ? order.legs : [];
+  const ids = [key(unit && unit.nopol), key(unit && unit.no_rangka)].filter(Boolean);
+  for (const l of legs) {
+    for (const d of (l && l.drivers) || []) {
+      const u = key(d && d.unit);
+      const hp = String((d && d.hp) || "").trim();
+      if (hp && u && ids.some((x) => x === u || (x.length >= 6 && u.includes(x)))) return hp;
+    }
+  }
+  for (const l of legs) { const hp = String((l && l.driver_hp) || "").trim(); if (hp) return hp; }
+  return "";
+}
+
+/* Cocokkan nama driver dengan daftar nomor: persis dulu; kalau tidak ada, satu-satunya nama yang memuat / dimuat nama itu
+   (mis. "KATIM" di PO vs "KATIM KARTIMAN" di data Driver). Kalau ada lebih dari satu kandidat, tidak ditebak. */
+export function hpDariNama(hpMap, nama) {
+  const k = kunciNamaDriver(nama);
+  if (!k) return "";
+  if (hpMap[k]) return hpMap[k];
+  if (k.length < 4) return "";
+  const cocok = Object.keys(hpMap).filter((x) => x.includes(k) || (x.length >= 4 && k.includes(x)));
+  const nomor = [...new Set(cocok.map((x) => hpMap[x]))];
+  return nomor.length === 1 ? nomor[0] : "";
+}
+
 /* cart = [{order_id, asal_kota, tujuan_kota, unit}], orders = daftar PO. -> baris tabel. */
 /* extra = { hp: {kunci-nama: no_hp}, lowbed: {kunci-unit: nopol lowbed/self loader} } (keduanya opsional). */
 export const kunciNamaDriver = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -40,7 +67,7 @@ export function daftarDriverRows(cart, orders, extra = {}) {
     return {
       no: i + 1,
       driver: namaDriverUnit(o, u),
-      hp: hpMap[kunciNamaDriver(namaDriverUnit(o, u))] || "",
+      hp: hpDariLeg(o, u) || hpDariNama(hpMap, namaDriverUnit(o, u)),
       asal: c.asal_kota || o.asal_kota || "",
       tujuan: u.tujuan || c.tujuan_kota || o.tujuan_kota || "",
       ket: "",
