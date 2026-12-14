@@ -1080,6 +1080,8 @@ export default function SupplierPage() {
   }, [tarikQ, tarikOpen]);
   const toggleTarik = (row) => setTarikSel((s) => { const n = { ...s }; if (n[row.key]) delete n[row.key]; else n[row.key] = { ...row, total_harga: "" }; return n; });
   const setTarikHarga = (key, val) => setTarikSel((s) => ({ ...s, [key]: { ...s[key], total_harga: val } }));
+  // Rute pembelian bisa diubah manual (mis. PO transit yang dilanjutkan supplier lain): awalnya dari PO.
+  const setTarikRute = (key, field, val) => setTarikSel((s) => ({ ...s, [key]: { ...s[key], [field]: val } }));
   const tarikRows = tarikOrders.flatMap(orderUnitsOf).filter((row) => {
     const q = tarikQ.trim().toLowerCase(); if (!q) return true;
     return `${row.nopol} ${row.no_rangka} ${row.vehicle_type} ${row.asal_kota} ${row.tujuan_kota} ${row.customer}`.toLowerCase().includes(q);
@@ -1095,7 +1097,7 @@ export default function SupplierPage() {
       for (const r of valid) {
         await axios.post(`${API}/admin/suppliers/${selected.id}/jobs`, {
           vehicle_type: r.vehicle_type, nopol: r.nopol, no_rangka: r.no_rangka,
-          asal_kota: r.asal_kota, tujuan_kota: r.tujuan_kota, total_harga: pNum(r.total_harga), catatan: "", tanggal: todayStr(),
+          asal_kota: String(r.asal_kota || "").trim(), tujuan_kota: String(r.tujuan_kota || "").trim(), total_harga: pNum(r.total_harga), catatan: "", tanggal: todayStr(),
           project_id: projectId, tag: jobTag.trim(),
         }, { headers });
       }
@@ -2187,7 +2189,7 @@ export default function SupplierPage() {
       {tarikOpen && (
         <Modal title="Tarik Unit dari PO" onClose={() => setTarikOpen(false)}
           foot={<>{tarikSelArr.filter((r) => !(pNum(r.total_harga) > 0)).length > 0 && <span style={{ marginRight: "auto", alignSelf: "center", fontSize: 12, fontWeight: 700, color: C.red }} data-testid="sup-tarik-hint">{tarikSelArr.filter((r) => !(pNum(r.total_harga) > 0)).length} unit belum diisi HPP — tidak ikut ditarik</span>}<button style={BTN_GHOST} onClick={() => setTarikOpen(false)}>Batal</button><button style={BTN} onClick={doTarik} disabled={tarikSaving} data-testid="sup-tarik-save">{tarikSaving ? "Menarik…" : `Tarik ${tarikSelArr.length} Unit${tarikTotal > 0 ? ` · ${fRp(tarikTotal)}` : ""}`}</button></>}>
-          <div style={{ fontSize: 12, color: C.mute, marginBottom: 10 }}>Centang unit, isi HPP (biaya ke supplier ini). Unit, nopol, customer &amp; rute otomatis dari PO.</div>
+          <div style={{ fontSize: 12, color: C.mute, marginBottom: 10 }}>Centang unit, isi HPP (biaya ke supplier ini). Unit, nopol &amp; customer otomatis dari PO. Asal–tujuan juga dari PO, tapi bisa diketik manual untuk pembelian ini (mis. unit transit yang dilanjutkan supplier lain).</div>
           <input style={{ ...I, marginBottom: 10 }} placeholder="🔎 cari: no PO / no rangka / nama pelanggan / asal / tujuan" value={tarikQ} onChange={(e) => setTarikQ(e.target.value)} data-testid="sup-tarik-search" />
           <div style={{ marginBottom: 12 }}>{renderProjPicker()}</div>
           <div style={{ marginBottom: 12 }}>{renderTagInput()}</div>
@@ -2205,6 +2207,12 @@ export default function SupplierPage() {
                       </div>
                     </label>
                     {on && <div style={{ marginTop: 8 }}><input style={I} inputMode="numeric" placeholder="HPP / Total Harga ke supplier (Rp)" value={fmtRpInput(tarikSel[row.key].total_harga)} onChange={(e) => setTarikHarga(row.key, onlyDigits(e.target.value))} /></div>}
+                    {on && (
+                      <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <div><div style={{ ...L }}>Asal (pembelian ini)</div><input style={I} value={tarikSel[row.key].asal_kota || ""} onChange={(e) => setTarikRute(row.key, "asal_kota", e.target.value)} placeholder="Kota asal" data-testid="sup-tarik-asal" /></div>
+                        <div><div style={{ ...L }}>Tujuan (pembelian ini)</div><input style={I} value={tarikSel[row.key].tujuan_kota || ""} onChange={(e) => setTarikRute(row.key, "tujuan_kota", e.target.value)} placeholder="Kota tujuan" data-testid="sup-tarik-tujuan" /></div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
