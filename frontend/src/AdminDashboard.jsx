@@ -38,7 +38,7 @@ import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
 import PermintaanHarga from "./PermintaanHarga";
 import SimpanKeKalkulator from "./SimpanKeKalkulator";
-import { daftarDriverRows, daftarDriverCsv, kunciNamaDriver } from "./daftarDriver";
+import { daftarDriverRows, daftarDriverCsv, kunciNamaDriver } from "./daftarDriver";   // armada & jasa: lihat daftarDriver.js
 import { namaUntukLink, pesanLinkTugas } from "./pesanLinkTugas";
 import { htmlDaftarDriver, kirimGambarDaftarDriver } from "./daftarDriverDoc";
 import { DOC_BRAND, DOC_BANKS, docBank, DOC_BASE_CSS, docHeader, docFooter, terbilangRupiah, nextDocNo, DOC_ENTITIES, DEFAULT_ENTITY_ID, getActiveEntityId, setActiveEntityId, getEntity } from "@/docTheme";
@@ -352,6 +352,15 @@ function Dashboard({ pin, me, onLogout }) {
   const [driverHp, setDriverHp] = useState({});
   const [lowbedMap, setLowbedMap] = useState(() => { try { return JSON.parse(localStorage.getItem("aal_lowbed_unit") || "{}") || {}; } catch (e) { return {}; } });
   const [showDriverDoc, setShowDriverDoc] = useState(false);
+  // Dua jenis Daftar Driver: "armada" (data masuk gudang, ambil alat berat; ada No HP) dan "jasa" (tanpa No HP, Asal-Tujuan diketik manual).
+  const [driverJenis, setDriverJenis] = useState("armada");
+  const [ruteMap, setRuteMap] = useState(() => { try { return JSON.parse(localStorage.getItem("aal_jasa_rute") || "{}") || {}; } catch (e) { return {}; } });
+  const setRuteJasa = (unitKey, field, val) => setRuteMap((m) => {
+    const n = { ...m, [unitKey]: { ...(m[unitKey] || {}), [field]: val.toUpperCase() } };
+    if (!n[unitKey].asal && !n[unitKey].tujuan) delete n[unitKey];
+    try { localStorage.setItem("aal_jasa_rute", JSON.stringify(n)); } catch (e) { /* abaikan */ }
+    return n;
+  });
   useEffect(() => {
     if (!jadwalCart.length) return;
     // No HP: data master Driver (tab Driver, tempat SIM/KTP & no HP diinput) diutamakan; nomor notifikasi WA jadi cadangan.
@@ -370,7 +379,7 @@ function Dashboard({ pin, me, onLogout }) {
     try { localStorage.setItem("aal_lowbed_unit", JSON.stringify(n)); } catch (e) { /* abaikan */ }
     return n;
   });
-  const driverRows = () => daftarDriverRows(jadwalCart, orders, { hp: driverHp, lowbed: lowbedMap });
+  const driverRows = () => daftarDriverRows(jadwalCart, orders, { hp: driverHp, lowbed: lowbedMap, mode: driverJenis, rute: ruteMap });
   const [konfBusy, setKonfBusy] = useState(false);
   const unduhKonfirmasiHarga = async () => {
     if (!jadwalCart.length) return;
@@ -405,7 +414,7 @@ function Dashboard({ pin, me, onLogout }) {
     if (!rows.length) return;
     setDriverWaBusy(true);
     try {
-      const hasil = await kirimGambarDaftarDriver(rows);
+      const hasil = await kirimGambarDaftarDriver(rows, driverJenis);
       if (hasil === "diunduh") alert("Gambar daftar driver diunduh. Buka WhatsApp lalu kirim dari galeri/unduhan.");
     } catch (e) { alert("Gagal membuat gambar daftar driver. Coba lagi."); }
     setDriverWaBusy(false);
@@ -966,17 +975,29 @@ function Dashboard({ pin, me, onLogout }) {
       {showDriverDoc && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} data-testid="driver-doc-modal" onClick={() => setShowDriverDoc(false)}>
           <div style={{ background: "#0d1117", border: "1px solid #30363d", borderRadius: 12, padding: 18, width: "min(980px, 100%)", maxHeight: "90vh", overflow: "auto", color: "#e6edf3" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>🧑‍✈️ Daftar Driver</div>
-            <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>No HP diambil dari data Driver. Isi No Pol lowbed / self loader tiap unit (diingat untuk berikutnya); kosongkan kalau jalan sendiri.</div>
+            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8 }}>🧑‍✈️ Daftar Driver</div>
+            <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+              {[["armada", "🚛 Driver Armada"], ["jasa", "🤝 Driver Jasa"]].map(([k, lbl]) => (
+                <button key={k} className={`adm-btn adm-btn-sm${driverJenis === k ? " adm-btn-gold" : ""}`} onClick={() => setDriverJenis(k)} data-testid={`driver-jenis-${k}`}>{lbl}</button>
+              ))}
+            </div>
+            <div style={{ fontSize: 11.5, color: "#8b949e", marginBottom: 10 }}>{driverJenis === "jasa"
+              ? "Driver jasa: tanpa No HP. Ketik Asal dan Tujuan sendiri (diingat per unit). No Pol tayang kalau ada; kalau tidak ada, 6 karakter terakhir no. rangka."
+              : "Driver armada (data masuk gudang, ambil alat berat): No HP diambil dari data Driver. Isi No Pol lowbed / self loader tiap unit (diingat untuk berikutnya); kosongkan kalau jalan sendiri."}</div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                <thead><tr style={{ textAlign: "left", color: "#8b949e" }}><th style={{ padding: 6 }}>No</th><th style={{ padding: 6 }}>Driver</th><th style={{ padding: 6 }}>No HP</th><th style={{ padding: 6 }}>Tujuan</th><th style={{ padding: 6 }}>No Pol</th><th style={{ padding: 6 }}>No Pol Truck (Lowbed / Self Loader)</th></tr></thead>
+                <thead><tr style={{ textAlign: "left", color: "#8b949e" }}><th style={{ padding: 6 }}>No</th><th style={{ padding: 6 }}>Driver</th>{driverJenis === "jasa" ? <><th style={{ padding: 6 }}>Asal</th><th style={{ padding: 6 }}>Tujuan</th></> : <><th style={{ padding: 6 }}>No HP</th><th style={{ padding: 6 }}>Tujuan</th></>}<th style={{ padding: 6 }}>{driverJenis === "jasa" ? "No Pol / Rangka" : "No Pol"}</th><th style={{ padding: 6 }}>No Pol Truck (Lowbed / Self Loader)</th></tr></thead>
                 <tbody>{driverRows().map((r) => (
                   <tr key={r.no} style={{ borderTop: "1px solid #21262d" }}>
                     <td style={{ padding: 6 }}>{r.no}</td>
                     <td style={{ padding: 6, fontWeight: 700 }}>{r.driver || "—"}</td>
-                    <td style={{ padding: 6, color: r.hp ? "#e6edf3" : "#f85149" }}>{r.hp || "belum ada"}</td>
-                    <td style={{ padding: 6 }}>{r.tujuan}</td>
+                    {driverJenis === "jasa" ? (<>
+                      <td style={{ padding: 6 }}><input className="adm-input" style={{ width: 120 }} value={r.asal} placeholder={r.asalPO || "ketik asal"} onChange={(e) => setRuteJasa(r.unitKey, "asal", e.target.value)} data-testid={`driver-asal-${r.no}`} /></td>
+                      <td style={{ padding: 6 }}><input className="adm-input" style={{ width: 120 }} value={r.tujuan} placeholder={r.tujuanPO || "ketik tujuan"} onChange={(e) => setRuteJasa(r.unitKey, "tujuan", e.target.value)} data-testid={`driver-tujuan-${r.no}`} /></td>
+                    </>) : (<>
+                      <td style={{ padding: 6, color: r.hp ? "#e6edf3" : "#f85149" }}>{r.hp || "belum ada"}</td>
+                      <td style={{ padding: 6 }}>{r.tujuan}</td>
+                    </>)}
                     <td style={{ padding: 6 }}>{r.nopol}</td>
                     <td style={{ padding: 6 }}><input className="adm-input" style={{ width: 150 }} value={r.lowbed} placeholder="No pol truck, mis. B 1234 XYZ" onChange={(e) => setLowbed(r.unitKey, e.target.value)} data-testid={`driver-lowbed-${r.no}`} /></td>
                   </tr>))}</tbody>
@@ -984,9 +1005,9 @@ function Dashboard({ pin, me, onLogout }) {
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap", justifyContent: "flex-end" }}>
               <button className="adm-btn adm-btn-sm" onClick={() => setShowDriverDoc(false)}>Tutup</button>
-              <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(driverRows())}>⬇ CSV</button>
+              <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(driverRows(), driverJenis)}>⬇ CSV</button>
               <button className="adm-btn adm-btn-sm" disabled={driverWaBusy} onClick={kirimWaDaftarDriver}>📱 Gambar / WA</button>
-              <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => printDaftarDriver(driverRows())} data-testid="driver-doc-cetak">🖨️ Cetak / PDF</button>
+              <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => printDaftarDriver(driverRows(), driverJenis)} data-testid="driver-doc-cetak">🖨️ Cetak / PDF</button>
             </div>
           </div>
         </div>
@@ -7459,17 +7480,17 @@ function printJadwalDoc(meta, units) {
 /* ════════════════════════════════════════
    JADWAL PENGIRIMAN GABUNGAN — kumpulin unit lintas-PO ke 1 A4 (gold)
 ════════════════════════════════════════ */
-function printDaftarDriver(rows) {
+function printDaftarDriver(rows, jenis = "armada") {
   if (!rows || !rows.length) return;
-  const w = window.open("", "aal_print"); w.document.write(htmlDaftarDriver(rows, "cetak")); w.document.close();
+  const w = window.open("", "aal_print"); w.document.write(htmlDaftarDriver(rows, "cetak", jenis)); w.document.close();
 }
 
-function unduhDaftarDriver(rows) {
+function unduhDaftarDriver(rows, jenis = "armada") {
   if (!rows || !rows.length) return;
   try {
-    const blob = new Blob(["\ufeff" + daftarDriverCsv(rows)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob(["\ufeff" + daftarDriverCsv(rows, jenis)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-    a.download = "daftar-driver.csv"; document.body.appendChild(a); a.click(); a.remove();
+    a.download = `daftar-driver-${jenis}.csv`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   } catch (e) { window.alert("Gagal mengunduh."); }
 }
