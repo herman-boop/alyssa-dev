@@ -4,6 +4,7 @@ import axios from "axios";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { scanFoto } from "./dokumenScan";
+import { htmlSuratPengantar, modeSuratAwal } from "./suratPengantar";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -238,82 +239,14 @@ export default function DriverData({ embedded = false }) {
     } catch { flash("Gagal hapus"); }
   };
 
-  const printSurat = async (drv) => {
+  // Surat Pengantar: pilih tampilan dulu (KTP + SIM berdampingan, atau SIM saja), lalu dibuat PDF.
+  const [suratPilih, setSuratPilih] = useState(null); // { drv, mode }
+  const bukaSurat = (drv) => setSuratPilih({ drv, mode: modeSuratAwal(drv) });
+  const printSurat = async (drv, mode = modeSuratAwal(drv)) => {
     const tgl = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
-    const navy = "#1e3a8a", gray = "#6b7280", border = "#e5e7eb";
-    const statusOk = (drv.status || "").toLowerCase() === "aktif";
-    const cardBase = `background:#fff;border:1px solid ${border};border-radius:14px;padding:20px 22px;`;
-    const row = (k, v) => `
-      <div style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid ${border}">
-        <span style="color:${gray};font-size:12px">${k}</span>
-        <span style="font-weight:700;font-size:13px;color:#1f2937">${v}</span>
-      </div>`;
-    const fotoBox = (src, label) => src ? `
-      <div style="flex:1;text-align:center">
-        <div style="width:100%;height:170px;border:1px solid ${border};border-radius:10px;background:#f9fafb;display:flex;align-items:center;justify-content:center;overflow:hidden">
-          <img src="${src}" crossorigin="anonymous" style="max-width:100%;max-height:100%;object-fit:contain;display:block" />
-        </div>
-        <div style="font-size:11px;color:${gray};margin-top:6px;font-weight:600">${label}</div>
-      </div>` : "";
-    const secHead = (num, title) => `
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
-        <div style="width:24px;height:24px;border-radius:6px;background:${navy};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${num}</div>
-        <div style="font-weight:800;font-size:13px;color:${navy};letter-spacing:0.3px">${title}</div>
-      </div>`;
-    const hasFoto = !!(drv.foto_ktp || drv.foto_sim);
-    const nDok = 2, nPernyataan = hasFoto ? 3 : 2, nPengesahan = hasFoto ? 4 : 3;
-
     const container = document.createElement("div");
-    container.style.cssText = "position:fixed;left:-9999px;top:0;width:700px;background:#fff;font-family:'Segoe UI',Arial,sans-serif;color:#1f2937;padding:6px;";
-    container.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid ${navy};padding-bottom:14px;margin-bottom:18px">
-        <div>
-          <div style="font-size:21px;font-weight:900;color:${navy};letter-spacing:0.3px">SURAT PENGANTAR DRIVER</div>
-          <div style="font-size:12px;color:${gray};margin-top:4px">PT Alyssa Auto Logistik — Solusi Transportasi &amp; Logistik Kendaraan</div>
-        </div>
-        <div style="text-align:right;font-size:11px;flex-shrink:0">
-          <div style="color:${gray}">Diterbitkan</div>
-          <div style="font-weight:700;margin-top:2px">${tgl}</div>
-        </div>
-      </div>
-
-      <div style="${cardBase}margin-bottom:14px">
-        ${secHead(1, "DATA DRIVER")}
-        ${row("Nama Driver", drv.nama || "—")}
-        ${row("No. KTP", drv.no_ktp || "—")}
-        ${row("No. SIM", `${drv.no_sim || "—"}${drv.tipe_sim ? ` (SIM ${drv.tipe_sim})` : ""}`)}
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0 0">
-          <span style="color:${gray};font-size:12px">Status</span>
-          <span style="font-weight:800;font-size:11px;padding:3px 10px;border-radius:12px;background:${statusOk ? "#d1fae5" : "#fef2f2"};color:${statusOk ? "#065f46" : "#991b1b"}">${(drv.status || "—").toUpperCase()}</span>
-        </div>
-      </div>
-
-      ${hasFoto ? `
-      <div style="${cardBase}margin-bottom:14px">
-        ${secHead(nDok, "DOKUMEN &amp; FOTO")}
-        <div style="display:flex;gap:14px">
-          ${fotoBox(drv.foto_ktp, "Foto KTP")}
-          ${fotoBox(drv.foto_sim, "Foto SIM")}
-        </div>
-      </div>` : ""}
-
-      <div style="${cardBase}background:#eff6ff;margin-bottom:14px">
-        ${secHead(nPernyataan, "PERNYATAAN")}
-        <div style="font-size:12px;color:#374151;line-height:1.6">Surat ini menyatakan bahwa driver tersebut di atas adalah tenaga pengiriman resmi dari PT Alyssa Auto Logistik dan berwenang untuk melakukan pengiriman kendaraan atas nama perusahaan.</div>
-      </div>
-
-      <div style="${cardBase}">
-        ${secHead(nPengesahan, "PENGESAHAN")}
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div style="font-size:12px;color:${gray};line-height:1.7">
-            Diterbitkan oleh<br/><strong style="color:${navy};font-size:13px">PT Alyssa Auto Logistik</strong><br/>${tgl}
-          </div>
-          <div style="border:2px solid ${navy};border-radius:50%;width:74px;height:74px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:#fff">
-            <img src="${window.location.origin}/logo.png" crossorigin="anonymous" style="width:52px;height:52px;object-fit:contain" />
-          </div>
-        </div>
-      </div>
-    `;
+    container.style.cssText = "position:fixed;left:-9999px;top:0;width:700px;background:#F6F4F0;";
+    container.innerHTML = htmlSuratPengantar(drv, { mode, tgl, logoUrl: `${window.location.origin}/logo.png` });
     document.body.appendChild(container);
 
     try {
@@ -321,7 +254,7 @@ export default function DriverData({ embedded = false }) {
       await Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((res) => { img.onload = img.onerror = res; }))));
       await new Promise((r) => setTimeout(r, 60));
 
-      const canvas = await html2canvas(container, { backgroundColor: "#ffffff", scale: 2, useCORS: true, logging: false });
+      const canvas = await html2canvas(container, { backgroundColor: "#F6F4F0", scale: 2, useCORS: true, logging: false });
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
 
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
@@ -331,6 +264,7 @@ export default function DriverData({ embedded = false }) {
       const usableW = pageW - margin * 2;
       const imgH = (canvas.height / canvas.width) * usableW;
       const finalH = Math.min(imgH, pageH - margin * 2);
+      pdf.setFillColor(246, 244, 240); pdf.rect(0, 0, pageW, pageH, "F"); // kanvas putih gading satu halaman penuh
       pdf.addImage(imgData, "JPEG", margin, margin, usableW, finalH, undefined, "FAST");
       pdf.save(`Surat-Pengantar-Driver-${(drv.nama || "driver").trim().replace(/\s+/g, "_")}.pdf`);
     } finally {
@@ -350,7 +284,7 @@ export default function DriverData({ embedded = false }) {
           <div style={{ fontSize: 12, color: "#6b7688", marginTop: embedded ? 0 : 2 }}>Kelola profil driver &amp; kesiapan operasional</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <PrintSuratSearch drivers={drivers} onPrint={printSurat} headers={headers} />
+          <PrintSuratSearch drivers={drivers} onPrint={bukaSurat} headers={headers} />
           <button style={S.btn("#2ea043")} onClick={() => setModal({ mode: "add" })}><IcoPlus /> Tambah Driver</button>
           <button style={S.btnGhost} onClick={load}><IcoRefresh /> Refresh</button>
           {!embedded && <a href="/admin" style={{ ...S.btnGhost, textDecoration: "none" }}>← Admin</a>}
@@ -420,7 +354,7 @@ export default function DriverData({ embedded = false }) {
               onEdit={() => setModal({ mode: "edit", driver: drv })}
               onDelete={() => deleteDriver(drv.driver_id, drv.nama)}
               onDetail={() => setDetail(drv)}
-              onPrint={() => printSurat(drv)}
+              onPrint={() => bukaSurat(drv)}
             />
           ))}
         </div>
@@ -437,7 +371,35 @@ export default function DriverData({ embedded = false }) {
       {modal && <DriverModal mode={modal.mode} driver={modal.driver} headers={headers} onClose={() => setModal(null)} onSaved={() => { setModal(null); load(); flash(modal.mode === "add" ? "Driver ditambahkan!" : "Data tersimpan!"); }} />}
 
       {/* Detail / foto modal */}
-      {detail && <DetailModal drv={detail} headers={headers} onClose={() => { setDetail(null); load(); }} onPrint={() => printSurat(detail)} flash={flash} />}
+      {suratPilih && (() => {
+        const dv = suratPilih.drv, md = suratPilih.mode;
+        const tab = (val, label, ket) => (
+          <button key={val} onClick={() => setSuratPilih({ drv: dv, mode: val })} data-testid={`surat-tab-${val}`}
+            style={{ flex: 1, padding: "12px 10px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left",
+              background: md === val ? "#EF9F2722" : "#161b22", border: `1px solid ${md === val ? "#EF9F27" : "#30363d"}`, color: "#e6edf3" }}>
+            <div style={{ fontWeight: 800, fontSize: 13 }}>{label}</div>
+            <div style={{ fontSize: 11, color: "#8b949e", marginTop: 3 }}>{ket}</div>
+          </button>);
+        const adaKtp = !!dv.foto_ktp, adaSim = !!dv.foto_sim;
+        return (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => setSuratPilih(null)} data-testid="surat-pilih-modal">
+            <div style={{ background: "#0d1117", border: "1px solid #30363d", borderRadius: 12, padding: 18, width: "min(460px, 100%)", color: "#e6edf3" }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ fontWeight: 800, fontSize: 15 }}>Surat Pengantar — {dv.nama}</div>
+              <div style={{ fontSize: 11.5, color: "#8b949e", margin: "4px 0 12px" }}>Pilih tampilan dokumen. Foto yang ada: KTP {adaKtp ? "✓" : "✗"} · SIM {adaSim ? "✓" : "✗"}</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                {tab("pasangan", "KTP + SIM", "Dua foto berdampingan")}
+                {tab("sim", "SIM saja", "Satu foto SIM di tengah")}
+              </div>
+              {md === "pasangan" && (!adaKtp || !adaSim) && <div style={{ fontSize: 11, color: "#EF9F27", marginTop: 10 }}>Foto {adaKtp ? "SIM" : adaSim ? "KTP" : "KTP dan SIM"} belum ada, jadi yang tampil hanya foto yang tersedia.</div>}
+              {md === "sim" && !adaSim && <div style={{ fontSize: 11, color: "#EF9F27", marginTop: 10 }}>Foto SIM belum diunggah, surat tercetak tanpa foto.</div>}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+                <button className="adm-btn adm-btn-sm" onClick={() => setSuratPilih(null)}>Batal</button>
+                <button className="adm-btn adm-btn-sm adm-btn-gold" data-testid="surat-cetak" onClick={async () => { setSuratPilih(null); try { await printSurat(dv, md); } catch { flash("Gagal membuat surat"); } }}>🖨 Buat PDF</button>
+              </div>
+            </div>
+          </div>);
+      })()}
+      {detail && <DetailModal drv={detail} headers={headers} onClose={() => { setDetail(null); load(); }} onPrint={() => bukaSurat(detail)} flash={flash} />}
     </div>
   );
 }
