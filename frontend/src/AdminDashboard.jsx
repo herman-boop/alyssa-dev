@@ -3024,6 +3024,9 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
   const [arrivalDraft, setArrivalDraft] = useState(order.pickup_arrival || "");
   const [editCust, setEditCust] = useState(false);
   const [alamatSalin, setAlamatSalin] = useState("");   // "asal" | "tujuan" sesaat setelah disalin
+  const [editAlamat, setEditAlamat] = useState("");        // "asal" | "tujuan" yang sedang diedit
+  const [alamatDraft, setAlamatDraft] = useState("");
+  const saveAlamat = async () => { const k = editAlamat; if (!k) return; await onPatch({ [`${k}_alamat`]: alamatDraft.trim() }); setEditAlamat(""); };
   const [custNamaDraft, setCustNamaDraft] = useState(order.customer_nama || "");
   const [custHpDraft, setCustHpDraft] = useState(order.customer_hp || "");
   const [kordDraft, setKordDraft] = useState(order.koordinator_id || "");
@@ -3300,7 +3303,18 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
               <div className="adm-field-key">{a.ico} {a.lbl}</div>
               <div className="adm-field-val" style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                 <span style={{ fontWeight: 700 }}>{a.kota || "—"}</span>
-                <span style={{ whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.4 }}>{a.alamat || <i className="adm-mute">alamat detail belum diisi</i>}</span>
+                {editAlamat === a.key ? (
+                  <span className="adm-driver-edit-row" style={{ flexWrap: "wrap", width: "100%" }}>
+                    <input className="adm-input-inline" style={{ minWidth: 220, flex: 1 }} maxLength={120} autoFocus value={alamatDraft} onChange={(e) => setAlamatDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveAlamat(); if (e.key === "Escape") setEditAlamat(""); }} placeholder="Nama jalan & kecamatan (kosongkan kalau tidak ada)" data-testid={`adm-alamat-input-${a.key}-${order.order_id}`} />
+                    <button className="adm-btn adm-btn-gold adm-btn-xs" onClick={saveAlamat} data-testid={`adm-alamat-save-${a.key}-${order.order_id}`}>OK</button>
+                    <button className="adm-btn adm-btn-ghost adm-btn-xs" onClick={() => setEditAlamat("")}><IcoX /></button>
+                  </span>
+                ) : (
+                  <span style={{ whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.4 }}>
+                    {a.alamat || <i className="adm-mute">alamat detail belum diisi</i>}{" "}
+                    <button className="adm-link" title="Edit alamat detail (ikut ke BASTK)" onClick={() => { setAlamatDraft(a.alamat || ""); setEditAlamat(a.key); }} data-testid={`adm-alamat-edit-${a.key}-${order.order_id}`}><IcoPencil /></button>
+                  </span>
+                )}
                 {(a.pic || a.hp) && (
                   <span style={{ fontSize: 12.5 }}>
                     {a.pic || "—"}{a.hp ? <> · <a href={`tel:${String(a.hp).replace(/[^0-9+]/g, "")}`} style={{ color: "inherit", textDecoration: "underline" }}>{a.hp}</a></> : null}
