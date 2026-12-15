@@ -4166,6 +4166,8 @@ class OrderPatchBody(BaseModel):
     entity_id: Optional[str] = None       # PT/CV (pembukuan) — additive, boleh diubah
     asal_kota: Optional[str] = None       # edit rute manual dari kartu PO
     tujuan_kota: Optional[str] = None
+    asal_alamat: Optional[str] = None     # alamat detail (jalan/kecamatan) pengambilan; boleh dikosongkan
+    tujuan_alamat: Optional[str] = None
 
 
 @api_router.patch("/admin/orders/{order_id}", dependencies=[Depends(require_admin_pin)])
@@ -4223,6 +4225,19 @@ async def admin_patch_order(order_id: str, payload: OrderPatchBody):
             if not v:
                 raise HTTPException(400, f"{fld} tidak boleh kosong")
             upd[fld] = v
+    # Alamat detail pengambilan/tujuan: boleh diedit atau dikosongkan dari kartu PO.
+    for fld in ("asal_alamat", "tujuan_alamat"):
+        v = getattr(payload, fld)
+        if v is not None:
+            upd[fld] = " ".join(v.split())[:120]
+    # Alamat yang isinya cuma nama kota LAMA jadi basi begitu kota diganti (mis. "BALIKPAPAN KOTA" padahal sudah BOGOR):
+    # dikosongkan supaya tidak ikut tercetak di BASTK. Alamat sungguhan (jalan/kecamatan) tidak disentuh.
+    _nrm = lambda x: " ".join(str(x or "").upper().split())
+    for kota, alamat in (("asal_kota", "asal_alamat"), ("tujuan_kota", "tujuan_alamat")):
+        if kota in upd and alamat not in upd:
+            lama, baru = _nrm(order.get(kota)), _nrm(upd[kota])
+            if lama and lama != baru and _nrm(order.get(alamat)) == lama:
+                upd[alamat] = ""
     if payload.entity_id is not None:
         ent = _norm_doc_entity(payload.entity_id)
         if payload.entity_id.strip() and not ent:
@@ -4282,6 +4297,23 @@ async def admin_patch_order(order_id: str, payload: OrderPatchBody):
         if "no_rangka" in upd:
             tupd["no_rangka"] = upd["no_rangka"]
         await db.trips.update_one({"trip_id": tid}, {"$set": tupd})
+
+    # Mirror alamat detail ke snapshot BASTK (trip.customer_data): Penyerah = alamat pengambilan, Penerima = alamat tujuan.
+    # Hanya ditimpa kalau isinya masih sama dengan isian otomatis lama (atau kosong); ketikan manual di halaman BASTK aman.
+    if tid and ("asal_alamat" in upd or "tujuan_alamat" in upd):
+        trip_a = await db.trips.find_one({"trip_id": tid}, {"customer_data": 1})
+        if trip_a is not None:
+            _s = lambda x: str(x or "").strip()
+            cd_a = dict(trip_a.get("customer_data") or {})
+            lama_a, lama_t = _s(order.get("asal_alamat")), _s(order.get("tujuan_alamat"))
+            baru_a, baru_t = _s(upd.get("asal_alamat", order.get("asal_alamat"))), _s(upd.get("tujuan_alamat", order.get("tujuan_alamat")))
+            if "asal_alamat" in upd and _s(cd_a.get("penyerah_alamat")) in ("", lama_a):
+                cd_a["penyerah_alamat"] = baru_a[:300]
+            if "tujuan_alamat" in upd and _s(cd_a.get("penerima_alamat")) in ("", lama_t):
+                cd_a["penerima_alamat"] = baru_t[:300]
+            if _s(cd_a.get("alamat")) in ("", lama_t or lama_a):
+                cd_a["alamat"] = (baru_t or baru_a)[:300]
+            await db.trips.update_one({"trip_id": tid}, {"$set": {"customer_data": cd_a, "updated_at": upd["updated_at"]}})
 
     # Mirror edit nama/HP pelanggan ke snapshot BASTK (trip.customer_data) + objek
     # customer tracking. customer_data dibekukan saat dispatch, jadi tanpa ini
