@@ -9824,7 +9824,14 @@ function TripDetailModal({ tripId, order, onClose, onSave, headers }) {
       const ok = await copyToClipboard(teks);
       if (ok) { setCopiedLeg(`${i}-${roleKey}`); setTimeout(() => setCopiedLeg(null), 2200); }
     } catch (e) {
-      alert("Gagal bikin link tugas. Simpan Leg dulu (pastikan trip sudah ada), lalu coba lagi.");
+      const st = e?.response?.status;
+      const det = e?.response?.data?.detail;
+      const sebab = st === 404 ? "Trip tidak ditemukan di server."
+        : st === 400 ? "Leg ini belum tersimpan di server. Tunggu tulisan \"Tersimpan\" lalu coba lagi."
+        : (st === 401 || st === 403) ? "PIN admin ditolak / sudah kedaluwarsa. Login ulang dulu."
+        : st ? `Server menolak (kode ${st}${typeof det === "string" ? `: ${det}` : ""}).`
+        : "Tidak bisa menghubungi server (koneksi putus).";
+      alert(`Gagal bikin link tugas. ${sebab}`);
     }
   };
 
@@ -9838,6 +9845,7 @@ function TripDetailModal({ tripId, order, onClose, onSave, headers }) {
 
   // ── Autosave + hydrate (persistence Fase 1). Token/link existing TIDAK diregenerate. ──
   const [saveStatus, setSaveStatus] = useState("idle"); // idle | saving | saved | error
+  const [saveErr, setSaveErr] = useState("");
   const hydratedRef = useRef(false);
   const skipSaveRef = useRef(false);
   // Simpan legs TERKINI + flag "ada perubahan belum tersimpan" supaya saat modal
@@ -9893,7 +9901,7 @@ function TripDetailModal({ tripId, order, onClose, onSave, headers }) {
           });
         }
         setSaveStatus("saved");
-      } catch { setSaveStatus("error"); }
+      } catch (e) { setSaveStatus("error"); setSaveErr(e?.response?.status ? `kode ${e.response.status}${typeof e.response.data?.detail === "string" ? ": " + e.response.data.detail : ""}` : "koneksi putus"); }
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line
@@ -10017,7 +10025,7 @@ function TripDetailModal({ tripId, order, onClose, onSave, headers }) {
             </div>
             <div style={{ fontSize: 11, color: "#8b949e", marginTop: 4 }}>{order?.asal_kota} → {order?.tujuan_kota} · {legs.length} Leg
               {tripId && <span style={{ marginLeft: 8, fontWeight: 700, color: saveStatus === "error" ? "#f85149" : saveStatus === "saving" ? "#e6b450" : "#3fb950" }}>
-                {saveStatus === "saving" ? "· Menyimpan…" : saveStatus === "error" ? "· ⚠ Belum tersimpan — coba lagi" : saveStatus === "saved" ? "· ✓ Tersimpan" : ""}
+                {saveStatus === "saving" ? "· Menyimpan…" : saveStatus === "error" ? `· ⚠ Belum tersimpan (${saveErr || "?"}) — coba lagi` : saveStatus === "saved" ? "· ✓ Tersimpan" : ""}
               </span>}
             </div>
           </div>
