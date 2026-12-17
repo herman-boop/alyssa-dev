@@ -3987,22 +3987,49 @@ async def konfirmasi_harga_xlsx(body: dict = Body(...)):
 
 class DocSeqBody(BaseModel):
     type: str = "doc"
-    periode: str = ""   # "YYYY-MM" -> counter terpisah per bulan (mulai 1 lagi tiap ganti bulan)
+    periode: str = ""     # "YYYY-MM" -> urutan mulai 1 lagi tiap bulan
+    pelanggan: str = ""   # dengan periode: urutan dihitung SENDIRI-SENDIRI per pelanggan
+
+
+def _norm_pelanggan(nama: str) -> str:
+    """Kunci pelanggan: huruf besar, tanpa tanda baca, tanpa awalan badan usaha (PT/CV/UD)."""
+    t = re.sub(r"[^A-Z0-9]+", " ", str(nama or "").upper()).split()
+    while t and t[0] in ("PT", "CV", "UD"):
+        t = t[1:]
+    return " ".join(t)[:80]
 
 
 @api_router.post("/doc-seq")
 async def next_doc_seq(body: DocSeqBody):
     """Nomor urut dokumen (invoice/penawaran) yang auto-naik & tersimpan.
     Counter per-tipe di db.doc_counters, di-$inc atomik. Tanpa PIN karena
-    cuma mengeluarkan angka urut (bukan data), dipakai dari halaman admin."""
+    cuma mengeluarkan angka urut (bukan data), dipakai dari halaman admin.
+    Dengan `periode`: counter terpisah per bulan dan per pelanggan. Urutan tidak pernah
+    lebih kecil dari invoice pelanggan itu yang sudah tercatat di bulan yang sama."""
     t = (body.type or "doc").strip().lower()[:20] or "doc"
     per = (body.periode or "").strip()
     if per and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", per):
         raise HTTPException(400, "periode harus berformat YYYY-MM")
-    kunci = f"{t}:{per}" if per else t     # tanpa periode = counter lama (tidak pernah reset)
-    await db.doc_counters.update_one({"_id": kunci}, {"$inc": {"seq": 1}}, upsert=True)
+    if not per:   # counter lama (tidak pernah reset)
+        await db.doc_counters.update_one({"_id": t}, {"$inc": {"seq": 1}}, upsert=True)
+        doc = await db.doc_counters.find_one({"_id": t})
+        return {"type": t, "periode": "", "seq": int((doc or {}).get("seq") or 1)}
+    pel = _norm_pelanggan(body.pelanggan)
+    kunci = f"{t}:{per}:{pel}"
+    ada = 0
+    if t == "invoice":
+        yy, mm = per.split("-")
+        rx = re.compile(rf"^INV(\d{{2,3}})_\d{{2}}{mm}{yy}_{yy}$")
+        async for d in db.doc_history.find({"jenis": "invoice", "no_dokumen": {"$regex": rx.pattern}},
+                                           {"_id": 0, "no_dokumen": 1, "customer": 1}).allow_disk_use(True):
+            if _norm_pelanggan(d.get("customer")) == pel:
+                m = rx.match(d.get("no_dokumen") or "")
+                if m:
+                    ada = max(ada, int(m.group(1)))
+    await db.doc_counters.update_one({"_id": kunci}, {"$max": {"seq": ada}}, upsert=True)
+    await db.doc_counters.update_one({"_id": kunci}, {"$inc": {"seq": 1}})
     doc = await db.doc_counters.find_one({"_id": kunci})
-    return {"type": t, "periode": per, "seq": int((doc or {}).get("seq") or 1)}
+    return {"type": t, "periode": per, "pelanggan": pel, "seq": int((doc or {}).get("seq") or 1)}
 
 
 def _admin_orders_filter(

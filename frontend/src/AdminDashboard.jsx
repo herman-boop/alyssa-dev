@@ -1419,7 +1419,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
     if (!check()) return;
     const { lines, extra } = build();
     setSaving(true);
-    try { await ensureInvoiceAccess(); const noInv = extra.no_invoice || await nextDocNo("invoice", "INV"); persist(lines, extra, noInv); }
+    try { await ensureInvoiceAccess(); const noInv = extra.no_invoice || await nextDocNo("invoice", "INV", { pelanggan: extra.customer_nama }); persist(lines, extra, noInv); }
     finally { setSaving(false); }
   };
   const lbl = { display: "block", fontSize: 12, color: "var(--text-3)", fontWeight: 700, marginBottom: 6 };
@@ -3842,7 +3842,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
             }}
             onSave={async (lines, withTax, extra) => {
               // Simpan ke Tagihan Hari Ini tanpa cetak (nomor invoice tetap dibuat).
-              await ensureInvoiceAccess(); const noInv = (extra && extra.no_invoice) || await nextDocNo("invoice", "INV");
+              await ensureInvoiceAccess(); const noInv = (extra && extra.no_invoice) || await nextDocNo("invoice", "INV", { pelanggan: order.customer_nama });
               saveDocHistory({
                 jenis: "invoice", no_dokumen: noInv, customer: order.customer_nama || "",
                 judul: `${order.customer_nama || "-"} · ${(lines || []).length} baris`,
@@ -6771,7 +6771,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   const fmtTgl = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.split("-"); return `${d}-${m}-${y}`; };
   const todayIso = new Date().toISOString().slice(0, 10);
   const tgl = fmtTgl(extra.tanggalInvoice || todayIso); // pakai tanggal input (biar bisa samain dgn tgl pajak), fallback hari ini
-  const noInvoice = extra.no_invoice || (opt.preview ? "(otomatis saat dicetak)" : await nextDocNo("invoice", "INV")); // nomor auto-increment (preview tidak mengambil nomor)
+  const noInvoice = extra.no_invoice || (opt.preview ? "(otomatis saat dicetak)" : await nextDocNo("invoice", "INV", { pelanggan: extra.customer_nama })); // nomor auto-increment per pelanggan (preview tidak mengambil nomor)
 
   // ── Template "Corporate Signature": header lama (logo, nama PT, FAKTUR / INVOICE, alamat, telp, NPWP, garis) + bagian bawah gaya baru ──
   const tplCorp = extra.template === "corporate";
@@ -7912,7 +7912,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
     const { lines, orderIds, cust, extra } = buildGab();
     if (!lines.length) { alert("Isi harga minimal 1 unit dulu."); return; }
     setSaving(true);
-    try { await ensureInvoiceAccess(); const noInv = extra.no_invoice || await nextDocNo("invoice", "INV"); persistInvoice(lines, extra, orderIds, cust, noInv); }
+    try { await ensureInvoiceAccess(); const noInv = extra.no_invoice || await nextDocNo("invoice", "INV", { pelanggan: extra.customer_nama }); persistInvoice(lines, extra, orderIds, cust, noInv); }
     finally { setSaving(false); }
   };
 

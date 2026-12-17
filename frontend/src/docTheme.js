@@ -157,11 +157,11 @@ function _terbilangGroup(n) {
 /* ── Nomor dokumen auto-increment (Invoice / Penawaran) ──
    Ambil nomor urut yang persist dari backend (/api/doc-seq), lalu format:
    Penawaran/SPP: PREFIX + 4-digit urut + _DDMMYYYY_YYYY  (mis. PH0001_29072026_2026).
-   INVOICE: urutan 2-digit dihitung untuk SEMUA pelanggan dan mulai 01 lagi tiap
-   ganti bulan (mis. INV01_11122026_2026, INV02_12122026_2026, ... Januari: INV01_..._2027).
+   INVOICE: urutan 2-digit dihitung PER PELANGGAN dan mulai 01 lagi tiap ganti bulan
+   (mis. PT A: INV01_11122026_2026, INV02_..; PT B juga mulai INV01_..; Januari: INV01_..._2027).
    Kalau server nggak kebaca, fallback ke jam:menit:detik biar tetap jalan &
    nggak pernah bentrok. */
-export async function nextDocNo(type, prefix) {
+export async function nextDocNo(type, prefix, opts = {}) {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -173,7 +173,7 @@ export async function nextDocNo(type, prefix) {
     const r = await fetch(`${API}/doc-seq`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(bulanan ? { type, periode: `${yyyy}-${mm}` } : { type }),
+      body: JSON.stringify(bulanan ? { type, periode: `${yyyy}-${mm}`, pelanggan: String(opts.pelanggan || "") } : { type }),
     });
     if (!r.ok) throw new Error("seq");
     const d = await r.json();
