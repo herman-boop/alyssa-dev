@@ -6669,6 +6669,16 @@ function ketSatuBaris(ket) {
     return t ? ` · Rangka: ${t}` : "";
   });
 }
+// Tampilan cetak keterangan yang seragam di semua baris: "UNIT | RANGKA (ASAL–TUJUAN)".
+// Kalau teks keterangan bukan format sistem (diketik manual), pakai tampilan lama.
+function ketRapi(ket) {
+  const t = ketBersih(ket);
+  const m = t.match(/^(.*?)\s*\(([^()]*)\)\s*(?:<br\s*\/?>\s*No\.?\s*Rangka:\s*([^<]*))?$/i);
+  if (!m || !m[1].trim()) return ketSatuBaris(ket);
+  const rk = String(m[3] || "").trim();
+  const rkp = rk.length > 7 ? rk.slice(-7) : rk;
+  return `${m[1].trim()}${rkp ? ` | ${rkp}` : ""} (${m[2].trim()})`;
+}
 // Pilihan template faktur: "original" (desain lama, tidak diubah) | "corporate" (Corporate Signature).
 // Disimpan di meta faktur (extra.template) → cetak ulang dari Histori memakai template yang sama.
 const FAKTUR_TPL_KEY = "aal_faktur_tpl_v1";
@@ -6806,7 +6816,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
     const rowsHtml = lines.map((l, i) => `<tr>
       <td class="c">${i + 1}</td>
       <td class="b">${cell2(l)}</td>
-      <td>${(ketSatuBaris(l.ket) || "&nbsp;").replace(/( · Rangka: [^<]*)/, '<span class="rk">$1</span>')}</td>
+      <td>${ketRapi(l.ket) || "&nbsp;"}</td>
       <td class="c">${l.qty || 1}</td>
       <td class="r">${fRp(l.harga)}</td>
       ${perRowIns ? `<td class="r">${premiOf(l) > 0 ? `${fRp(premiOf(l))}<div class="sm">Nilai Pertanggungan Rp ${fRp(Number(l.ins_nilai) || 0)}</div>` : "-"}</td>` : ""}
@@ -7017,7 +7027,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
         <tr>
           <td class="num">${i + 1}</td>
           <td>${cell2(l)}</td>
-          <td class="${/ · Rangka: /.test(ketSatuBaris(l.ket)) ? "ket1" : ""}">${(ketSatuBaris(l.ket) || "&nbsp;").replace(/( · Rangka: [^<]*)/, '<span class="rk">$1</span>')}</td>
+          <td class="${/ \| /.test(ketRapi(l.ket)) ? "ket1" : ""}">${ketRapi(l.ket) || "&nbsp;"}</td>
           <td class="num">${l.qty || 1}</td>
           <td class="num">${fRp(l.harga)}</td>
           ${perRowIns ? `<td class="num">${premiOf(l) > 0 ? fRp(premiOf(l)) : "-"}</td>` : ""}
