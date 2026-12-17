@@ -3987,6 +3987,7 @@ async def konfirmasi_harga_xlsx(body: dict = Body(...)):
 
 class DocSeqBody(BaseModel):
     type: str = "doc"
+    periode: str = ""   # "YYYY-MM" -> counter terpisah per bulan (mulai 1 lagi tiap ganti bulan)
 
 
 @api_router.post("/doc-seq")
@@ -3995,9 +3996,13 @@ async def next_doc_seq(body: DocSeqBody):
     Counter per-tipe di db.doc_counters, di-$inc atomik. Tanpa PIN karena
     cuma mengeluarkan angka urut (bukan data), dipakai dari halaman admin."""
     t = (body.type or "doc").strip().lower()[:20] or "doc"
-    await db.doc_counters.update_one({"_id": t}, {"$inc": {"seq": 1}}, upsert=True)
-    doc = await db.doc_counters.find_one({"_id": t})
-    return {"type": t, "seq": int((doc or {}).get("seq") or 1)}
+    per = (body.periode or "").strip()
+    if per and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", per):
+        raise HTTPException(400, "periode harus berformat YYYY-MM")
+    kunci = f"{t}:{per}" if per else t     # tanpa periode = counter lama (tidak pernah reset)
+    await db.doc_counters.update_one({"_id": kunci}, {"$inc": {"seq": 1}}, upsert=True)
+    doc = await db.doc_counters.find_one({"_id": kunci})
+    return {"type": t, "periode": per, "seq": int((doc or {}).get("seq") or 1)}
 
 
 def _admin_orders_filter(
