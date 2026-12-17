@@ -7898,13 +7898,26 @@ def _gen_supplier_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
-async def _gen_no_faktur(db) -> str:
-    """No. Faktur Pembelian auto-naik (FP-AAL-000123). Counter atomik di
-    doc_counters. 1 faktur = 1 projek supplier (boleh banyak unit)."""
-    await db.doc_counters.update_one({"_id": "faktur-beli"}, {"$inc": {"seq": 1}}, upsert=True)
-    doc = await db.doc_counters.find_one({"_id": "faktur-beli"})
+async def _gen_no_faktur(db, supplier_id: str, projects=None) -> str:
+    """No. Faktur Pembelian: FP{urut 2 digit}_{DDMMYYYY}_{YYYY} (mis. FP01_18122026_2026).
+    Urutan dihitung PER SUPPLIER dan mulai 01 lagi tiap ganti bulan (waktu WIB).
+    Counter atomik di doc_counters; tidak pernah lebih kecil dari faktur supplier itu
+    yang sudah tercatat di bulan yang sama, jadi tidak ada nomor kembar.
+    1 faktur = 1 projek supplier (boleh banyak unit)."""
+    now = datetime.now(timezone.utc) + timedelta(hours=7)
+    yy, mm, dd = f"{now.year:04d}", f"{now.month:02d}", f"{now.day:02d}"
+    rx = re.compile(rf"^FP(\d{{2,3}})_\d{{2}}{mm}{yy}_{yy}$")
+    ada = 0
+    for pr in (projects or []):
+        m = rx.match(str((pr or {}).get("no_faktur") or ""))
+        if m:
+            ada = max(ada, int(m.group(1)))
+    kunci = f"faktur-beli:{yy}-{mm}:{supplier_id}"
+    await db.doc_counters.update_one({"_id": kunci}, {"$max": {"seq": ada}}, upsert=True)
+    await db.doc_counters.update_one({"_id": kunci}, {"$inc": {"seq": 1}})
+    doc = await db.doc_counters.find_one({"_id": kunci})
     seq = int((doc or {}).get("seq") or 1)
-    return f"FP-AAL-{seq:06d}"
+    return f"FP{seq:02d}_{dd}{mm}{yy}_{yy}"
 
 
 # Default tarif pajak (bisa dioverride per tagihan; jangan hard-code di UI).
@@ -9276,7 +9289,7 @@ async def add_supplier_project(supplier_id: str, body: SupplierProjectBody):
     nama = body.nama.strip() or f"Projek {len(projects) + 1}"
     new_proj = {
         "id": _gen_supplier_id(), "nama": nama, "status": "open",
-        "no_faktur": await _gen_no_faktur(db),   # No. Faktur Pembelian otomatis
+        "no_faktur": await _gen_no_faktur(db, supplier_id, projects),   # No. Faktur Pembelian otomatis
         "created_at": datetime.utcnow().isoformat(), "closed_at": None,
     }
     projects = projects + [new_proj]
@@ -9417,7 +9430,7 @@ async def pisah_faktur(supplier_id: str, body: Dict[str, Any] = Body(...)):
     reuse = supplier_faktur.reusable_project(jobs, projects, chosen)
     if reuse is not None:
         if not reuse.get("no_faktur"):
-            reuse["no_faktur"] = await _gen_no_faktur(db)
+            reuse["no_faktur"] = await _gen_no_faktur(db, supplier_id, projects)
             await db.supplier_profiles.update_one({"id": supplier_id}, {"$set": {"projects": projects}})
         return {"ok": True, "reused": True, "project_id": reuse["id"], "no_faktur": reuse["no_faktur"],
                 "nama": reuse.get("nama"), "status": reuse.get("status"), "units": len(chosen)}
@@ -9425,7 +9438,7 @@ async def pisah_faktur(supplier_id: str, body: Dict[str, Any] = Body(...)):
     all_lunas = all(
         (_supplier_job_totals(j, extra_paid=alloc_by_job.get(j.get("id"), 0)).get("sisa") or 0) <= 0
         for j in jobs if j.get("id") in chosen)
-    no_faktur = await _gen_no_faktur(db)
+    no_faktur = await _gen_no_faktur(db, supplier_id, projects)
     nama = str((body or {}).get("nama") or "").strip() or None
     new_jobs, new_projects, proj = supplier_faktur.move_to_new_project(
         jobs, projects, chosen, _gen_supplier_id(), no_faktur, nama, all_lunas, datetime.utcnow().isoformat())
@@ -9446,7 +9459,7 @@ async def gen_project_no_faktur(supplier_id: str, project_id: str):
     if not tgt:
         raise HTTPException(404, "Projek tidak ditemukan")
     if not tgt.get("no_faktur"):
-        tgt["no_faktur"] = await _gen_no_faktur(db)
+        tgt["no_faktur"] = await _gen_no_faktur(db, supplier_id, projects)
         await db.supplier_profiles.update_one({"id": supplier_id}, {"$set": {"projects": projects}})
     return {"ok": True, "no_faktur": tgt["no_faktur"]}
 

@@ -554,7 +554,7 @@ function FakturBaruScreen({ boot, headers, onBack, onToVendors, setLoading, flas
         <div className="vp-field">
           <label className="vp-label">Judul Faktur (opsional)</label>
           <input className="vp-input" placeholder="mis. Pengiriman Sulawesi 0001" value={judul} onChange={(e) => setJudul(e.target.value)} />
-          <div className="vp-hint">No. Faktur dibuat otomatis (FP-AAL-…), tidak bisa diketik manual.</div>
+          <div className="vp-hint">No. Faktur dibuat otomatis (FP01_…), tidak bisa diketik manual.</div>
         </div>
         <div className="vp-field">
           <label className="vp-label">Tarik Unit dari PO</label>
@@ -646,7 +646,7 @@ function FakturBaruScreen({ boot, headers, onBack, onToVendors, setLoading, flas
           <Row k="Vendor" v={vendor?.nama || "-"} />
           {mode === "lanjut" && targetProj
             ? <Row k="Faktur" v={projLabel(targetProj)} />
-            : <><Row k="Judul" v={judul.trim() || "-"} /><Row k="No. Faktur" v="Otomatis (FP-AAL-…)" /></>}
+            : <><Row k="Judul" v={judul.trim() || "-"} /><Row k="No. Faktur" v="Otomatis (FP01_…)" /></>}
           <Row k="Jumlah Unit" v={String(valid.length)} />
           <Row k="Total HPP" v={fmtRp(total)} big />
         </div>
