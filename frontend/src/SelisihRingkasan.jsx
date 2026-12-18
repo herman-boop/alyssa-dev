@@ -18,19 +18,21 @@ function fDate(s) {
 
 /* Branding samain dgn PDF Supplier: navy + aksen gold, teks hitam/navy, tabel
    putih/abu tipis, checkmark kecil, minim badge warna-warni. */
-const navy = "#0f2a5c";
+const navy = "#0F2942";
 const navyDeep = "#0a1e42";
 const gold = "#c9973a";
-const ink = "#111827";
-const gray = "#6b7280";
-const border = "#e3e6ec";
-const mist = "#f7f8fa";
+const ink = "#1D242B";
+const gray = "#6B7280";
+const border = "#E5E2DC";
+const mist = "#FAF9F6";
+const FONT = "Inter,'SF Pro Text','SF Pro Display',-apple-system,'Segoe UI',Roboto,Arial,sans-serif";
+const cardStyle = { background: "#fff", border: `1px solid ${border}`, borderRadius: 16, padding: "16px 18px", marginBottom: 14, boxShadow: "0 2px 10px rgba(29,36,43,0.06)" };
 
-function SectionHeader({ title }) {
+function SectionHeader({ no, title }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 7, margin: "12px 0 6px" }}>
-      <div style={{ width: 3, height: 12, background: gold, borderRadius: 2 }} />
-      <div style={{ fontWeight: 800, fontSize: 10.5, color: ink, letterSpacing: 0.5, textTransform: "uppercase" }}>{title}</div>
+    <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0 10px" }}>
+      <div style={{ width: 24, height: 24, borderRadius: 8, background: navy, color: "#fff", fontWeight: 700, fontSize: 12.5, lineHeight: "24px", textAlign: "center", flexShrink: 0 }}>{no}</div>
+      <div style={{ fontWeight: 700, fontSize: 15, color: ink, letterSpacing: -0.2 }}>{title}</div>
     </div>
   );
 }
@@ -104,23 +106,23 @@ export default function SelisihRingkasan() {
   const lunasAll = totalSelisih > 0 && sisa <= 0;
   const todayFmt = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
 
-  // Compact density (referensi kepadatan rekening koran): font kecil tapi tajam, row pendek.
-  const th = { textAlign: "left", padding: "3.5px 7px", color: "#334155", fontWeight: 700, fontSize: 8, textTransform: "uppercase", letterSpacing: 0.3, borderBottom: `1.2px solid #cbd5e1`, background: mist };
-  const td = { padding: "3.5px 7px", borderBottom: `1px solid ${border}`, fontSize: 9.5, lineHeight: 1.2 };
-  // Gaya compact khusus tabel Riwayat Pembayaran (row rapat, font kecil tajam).
-  const thC = { textAlign: "left", padding: "3px 7px", color: "#334155", fontWeight: 700, fontSize: 7.5, textTransform: "uppercase", letterSpacing: 0.3, borderBottom: `1.2px solid #cbd5e1`, background: mist };
-  const tdC = { padding: "2.5px 7px", borderBottom: `1px solid #eef0f4`, fontSize: 9, lineHeight: 1.15 };
-  const subTd = { padding: "2.5px 7px", borderTop: `1px solid ${border}`, borderBottom: `1px solid ${border}`, background: "#fbfcfe", fontSize: 8.5, color: "#334155" };
+  // Gaya tabel (font lebih besar dari versi lama, kertas putih, garis tipis halus)
+  const th = { textAlign: "left", padding: "6px 8px", color: gray, fontWeight: 600, fontSize: 10.5, textTransform: "uppercase", letterSpacing: 0.3, borderBottom: `1px solid ${border}`, background: mist };
+  const td = { padding: "7px 8px", borderBottom: `1px solid ${border}`, fontSize: 11.5, lineHeight: 1.3, verticalAlign: "top" };
+  const thC = { ...th };
+  const tdC = { padding: "6px 8px", borderBottom: `1px solid ${border}`, fontSize: 11.5, lineHeight: 1.25 };
+  const subTd = { padding: "5px 8px", borderBottom: `1px solid ${border}`, background: mist, fontSize: 10.5, color: "#334155" };
+  const pill = (ok) => ({ display: "inline-block", fontWeight: 700, fontSize: 10.5, padding: "3px 12px", borderRadius: 999, background: ok ? "#DCFCE7" : "#FEE2E2", color: ok ? "#166534" : "#991B1B" });
+  const nSec = (() => { let n = 1; return () => n++; })();
 
   return (
-    <div data-testid="ringkasan-ready" style={{ background: "#f3f4f6", minHeight: "100vh", padding: 24, display: "flex", justifyContent: "center", fontFamily: "Arial, 'Helvetica Neue', 'Segoe UI', sans-serif" }}>
+    <div data-testid="ringkasan-ready" style={{ background: "#fff", minHeight: "100vh", padding: 24, display: "flex", justifyContent: "center", fontFamily: FONT }}>
       <style>{`
         @page { size: A4 portrait; margin: 10mm; }
         html { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         @media print {
           [data-testid="ringkasan-ready"]{ background:#fff !important; padding:0 !important; display:block !important; min-height:0 !important; }
-          [data-testid="ringkasan-card"]{ width:100% !important; border-radius:0 !important; padding:0 !important; box-shadow:none !important; }
-          /* Tabel boleh pecah antar halaman, TAPI thead repeat & tiap grup (tbody/row) utuh */
+          [data-testid="ringkasan-card"]{ width:100% !important; padding:0 !important; box-shadow:none !important; }
           table{ page-break-inside:auto; }
           thead{ display:table-header-group; }
           tbody{ page-break-inside:avoid; break-inside:avoid; }
@@ -128,34 +130,31 @@ export default function SelisihRingkasan() {
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
-      <div data-testid="ringkasan-card" style={{ width: 600, background: "#fff", borderRadius: 14, padding: 22, color: ink }}>
+      <div data-testid="ringkasan-card" style={{ width: 680, background: "#fff", padding: 22, color: ink }}>
 
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: `2.5px solid ${navy}`, paddingBottom: 9, marginBottom: 4 }}>
-          <div>
-            <div style={{ fontSize: 17, fontWeight: 900, color: navy, letterSpacing: 0.4 }}>RINGKASAN SELISIH HARGA</div>
-            <div style={{ fontSize: 8, color: gold, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.6, marginTop: 1 }}>PT Alyssa Auto Logistik</div>
-            <div style={{ fontSize: 10, color: gray, marginTop: 3 }}>PIC Purchasing — <b style={{ color: ink }}>{data.nama}</b></div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: `3px solid ${navy}`, paddingBottom: 14, marginBottom: 6 }}>
+          <div style={{ paddingRight: 14 }}>
+            <div style={{ fontSize: 24, fontWeight: 800, color: ink, letterSpacing: -0.4 }}>RINGKASAN SELISIH HARGA</div>
+            <div style={{ fontSize: 12.5, color: gray, marginTop: 5 }}>PT Alyssa Auto Logistik</div>
+            <div style={{ fontSize: 13, color: gray, marginTop: 3 }}>PIC Purchasing — <b style={{ color: ink }}>{data.nama}</b></div>
           </div>
-          <div style={{ textAlign: "right", fontSize: 9.5 }}>
-            <div style={{ color: gray }}>Tanggal</div>
-            <div style={{ fontWeight: 700, marginBottom: 5 }}>{todayFmt}</div>
-            <div style={{ color: gray }}>Disusun Oleh</div>
-            <div style={{ fontWeight: 700 }}>Admin Keuangan</div>
+          <div style={{ textAlign: "right", fontSize: 12, borderLeft: `1px solid ${border}`, paddingLeft: 16, flexShrink: 0 }}>
+            <div style={{ color: gray, fontSize: 11 }}>Tanggal</div>
+            <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 14 }}>{todayFmt}</div>
+            <div style={{ color: gray, fontSize: 11 }}>Disusun Oleh</div>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Admin Keuangan</div>
           </div>
         </div>
 
-        {/* Section 1: Rincian Tagihan (grouped per No Invoice, tanpa badge di header) */}
-        <SectionHeader title="Rincian Tagihan" />
+        {/* 1. Rincian Tagihan: 1 kartu per No. Invoice */}
+        <SectionHeader no={nSec()} title="Rincian Tagihan" />
         {tagihanList.length === 0 && (
-          <div style={{ padding: 14, textAlign: "center", color: gray, fontSize: 12 }}>Belum ada tagihan.</div>
+          <div style={{ ...cardStyle, textAlign: "center", color: gray, fontSize: 13 }}>Belum ada tagihan.</div>
         )}
         {tagihanList.map((tg) => (
-          <div key={tg.id} style={{ marginBottom: 9 }} className="avoid-break">
-            {/* Header group: cukup nomor invoice, TANPA badge lunas/belum lunas */}
-            <div style={{ fontWeight: 800, fontSize: 10.5, color: navy, marginBottom: 3, paddingLeft: 2 }}>
-              {tg.no_invoice || "(tanpa nomor)"}
-            </div>
+          <div key={tg.id} style={cardStyle} className="avoid-break">
+            <div style={{ fontWeight: 700, fontSize: 14, color: navy, marginBottom: 8 }}>{tg.no_invoice || "(tanpa nomor)"}</div>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
@@ -170,122 +169,118 @@ export default function SelisihRingkasan() {
                 {(tg.items || []).map((it) => (
                   <tr key={it.id}>
                     <td style={td}>
-                      {it.vehicle_type || "—"}{it.no_unit && <div style={{ color: gray, fontSize: 8.5 }}>{it.no_unit}</div>}
+                      <b style={{ fontWeight: 600 }}>{it.vehicle_type || "—"}</b>{it.no_unit && <div style={{ color: gray, fontSize: 10.5, marginTop: 1 }}>{it.no_unit}</div>}
                     </td>
                     <td style={td}>{it.asal_kota || "—"} → {it.tujuan_kota || "—"}</td>
-                    <td style={{ ...td, textAlign: "right" }}>{fRp(it.harga_deal)}</td>
-                    <td style={{ ...td, textAlign: "right" }}>{fRp(it.harga_invoice)}</td>
-                    <td style={{ ...td, textAlign: "right", fontWeight: 700, color: navy }}>{fRp(it.selisih)}</td>
+                    <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{fRp(it.harga_deal)}</td>
+                    <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{fRp(it.harga_invoice)}</td>
+                    <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap", fontWeight: 700, color: navy }}>{fRp(it.selisih)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {/* Subtotal group: Selisih / Sudah Dibayar / Sisa + status kecil di akhir */}
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-              <div style={{ width: 270 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "2px 2px", fontSize: 9.5 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
+              <div style={{ width: 300 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 2px", fontSize: 12 }}>
                   <span style={{ color: gray }}>Subtotal Selisih</span><span style={{ fontWeight: 700 }}>{fRp(tg.total_selisih)}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "2px 2px", fontSize: 9.5 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 2px", fontSize: 12 }}>
                   <span style={{ color: gray }}>Sudah Dibayar</span><span style={{ fontWeight: 700 }}>{fRp(tg.total_terbayar)}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 2px", fontSize: 10, borderTop: `1px solid ${border}` }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 2px 3px", fontSize: 13, borderTop: `1px solid ${border}`, marginTop: 3 }}>
                   <span style={{ fontWeight: 700, color: ink }}>Sisa</span>
                   <span style={{ fontWeight: 800, color: tg.sisa > 0 ? "#b42318" : navy }}>{fRp(tg.sisa)}</span>
                 </div>
-                <div style={{ textAlign: "right", marginTop: 2 }}>
-                  {tg.lunas
-                    ? <span style={{ color: "#0f7a4d", fontWeight: 800, fontSize: 9.5 }}>&#10003; LUNAS</span>
-                    : <span style={{ color: gray, fontWeight: 600, fontSize: 9 }}>Status: Belum Lunas</span>}
+                <div style={{ textAlign: "right", marginTop: 6 }}>
+                  <span style={pill(!!tg.lunas)}>{tg.lunas ? "✓ Lunas" : "Belum Lunas"}</span>
                 </div>
               </div>
             </div>
           </div>
         ))}
-        {/* Total selisih keseluruhan — clean bar */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `2px solid ${navy}`, padding: "6px 3px 0", marginTop: 3 }}>
-          <span style={{ fontWeight: 900, fontSize: 10.5, color: navy, textTransform: "uppercase", letterSpacing: 0.3 }}>Total Selisih</span>
-          <span style={{ fontWeight: 900, fontSize: 11.5, color: ink }}>{fRp(totalSelisih)}</span>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: mist, border: `1px solid ${border}`, borderRadius: 12, padding: "10px 16px" }}>
+          <span style={{ fontWeight: 700, fontSize: 13, color: navy, textTransform: "uppercase", letterSpacing: 0.3 }}>Total Selisih</span>
+          <span style={{ fontWeight: 800, fontSize: 16, color: ink }}>{fRp(totalSelisih)}</span>
         </div>
 
-        {/* Section 2: Riwayat Pembayaran (transaksi aktual, tanpa nomor invoice) */}
-        <SectionHeader title="Riwayat Pembayaran" />
-        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
-          <thead style={{ display: "table-header-group" }}>
-            <tr>
-              <th style={{ ...thC, width: 30 }}>No.</th>
-              <th style={thC}>Tanggal Transfer</th>
-              <th style={{ ...thC, textAlign: "right", width: 130 }}>Nominal</th>
-              <th style={{ ...thC, textAlign: "center", width: 74 }}>Status</th>
-            </tr>
-          </thead>
-          {payments.length === 0 && (
-            <tbody><tr><td colSpan={4} style={{ ...tdC, textAlign: "center", color: gray }}>Belum ada pembayaran.</td></tr></tbody>
-          )}
-          {(() => {
-            let no = 0;
-            return payByDate.map((d) => {
-              const rows = _pm.get(d);
-              const sub = rows.reduce((s, p) => s + p.amount, 0);
-              // Satu tbody per tanggal + break-inside:avoid -> 1 group tanggal tidak
-              // kepotong antar halaman; thead di atas otomatis repeat tiap halaman.
-              return (
-                <tbody key={d} style={{ breakInside: "avoid", pageBreakInside: "avoid" }}>
-                  {rows.map((p, k) => {
-                    no += 1;
-                    return (
-                      <tr key={k}>
-                        <td style={{ ...tdC, fontWeight: 700, color: navy }}>{String(no).padStart(2, "0")}</td>
-                        <td style={{ ...tdC, fontWeight: 600 }}>{fDate(p.tanggal)}</td>
-                        <td style={{ ...tdC, textAlign: "right", fontWeight: 700 }}>{fRp(p.amount)}</td>
-                        <td style={{ ...tdC, textAlign: "center", color: "#0f7a4d", fontWeight: 700, fontSize: 9 }}>&#10003; Diterima</td>
-                      </tr>
-                    );
-                  })}
-                  {rows.length > 1 && (
-                    <tr>
-                      <td style={subTd}></td>
-                      <td style={{ ...subTd, fontWeight: 700, textAlign: "right" }}>Subtotal {fDate(d)}</td>
-                      <td style={{ ...subTd, textAlign: "right", fontWeight: 800, color: navy }}>{fRp(sub)}</td>
-                      <td style={subTd}></td>
-                    </tr>
-                  )}
-                </tbody>
-              );
-            });
-          })()}
-        </table>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `2px solid ${navy}`, padding: "6px 3px 0", marginTop: 3 }}>
-          <span style={{ fontWeight: 900, fontSize: 10.5, color: navy, textTransform: "uppercase", letterSpacing: 0.3 }}>Total Pembayaran</span>
-          <span style={{ fontWeight: 900, fontSize: 11.5, color: ink }}>{fRp(totalBayar)}</span>
-        </div>
-
-        {/* Section 3: Posisi Akhir — status keseluruhan (dominan), jangan kepotong */}
-        <div className="avoid-break" style={{ breakInside: "avoid", pageBreakInside: "avoid" }}>
-        <SectionHeader title="Posisi Akhir" />
-        <div style={{ width: "62%", maxWidth: 340, marginLeft: "auto" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 2px", fontSize: 10, borderBottom: `1px solid ${border}` }}>
-            <span style={{ color: "#333", textTransform: "uppercase", fontSize: 9, letterSpacing: 0.3, fontWeight: 600 }}>Total Selisih</span>
-            <span style={{ fontWeight: 700 }}>{fRp(totalSelisih)}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 2px", fontSize: 10, borderBottom: `1px solid ${border}` }}>
-            <span style={{ color: "#333", textTransform: "uppercase", fontSize: 9, letterSpacing: 0.3, fontWeight: 600 }}>Total Pembayaran</span>
-            <span style={{ fontWeight: 700 }}>{fRp(totalBayar)}</span>
-          </div>
-          <div style={{ marginTop: 7, background: navy, borderRadius: 8, padding: "10px 14px" }}>
-            {lunasAll ? (
-              <div style={{ color: "#fff", fontWeight: 900, fontSize: 17, letterSpacing: 0.5 }}>&#10003; LUNAS</div>
-            ) : (
-              <>
-                <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: 0.7, color: "#e8c98a", textTransform: "uppercase" }}>Sisa Yang Harus Ditransfer</div>
-                <div style={{ fontSize: 18, fontWeight: 900, color: "#fff", marginTop: 1, lineHeight: 1.05 }}>{fRp(sisa)}</div>
-              </>
+        {/* 2. Riwayat Pembayaran (transaksi aktual, tanpa nomor invoice) */}
+        <SectionHeader no={nSec()} title="Riwayat Pembayaran" />
+        <div style={{ ...cardStyle, padding: "8px 14px 6px" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+            <thead style={{ display: "table-header-group" }}>
+              <tr>
+                <th style={{ ...thC, width: 40 }}>No.</th>
+                <th style={thC}>Tanggal Transfer</th>
+                <th style={{ ...thC, textAlign: "right", width: 150 }}>Nominal</th>
+                <th style={{ ...thC, textAlign: "center", width: 96 }}>Status</th>
+              </tr>
+            </thead>
+            {payments.length === 0 && (
+              <tbody><tr><td colSpan={4} style={{ ...tdC, textAlign: "center", color: gray }}>Belum ada pembayaran.</td></tr></tbody>
             )}
-          </div>
+            {(() => {
+              let no = 0;
+              return payByDate.map((d) => {
+                const rows = _pm.get(d);
+                const sub = rows.reduce((s, p) => s + p.amount, 0);
+                return (
+                  <tbody key={d} style={{ breakInside: "avoid", pageBreakInside: "avoid" }}>
+                    {rows.map((p, k) => {
+                      no += 1;
+                      return (
+                        <tr key={k}>
+                          <td style={{ ...tdC, fontWeight: 700, color: navy }}>{String(no).padStart(2, "0")}</td>
+                          <td style={{ ...tdC, fontWeight: 600 }}>{fDate(p.tanggal)}</td>
+                          <td style={{ ...tdC, textAlign: "right", fontWeight: 700 }}>{fRp(p.amount)}</td>
+                          <td style={{ ...tdC, textAlign: "center" }}><span style={pill(true)}>✓ Diterima</span></td>
+                        </tr>
+                      );
+                    })}
+                    {rows.length > 1 && (
+                      <tr>
+                        <td style={subTd}></td>
+                        <td style={{ ...subTd, fontWeight: 700, textAlign: "right" }}>Subtotal {fDate(d)}</td>
+                        <td style={{ ...subTd, textAlign: "right", fontWeight: 800, color: navy }}>{fRp(sub)}</td>
+                        <td style={subTd}></td>
+                      </tr>
+                    )}
+                  </tbody>
+                );
+              });
+            })()}
+          </table>
         </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: mist, border: `1px solid ${border}`, borderRadius: 12, padding: "10px 16px" }}>
+          <span style={{ fontWeight: 700, fontSize: 13, color: navy, textTransform: "uppercase", letterSpacing: 0.3 }}>Total Pembayaran</span>
+          <span style={{ fontWeight: 800, fontSize: 16, color: ink }}>{fRp(totalBayar)}</span>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: 10, fontSize: 9, color: gray }}>Terima kasih atas kerja sama dan kepercayaannya.</div>
+        {/* 3. Posisi Akhir */}
+        <div className="avoid-break" style={{ breakInside: "avoid", pageBreakInside: "avoid" }}>
+          <SectionHeader no={nSec()} title="Posisi Akhir" />
+          <div style={{ ...cardStyle, marginBottom: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 2px", fontSize: 13, borderBottom: `1px solid ${border}` }}>
+              <span style={{ color: gray }}>Total Selisih</span>
+              <span style={{ fontWeight: 700 }}>{fRp(totalSelisih)}</span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 2px", fontSize: 13 }}>
+              <span style={{ color: gray }}>Total Pembayaran</span>
+              <span style={{ fontWeight: 700 }}>{fRp(totalBayar)}</span>
+            </div>
+            <div style={{ marginTop: 8, background: navy, borderRadius: 14, padding: "14px 18px" }}>
+              {lunasAll ? (
+                <div style={{ color: "#fff", fontWeight: 800, fontSize: 22, letterSpacing: 0.5 }}>&#10003; LUNAS</div>
+              ) : (
+                <>
+                  <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.7, color: "#e8c98a", textTransform: "uppercase" }}>Sisa Yang Harus Ditransfer</div>
+                  <div style={{ fontSize: 26, fontWeight: 800, color: "#fff", marginTop: 3, lineHeight: 1.1 }}>{fRp(sisa)}</div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", marginTop: 16, fontSize: 11.5, color: gray }}>Terima kasih atas kerja sama dan kepercayaannya.</div>
       </div>
     </div>
   );
