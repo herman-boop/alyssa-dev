@@ -96,3 +96,9 @@ frontend/node_modules/.cache/default-development/2.pack
 
 # Runtime upload storage (test/dev artifacts — not source)
 backend/uploads/
+
+# Backup database & manifest (berisi data pelanggan/keuangan — JANGAN di-commit)
+*.archive.gz
+*.archive.gz.sha256
+*.archive.gz.manifest.json
+backup-alyssa/
