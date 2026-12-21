@@ -112,31 +112,75 @@ function scanEnhance(file) {
   });
 }
 
-/* ── OpenCV.js lazy-loader (sekali, cached oleh browser) ── */
-let _cvPromise = null;
-function loadOpenCV() {
-  if (window.cv && window.cv.Mat) return Promise.resolve(window.cv);
-  if (_cvPromise) return _cvPromise;
-  _cvPromise = new Promise((resolve, reject) => {
-    const done = () => {
-      if (window.cv && window.cv.Mat) return resolve(window.cv);
-      // cv ada tapi runtime belum init
-      if (window.cv) window.cv["onRuntimeInitialized"] = () => resolve(window.cv);
-      else reject(new Error("cv missing"));
-    };
-    let s = document.getElementById("opencv-js");
-    if (s) { s.addEventListener("load", done); if (window.cv) done(); return; }
-    s = document.createElement("script");
-    s.id = "opencv-js";
-    s.async = true;
-    s.src = "https://docs.opencv.org/4.10.0/opencv.js";
-    s.onload = done;
-    s.onerror = () => reject(new Error("gagal load opencv"));
-    document.body.appendChild(s);
-    // safety timeout 20s
-    setTimeout(() => { if (!(window.cv && window.cv.Mat)) reject(new Error("timeout opencv")); }, 20000);
-  });
-  return _cvPromise;
+/* ── Deteksi tepi dokumen murni JS (tanpa OpenCV/CDN) ──
+   Dulu auto-scan memuat OpenCV.js (±10 MB) dari docs.opencv.org: di HP driver dengan sinyal
+   lemot layar nyangkut di "Menyiapkan auto-scan…". Detektor ini jalan instan di perangkat.
+   Prinsip: kertas lebih terang dari latar -> ambang Otsu -> komponen terang terbesar ->
+   4 sudut dari titik ekstrem (x+y, x-y). Gagal/ragu -> null (driver geser manual). */
+export function detectDocQuad(data, w, h) {
+  const n = w * h;
+  const g = new Uint8Array(n);
+  for (let i = 0, p = 0; p < n; i += 4, p++) g[p] = (299 * data[i] + 587 * data[i + 1] + 114 * data[i + 2]) / 1000;
+  // blur kotak 3x3 sederhana: buang bintik/noise sebelum ambang
+  const bl = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, c = 0;
+    for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; sum += g[yy * w + xx]; c++; } }
+    bl[y * w + x] = sum / c;
+  }
+  // ambang Otsu
+  const hist = new Float64Array(256);
+  for (let p = 0; p < n; p++) hist[bl[p]]++;
+  let sumAll = 0; for (let t = 0; t < 256; t++) sumAll += t * hist[t];
+  let wB = 0, sumB = 0, best = -1, thr = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue;
+    const wF = n - wB; if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB, mF = (sumAll - sumB) / wF;
+    const v = wB * wF * (mB - mF) * (mB - mF);
+    if (v > best) { best = v; thr = t; }
+  }
+  // komponen terang terbesar (4-tetangga, antrian Int32Array)
+  const lab = new Int32Array(n);
+  const q = new Int32Array(n);
+  let bestLab = 0, bestSize = 0, curLab = 0, bestBox = null;
+  for (let start = 0; start < n; start++) {
+    if (lab[start] || bl[start] <= thr) continue;
+    curLab++;
+    let qh = 0, qt = 0, size = 0;
+    q[qt++] = start; lab[start] = curLab;
+    while (qh < qt) {
+      const p = q[qh++]; size++;
+      const x = p % w, y = (p / w) | 0;
+      if (x > 0 && !lab[p - 1] && bl[p - 1] > thr) { lab[p - 1] = curLab; q[qt++] = p - 1; }
+      if (x < w - 1 && !lab[p + 1] && bl[p + 1] > thr) { lab[p + 1] = curLab; q[qt++] = p + 1; }
+      if (y > 0 && !lab[p - w] && bl[p - w] > thr) { lab[p - w] = curLab; q[qt++] = p - w; }
+      if (y < h - 1 && !lab[p + w] && bl[p + w] > thr) { lab[p + w] = curLab; q[qt++] = p + w; }
+    }
+    if (size > bestSize) { bestSize = size; bestLab = curLab; }
+  }
+  if (!bestLab || bestSize < n * 0.12 || bestSize > n * 0.97) return null;
+  // titik ekstrem komponen terpilih
+  let tl = null, tr = null, br = null, bl2 = null;
+  let mnS = Infinity, mxS = -Infinity, mnD = Infinity, mxD = -Infinity;
+  for (let p = 0; p < n; p++) {
+    if (lab[p] !== bestLab) continue;
+    const x = p % w, y = (p / w) | 0, s1 = x + y, d1 = x - y;
+    if (s1 < mnS) { mnS = s1; tl = { x, y }; }
+    if (s1 > mxS) { mxS = s1; br = { x, y }; }
+    if (d1 > mxD) { mxD = d1; tr = { x, y }; }
+    if (d1 < mnD) { mnD = d1; bl2 = { x, y }; }
+  }
+  if (!tl || !tr || !br || !bl2) return null;
+  // luas segi-empat (shoelace) harus wajar, dan bukan seluruh bingkai foto
+  const P = [tl, tr, br, bl2];
+  let a2 = 0; for (let i = 0; i < 4; i++) { const u = P[i], v = P[(i + 1) % 4]; a2 += u.x * v.y - v.x * u.y; }
+  const area = Math.abs(a2) / 2;
+  if (area < n * 0.12 || area > n * 0.97) return null;
+  const f = (pt) => ({ x: Math.min(1, Math.max(0, pt.x / (w - 1))), y: Math.min(1, Math.max(0, pt.y / (h - 1))) });
+  return { tl: f(tl), tr: f(tr), br: f(br), bl: f(bl2) };
 }
 
 function loadImg(src, cors) {
@@ -539,8 +583,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   // 4 sudut bebas (quad) dlm fraksi 0..1
   const [corners, setCorners] = useState({ tl: { x: 0.06, y: 0.06 }, tr: { x: 0.94, y: 0.06 }, br: { x: 0.94, y: 0.94 }, bl: { x: 0.06, y: 0.94 } });
   const [busy, setBusy] = useState(false);
-  const [cvState, setCvState] = useState("loading"); // loading | ready | manual
-  const [mode, setMode] = useState("magic"); // color | bw | magic
+    const [mode, setMode] = useState("magic"); // color | bw | magic
   const [bright, setBright] = useState(55); // 0..100
   const [sharp, setSharp] = useState(50);   // 0..100
   const [hint, setHint] = useState("");
@@ -556,20 +599,16 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   // Bersihkan objectURL hasil rotasi saat modal ditutup
   useEffect(() => () => { if (workRef.current.url !== url) { try { URL.revokeObjectURL(workRef.current.url); } catch {} } }, [url]);
 
-  // Load OpenCV + auto-deteksi tepi
+  // Auto-deteksi tepi (instan, tanpa unduhan). Begitu ketemu langsung crop+enhance;
+  // kalau gagal, driver geser 4 sudut manual atau tap Otomatis.
   useEffect(() => {
     let alive = true;
-    loadOpenCV()
-      .then(async (cv) => {
-        if (!alive) return; setCvState("ready");
-        const det = await autoDetect(cv);
-        if (!alive) return;
-        // INSTAN: begitu tepi dokumen ketemu, langsung crop+enhance tanpa nunggu
-        // driver geser sudut. Kalau gagal deteksi, baru fallback ke manual.
-        if (det) { setHint("✓ Tepi terdeteksi — memproses scan…"); doScan(det); }
-        else setHint("Geser 4 sudut ke tepi, atau tap Otomatis");
-      })
-      .catch(() => { if (alive) { setCvState("manual"); setHint("Mode manual — geser 4 sudut ke tepi dokumen"); } });
+    (async () => {
+      const det = await autoDetect();
+      if (!alive) return;
+      if (det) { setHint("✓ Tepi terdeteksi — memproses scan…"); doScan(det); }
+      else setHint("Geser 4 sudut ke tepi dokumen, atau tap Otomatis");
+    })();
     return () => { alive = false; };
     // eslint-disable-next-line
   }, [work.url]);
@@ -577,55 +616,25 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   const DEFAULT_CORNERS = { tl: { x: 0.06, y: 0.06 }, tr: { x: 0.94, y: 0.06 }, br: { x: 0.94, y: 0.94 }, bl: { x: 0.06, y: 0.94 } };
 
   // return objek 4-sudut {tl,tr,br,bl} kalau dokumen ketemu, null kalau gagal
-  const autoDetect = async (cv) => {
-    let src, gray, edges, k, contours, hier, best = null, detected = null;
+  const autoDetect = async () => {
     try {
       const img = await loadImg(work.url);
-      const MAXW = 900;
+      const MAXW = 480;
       const sc = img.naturalWidth > MAXW ? MAXW / img.naturalWidth : 1;
-      const w = Math.round(img.naturalWidth * sc), h = Math.round(img.naturalHeight * sc);
+      const w = Math.max(8, Math.round(img.naturalWidth * sc)), h = Math.max(8, Math.round(img.naturalHeight * sc));
       const cnv = document.createElement("canvas"); cnv.width = w; cnv.height = h;
-      cnv.getContext("2d").drawImage(img, 0, 0, w, h);
-      src = cv.imread(cnv);
-      gray = new cv.Mat(); cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-      cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-      edges = new cv.Mat(); cv.Canny(gray, edges, 60, 180);
-      k = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5));
-      cv.dilate(edges, edges, k);
-      contours = new cv.MatVector(); hier = new cv.Mat();
-      cv.findContours(edges, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-      let bestArea = w * h * 0.15; // minimal 15% area layar
-      for (let i = 0; i < contours.size(); i++) {
-        const c = contours.get(i);
-        const peri = cv.arcLength(c, true);
-        const approx = new cv.Mat();
-        cv.approxPolyDP(c, approx, 0.02 * peri, true);
-        if (approx.rows === 4 && cv.isContourConvex(approx)) {
-          const area = Math.abs(cv.contourArea(approx));
-          if (area > bestArea) { bestArea = area; if (best) best.delete(); best = approx; }
-          else approx.delete();
-        } else approx.delete();
-        c.delete();
-      }
-      if (best) {
-        const pts = [];
-        for (let i = 0; i < 4; i++) pts.push({ x: best.data32S[i * 2] / w, y: best.data32S[i * 2 + 1] / h });
-        pts.sort((a, b) => a.y - b.y);
-        const top = pts.slice(0, 2).sort((a, b) => a.x - b.x);
-        const bot = pts.slice(2, 4).sort((a, b) => a.x - b.x);
-        detected = { tl: top[0], tr: top[1], br: bot[1], bl: bot[0] };
-        setCorners(detected);
-      }
-    } catch { detected = null; }
-    try { best && best.delete(); src && src.delete(); gray && gray.delete(); edges && edges.delete(); k && k.delete(); contours && contours.delete(); hier && hier.delete(); } catch {}
-    return detected;
+      const ctx = cnv.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      const det = detectDocQuad(ctx.getImageData(0, 0, w, h).data, w, h);
+      if (det) setCorners(det);
+      return det;
+    } catch { return null; }
   };
 
   // Tombol "Otomatis": jalankan deteksi instan, fallback ke kotak default kalau gagal
   const runAutoDetect = async () => {
-    if (!(window.cv && window.cv.Mat)) { setHint("Auto-scan belum siap, geser manual dulu"); return; }
     setBusy(true); setHint("🔍 Mendeteksi tepi dokumen...");
-    const det = await autoDetect(window.cv);
+    const det = await autoDetect();
     if (!det) { setCorners(DEFAULT_CORNERS); setHint("⚠ Tepi tidak jelas — geser 4 sudut manual"); setBusy(false); }
     else { setHint("✓ Terdeteksi — memproses scan…"); await doScan(det); }
   };
@@ -801,7 +810,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
     <div onMouseMove={move} onMouseUp={end} onMouseLeave={end} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.94)", zIndex: 9999, display: "flex", flexDirection: "column", padding: 12, touchAction: "none", overscrollBehavior: "contain", userSelect: "none" }}>
       <div style={{ color: "#fff", textAlign: "center", fontWeight: 800, fontSize: 13, padding: "4px 0 8px" }}>
-        {cvState === "loading" ? "⏳ Menyiapkan auto-scan..." : (hint || "Geser 4 sudut ke tepi dokumen")}
+        {hint || "Geser 4 sudut ke tepi dokumen"}
       </div>
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
         <div style={{ position: "relative", maxWidth: "100%", maxHeight: "100%", lineHeight: 0 }}>
@@ -814,7 +823,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
         </div>
       </div>
       <div style={{ display: "flex", gap: 6, padding: "8px 0 6px" }}>
-        <button onClick={runAutoDetect} disabled={busy || cvState === "loading"} style={{ flex: 1.3, padding: "7px", borderRadius: 8, fontSize: 11, fontWeight: 800, cursor: "pointer", border: "2px solid #2ea043", background: "#0d2818", color: "#3fb950" }}>🎯 Otomatis</button>
+        <button onClick={runAutoDetect} disabled={busy} style={{ flex: 1.3, padding: "7px", borderRadius: 8, fontSize: 11, fontWeight: 800, cursor: "pointer", border: "2px solid #2ea043", background: "#0d2818", color: "#3fb950" }}>🎯 Otomatis</button>
         <button onClick={() => setCorners(DEFAULT_CORNERS)} disabled={busy} style={{ flex: 1, padding: "7px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer", border: "1px solid #555", background: "none", color: "#bbb" }}>⬜ Reset</button>
         <button onClick={rotate90} disabled={busy} style={{ flex: 1, padding: "7px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer", border: "1px solid #555", background: "none", color: "#bbb" }}>🔄 Putar</button>
       </div>
