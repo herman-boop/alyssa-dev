@@ -7436,6 +7436,29 @@ async def scan_dokumen_driver(foto: UploadFile = File(...)):
     return driver_scan.normalisasi(raw)
 
 
+@api_router.post("/admin/scan/sudut-kertas", dependencies=[Depends(require_admin_pin)])
+async def scan_sudut_kertas(foto: UploadFile = File(...)):
+    """4 sudut selembar kertas dokumen di foto (AI vision) untuk potong otomatis di Scan Dokumen.
+    TIDAK menyimpan apa pun. Hasil `sudut` = null bila AI tak menemukan kertas atau jawabannya tak masuk akal;
+    frontend lalu memakai deteksi lokal. Model: SCAN_KERTAS_MODEL, bila kosong ikut ANTHROPIC_MODEL."""
+    import kertas_scan
+    if not ANTHROPIC_API_KEY:
+        raise HTTPException(503, "Potong otomatis AI belum aktif: ANTHROPIC_API_KEY belum diisi di Railway.")
+    media = (foto.content_type or "").split(";")[0].strip().lower()
+    if media not in kertas_scan.ALLOWED_MEDIA:
+        raise HTTPException(400, "Format foto harus JPG, PNG, atau WEBP.")
+    data = await foto.read()
+    if not data or len(data) > kertas_scan.MAX_BYTES:
+        raise HTTPException(400, "Foto kosong atau lebih dari 4 MB.")
+    model = os.environ.get("SCAN_KERTAS_MODEL", "").strip() or ANTHROPIC_MODEL
+    try:
+        raw = await asyncio.to_thread(kertas_scan.call_ai, data, media, ANTHROPIC_API_KEY, model, _requests.post)
+    except ValueError as e:
+        raise HTTPException(502, str(e))
+    sudut = kertas_scan.sudut_kertas(raw)
+    return {"sudut": sudut, "alasan": "" if sudut else "AI tidak menemukan kertas yang masuk akal"}
+
+
 @api_router.get("/admin/drivers/{driver_id}", dependencies=[Depends(require_admin_pin)])
 async def get_driver(driver_id: str):
     drv = await db.drivers.find_one({"driver_id": driver_id}, {"_id": 0})

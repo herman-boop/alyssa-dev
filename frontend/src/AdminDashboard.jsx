@@ -3736,7 +3736,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
             </button>
           </span>
         ))}
-        {scanQ && <DokumenScanModal files={scanQ.files} onClose={() => setScanQ(null)} onSave={(fs) => { const st = scanQ.stage; setScanQ(null); kirimFotoAlbum(st, fs); }} />}
+        {scanQ && <DokumenScanModal headers={headers} files={scanQ.files} onClose={() => setScanQ(null)} onSave={(fs) => { const st = scanQ.stage; setScanQ(null); kirimFotoAlbum(st, fs); }} />}
         <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowSJ(true); }}
           style={{ background: "#DCFCE7", border: "1px solid #4ADE80", color: "#166534" }}>
           📄 Surat Jalan
@@ -3922,7 +3922,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
           {kirimBerkasBusy ? "Menyimpan…" : "📷 Scan Berkas"}
         </button>
         {scanBerkas && (
-          <DokumenScanModal files={scanBerkas.files} onClose={() => setScanBerkas(null)}
+          <DokumenScanModal headers={headers} files={scanBerkas.files} onClose={() => setScanBerkas(null)}
             onSave={(fs) => { setScanBerkas(null); kirimBerkas(fs); }} />
         )}
       </footer>
@@ -8885,7 +8885,7 @@ function Trip360Modal({ order, headers, onClose, onEditLegs, onPrintSuratJalan, 
             ) : null}
             <input ref={cpInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => { runUpload(t360StageForLeg(activeLeg), e.target.files, "checkpoint"); e.target.value = ""; }} />
             <input ref={docInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; runUpload("dokumen", fl, "dokumen"); }} />
-            {scanQ && <DokumenScanModal files={scanQ.files} onClose={() => setScanQ(null)} onSave={(fs) => { const q = scanQ; setScanQ(null); kirimUpload(q.stage, fs, q.label); }} />}
+            {scanQ && <DokumenScanModal headers={headers} files={scanQ.files} onClose={() => setScanQ(null)} onSave={(fs) => { const q = scanQ; setScanQ(null); kirimUpload(q.stage, fs, q.label); }} />}
           </div>
 
           <div className="t360-prog-thin">

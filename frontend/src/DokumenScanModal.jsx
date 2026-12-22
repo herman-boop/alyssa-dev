@@ -6,9 +6,10 @@
 import { useEffect, useRef, useState } from "react";
 import { scanDokumen } from "./docScan";
 import SudutEditor from "./SudutEditor";
+import { sudutKertasAI } from "./scanAI";
 import { buatPdfA4, namaPdf } from "./docPdf";
 
-const LS_MODE = "alyssa_scan_dokumen_mode";
+const LS_MODE = "alyssa_scan_dokumen_mode_v2";      // v2: abaikan pilihan lama "hitam-putih" yang tersimpan di HP; bawaan selalu Warna (stempel aman)
 const LS_ON = "alyssa_scan_dokumen_otomatis";
 const LS_FMT = "alyssa_scan_dokumen_format";
 const bacaFmt = () => { try { return localStorage.getItem(LS_FMT) === "jpg" ? "jpg" : "pdf"; } catch (e) { return "pdf"; } };
@@ -18,7 +19,7 @@ const simpanLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 
 const adalahFoto = (f) => /^image\//.test(f.type || "") && !/heic|heif/i.test(f.type || "");
 const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
-export default function DokumenScanModal({ files, onSave, onClose }) {
+export default function DokumenScanModal({ files, onSave, onClose, headers }) {
   const [mode, setMode] = useState(bacaMode);
   const [auto, setAuto] = useState(bacaOn);
   const [fmt, setFmt] = useState(bacaFmt);          // "pdf" (A4) | "jpg"
@@ -28,7 +29,7 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
   // cache hasil per file per mode: { bw: {file,url}, warna: {file,url} | {gagal:true} }
   const [edit, setEdit] = useState(null);       // indeks file yang sedang diatur sudutnya
   const [rev, setRev] = useState(0);            // naik tiap sudut diubah -> pindai ulang file itu
-  const [item, setItem] = useState(() => files.map((f) => ({ asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, quad: null, proses: false, pakai: bacaOn() ? "scan" : "asli" })));
+  const [item, setItem] = useState(() => files.map((f) => ({ asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, quad: null, ai: undefined, proses: false, pakai: bacaOn() ? "scan" : "asli" })));
   const batal = useRef(false);
   const itemRef = useRef(item); itemRef.current = item;
 
@@ -41,7 +42,14 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
         const it = itemRef.current[i];
         if (!it.foto || it.cache[mode]) continue;
         setItem((a) => a.map((x, k) => (k === i ? { ...x, proses: true } : x)));
-        const hasil = await scanDokumen(files[i], { mode, sudut: it.quad });
+        // Tepi kertas: sudut manual (bila diatur) > AI vision (sekali per foto, hasilnya dipakai ulang saat ganti mode) > deteksi lokal
+        let q = it.quad, dariAI = false;
+        if (!q && headers) {
+          let ai = it.ai;
+          if (ai === undefined) { ai = await sudutKertasAI(files[i], headers); if (!live || batal.current) return; setItem((a) => a.map((x, k) => (k === i ? { ...x, ai } : x))); }
+          if (ai) { q = ai; dariAI = true; }
+        }
+        const hasil = await scanDokumen(files[i], { mode, sudut: q, bersihTepi: dariAI });
         if (!live || batal.current) return;
         const ok = hasil && hasil !== files[i];
         const entri = ok ? { file: hasil, url: URL.createObjectURL(hasil) } : { gagal: true };
@@ -113,8 +121,8 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
         </label>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }} data-testid="scan-mode">
           <span style={{ fontSize: 11.5, color: "#8b949e", fontWeight: 700 }}>Mode:</span>
-          <button onClick={() => ubahMode("bw")} style={btn(mode === "bw")} data-testid="scan-mode-bw" title="Teks hitam pekat di kertas putih — paling tajam, cocok untuk lampiran invoice/arsip">⚫⚪ Hitam-putih (tajam)</button>
-          <button onClick={() => ubahMode("warna")} style={btn(mode === "warna")} data-testid="scan-mode-warna" title="Kertas putih bersih, warna asli (logo, stempel) dipertahankan">🎨 Warna</button>
+          <button onClick={() => ubahMode("bw")} style={btn(mode === "bw")} data-testid="scan-mode-bw" title="Teks hitam pekat di kertas putih. Peringatan: stempel/logo berwarna ikut jadi hitam-putih">⚫⚪ Hitam-putih (tajam)</button>
+          <button onClick={() => ubahMode("warna")} style={btn(mode === "warna")} data-testid="scan-mode-warna" title="Kertas putih bersih, warna asli (logo, stempel biru/merah) dipertahankan">🎨 Warna (Stempel Aman)</button>
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }} data-testid="scan-format">
           <span style={{ fontSize: 11.5, color: "#8b949e", fontWeight: 700 }}>Simpan sebagai:</span>
@@ -142,9 +150,10 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
                 </div>
                 <div style={{ fontSize: 11, color: "#8b949e", margin: "6px 0", wordBreak: "break-all" }}>{x.asli.name}{ukuran ? ` · ${kb(ukuran)}` : ""}</div>
                 {x.foto && x.proses && !c && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Memindai…</div>}
+                {x.foto && c && c.file && auto && <div style={{ fontSize: 10.5, color: "#6b7280", marginBottom: 4 }} data-testid={`scan-sumber-${i}`}>{x.quad ? "Tepi: manual" : x.ai ? "✨ Tepi kertas dari AI" : "Tepi: deteksi lokal (AI tidak tersedia)"}</div>}
                 {c && c.gagal && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Scan tidak berhasil — pakai foto asli.</div>}
                 {x.foto && auto && (c || !x.proses) && (
-                  <button onClick={() => setEdit(i)} style={{ ...btn(!!x.quad), width: "100%", marginBottom: 6 }} data-testid={`scan-sudut-${i}`} title="Geser sendiri 4 sudut kertas bila potong otomatis kurang pas">✂️ Atur sudut{x.quad ? " (manual)" : ""}</button>
+                  <button onClick={() => setEdit(i)} style={{ background: "none", border: "none", padding: "0 0 6px", color: x.quad ? "#58a6ff" : "#6b7280", fontSize: 11, textDecoration: "underline", cursor: "pointer" }} data-testid={`scan-sudut-${i}`} title="Hanya bila potong otomatis kurang pas: geser sendiri 4 sudut kertas">Atur sudut manual{x.quad ? " (aktif)" : ""}</button>
                 )}
                 {c && c.file && (
                   <div style={{ display: "flex", gap: 6 }}>

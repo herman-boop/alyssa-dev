@@ -330,16 +330,29 @@ function pertajam(rgba, w, h, amount, r) {
 const ss = (lo, hi, x) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
 const blurBesar = (src, w, h, r) => blurKotak(blurKotak(blurKotak(src, w, h, r), w, h, r), w, h, r);   // 3x kotak ~ Gaussian
 
+/* Putihkan piksel berwarna KAYU (hue oranye-cokelat 10..55 derajat, cukup jenuh) di pita 3% dari tepi: sisa tepi meja yang lolos pembersihan.
+   Stempel/logo biru dan merah (hue di luar rentang itu) tidak tersentuh. */
+function buangKayuTepi(out, w, h) {
+  const pita = Math.max(6, Math.round(Math.min(w, h) * 0.03));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x >= pita && x < w - pita && y >= pita && y < h - pita) { x = w - pita - 1; continue; }     // lompati bagian dalam baris
+    const o = (y * w + x) * 4, r = out[o], g = out[o + 1], b = out[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx !== r || mx - mn < 0.15 * mx) continue;
+    const hue = 60 * ((g - b) / (mx - mn));
+    if (hue >= 10 && hue <= 55) out[o] = out[o + 1] = out[o + 2] = 255;
+  }
+}
+
 /* Kembalikan piksel berwarna (mask lembut mW) dari `pra` ke `out` untuk gumpalan warna yang TIDAK menyentuh batas foto. */
 function pulihkanWarnaDalam(out, pra, mW, w, h) {
-  const N = w * h, lab = new Uint8Array(N), tumpuk = new Int32Array(N), simpan = new Uint8Array(N);
+  const N = w * h, lab = new Uint8Array(N), tumpuk = new Int32Array(N), simpan = new Uint8Array(N), pita = Math.max(3, Math.round(Math.min(w, h) * 0.02));   // "menyentuh batas" = dalam pita 2% dari tepi (sisa meja jarang persis di piksel terluar)
   for (let s = 0; s < N; s++) {
     if (lab[s] || mW[s] <= 0.35) continue;
     let sp = 0, sentuh = false, n = 0; const isi = []; tumpuk[sp++] = s; lab[s] = 1;
     while (sp) {
       const p = tumpuk[--sp]; isi.push(p); n++;
       const x = p % w, y = (p / w) | 0;
-      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) sentuh = true;
+      if (x < pita || y < pita || x >= w - pita || y >= h - pita) sentuh = true;
       if (x > 0 && !lab[p - 1] && mW[p - 1] > 0.35) { lab[p - 1] = 1; tumpuk[sp++] = p - 1; }
       if (x < w - 1 && !lab[p + 1] && mW[p + 1] > 0.35) { lab[p + 1] = 1; tumpuk[sp++] = p + 1; }
       if (y > 0 && !lab[p - w] && mW[p - w] > 0.35) { lab[p - w] = 1; tumpuk[sp++] = p - w; }
@@ -359,11 +372,21 @@ function pulihkanWarnaDalam(out, pra, mW, w, h) {
    3) Komposit: piksel berwarna dikembalikan di atas kertas putih itu dengan saturasi/kontras sedikit dinaikkan, jadi stempel tidak pernah pudar. */
 export function bersihkan(img, { tepi = true } = {}) {
   const { width: w, height: h, data } = img, N = w * h;
-  const L = new Float32Array(N), warna = new Float32Array(N);
+  const L = new Float32Array(N), warna = new Float32Array(N), Sat = new Float32Array(N), Val = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
     L[i] = 0.299 * r + 0.587 * g + 0.114 * b;
-    warna[i] = ss(0.30, 0.45, mx ? (mx - mn) / mx : 0) * ss(0.10, 0.22, mx / 255);
+    Sat[i] = mx ? (mx - mn) / mx : 0; Val[i] = mx / 255;
+    warna[i] = ss(0.30, 0.45, Sat[i]) * ss(0.10, 0.22, Val[i]);
+  }
+  // Tinta PUCAT (watermark/stempel biru muda): saturasinya rendah, tapi di atas saturasi kertas di sekitarnya (kertas foto sering agak kebiruan).
+  // Dibanding rata-rata saturasi kertas lokal, bukan ambang mutlak; wajib cukup terang agar tepi teks hitam tidak ikut berwarna.
+  const R0 = Math.max(12, Math.round(Math.max(w, h) / 14)), wk = new Float32Array(N), sk = new Float32Array(N);
+  for (let i = 0; i < N; i++) { wk[i] = Val[i] > 0.62 && Sat[i] < 0.2 ? 1 : 0; sk[i] = Sat[i] * wk[i]; }
+  const sNum = blurBesar(sk, w, h, R0), sDen = blurBesar(wk, w, h, R0), pucat = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    pucat[i] = ss(0.025, 0.06, Sat[i] - (sDen[i] > 0.02 ? sNum[i] / sDen[i] : 0)) * ss(0.50, 0.62, Val[i]) * (1 - warna[i]);
+    warna[i] = Math.max(warna[i], pucat[i]);
   }
   const wl = blurKotak(warna, w, h, 1), mW = new Float32Array(N);              // tepi mask sedikit dilebarkan agar halo stempel ikut
   for (let i = 0; i < N; i++) mW[i] = Math.min(1, Math.max(warna[i], wl[i] * 1.6));
@@ -390,9 +413,10 @@ export function bersihkan(img, { tepi = true } = {}) {
     const m = mW[i], o = i * 4;
     if (m > 0.004) {
       const sc = 252 / bg[i], gl = norm[i];
+      const pf = pucat[i];                                         // 0..1: seberapa "tinta pucat" piksel ini
       for (let c = 0; c < 3; c++) {
         let v = data[o + c] * sc;
-        v = gl + (v - gl) * 1.2;                                   // saturasi +20%
+        v = gl * (1 - 0.15 * pf) + (v - gl) * (1.2 + 2.0 * pf);   // saturasi +20% (tinta pucat sampai ~3x) dan sedikit digelapkan supaya biru terlihat jelas
         v = (v - 128) * 1.08 + 128;                                // kontras +8%
         out[o + c] = g + (Math.min(255, Math.max(0, v)) - g) * m;
       }
@@ -402,7 +426,8 @@ export function bersihkan(img, { tepi = true } = {}) {
   if (tepi) {
     const pra = out.slice();
     bersihkanTepi(out, norm, w, h);
-    pulihkanWarnaDalam(out, pra, mW, w, h);            // logo/stempel yang berdiri sendiri di dalam halaman jangan ikut terhapus; warna yang menempel ke batas foto (sisa meja) tetap dibuang
+    pulihkanWarnaDalam(out, pra, mW, w, h);
+    buangKayuTepi(out, w, h);                         // garis tipis oranye/cokelat (tepi meja kayu, anti-alias) yang lolos di pita tepi            // logo/stempel yang berdiri sendiri di dalam halaman jangan ikut terhapus; warna yang menempel ke batas foto (sisa meja) tetap dibuang
   }
   return new ImageData(out, w, h);
 }
@@ -591,7 +616,7 @@ export function luruskanTeks(img, { klem = false } = {}) {      // klem: isi are
 const toBlob = (canvas, q) => new Promise((res) => canvas.toBlob((b) => res(b), "image/jpeg", q));
 
 /* Foto dokumen (File) -> File JPEG A4 tegak & tajam. Gagal -> kembalikan file asli. */
-export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = true, debug = null, sudut = null } = {}) {      // lebar 0 = otomatis (1240..2000 px sesuai resolusi foto); mode: "bw" hitam-putih tajam | "warna"
+export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = true, debug = null, sudut = null, bersihTepi = false } = {}) {      // lebar 0 = otomatis (1240..2000 px sesuai resolusi foto); mode: "bw" hitam-putih tajam | "warna"
   try {
     if (!file || !/^image\//.test(file.type || "") || /heic|heif/i.test(file.type || "")) return file;
     const bmp = await loadBitmap(file);
@@ -623,7 +648,7 @@ export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = tru
     const dasar = lebar || Math.min(2000, Math.max(1240, Math.round(Math.min(wd, ht) / k0)));   // jangan membesar jauh melebihi detail asli foto
     const outW = portrait ? dasar : Math.round(dasar * rasio), outH = portrait ? Math.round(dasar * rasio) : dasar;
     const warped0 = warp(sd, W, H, pts, outW, outH);
-    const tepi = !!(hit && !hit.penuh);            // bersihkan sisa latar di pinggir hanya bila kertas terdeteksi di atas latar lain; kalau kertas memenuhi bingkai, tepi dibiarkan (isi bisa menempel ke tepi)
+    const tepi = !!(hit && !hit.penuh) || (manual && bersihTepi);            // bersihkan sisa latar di pinggir hanya bila kertas terdeteksi di atas latar lain; kalau kertas memenuhi bingkai, tepi dibiarkan (isi bisa menempel ke tepi)
     const warped = luruskan ? luruskanTeks(warped0, { klem: tepi }) : warped0;       // ratakan baris teks yang miring/melengkung
     const hasil = mode === "warna" ? bersihkan(warped, { tepi }) : hitamPutih(warped, { tepi });
     const out = document.createElement("canvas"); out.width = outW; out.height = outH;

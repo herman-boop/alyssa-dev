@@ -47,6 +47,7 @@ Diambil dari `os.environ` di `backend/*.py` dan `process.env` di `frontend/src`.
 | `PLAYWRIGHT_CHROMIUM_PATH` | Lokasi Chromium bila tidak standar | Opsional |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` | Penyimpanan file/foto (Supabase Storage). Tanpa ini file jatuh ke disk lokal `backend/uploads` (sementara di Railway) | Disarankan |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Pembacaan dokumen/invoice dengan AI | Jika fitur AI dipakai |
+| `SCAN_KERTAS_MODEL` | Model khusus potong otomatis Scan Dokumen (AI mencari 4 sudut kertas). Kosong = ikut `ANTHROPIC_MODEL`. Tanpa `ANTHROPIC_API_KEY` Scan Dokumen memakai deteksi lokal | Tidak wajib |
 | `ODOO_URL`, `ODOO_DB`, `ODOO_USER`, `ODOO_KEY`, `ODOO_WEBHOOK_URL` | Sinkron Odoo | Opsional |
 | `FLIP_ENV`, `FLIP_SECRET_KEY`, `FLIP_PAYOUT_ENABLED`, `FLIP_MAX_AMOUNT` | Pembayaran/transfer lewat Flip (**uang sungguhan**; `FLIP_PAYOUT_ENABLED=true` mengaktifkan) | Opsional — hati-hati |
 | `WA_ENABLED`, `WA_PROVIDER`, `FONNTE_TOKEN`, `WABLAS_TOKEN`, `WABLAS_DOMAIN`, `WA_TOKEN`, `WA_PHONE_ID`, `WA_TEMPLATE` | Pengiriman WhatsApp (penyedia dipilih `WA_PROVIDER`) | Opsional |
