@@ -1616,6 +1616,26 @@ class ScanHistoriBody(BaseModel):
     url: str
 
 
+@api_router.post("/admin/doc-history/scan-impor", dependencies=[Depends(require_admin_pin)])
+async def impor_histori_scan(dry_run: bool = True):
+    """Impor sekali jalan: berkas lama berlabel "Scan" di order.attachments yang belum ada di Histori Dokumen.
+    Default dry_run=True: hanya menghitung (tidak menulis apa pun). Tanggal histori = tanggal upload berkas aslinya."""
+    import histori_scan
+    orders = [o async for o in db.orders.find({"attachments.label": {"$regex": "^scan$", "$options": "i"}}, {"_id": 0}).limit(20000)]
+    sudah = set()
+    async for d in db.doc_history.find({"jenis": "scan"}, {"_id": 0, "meta.order_id": 1, "meta.file_url": 1}):
+        m = d.get("meta") or {}
+        sudah.add((m.get("order_id"), m.get("file_url")))
+    kand = histori_scan.kandidat_impor(orders, sudah)
+    if not dry_run:
+        now = datetime.now(timezone.utc).isoformat()
+        for o, a in kand:
+            doc = histori_scan.bangun_record(o, a, a.get("ts") or now)
+            await db.doc_history.insert_one(doc)
+    return {"dry_run": dry_run, "kandidat": len(kand), "diimpor": 0 if dry_run else len(kand),
+            "contoh": [{"order_id": o.get("order_id"), "pelanggan": o.get("customer_nama") or "", "file": (a.get("filename") or "")[:80]} for o, a in kand[:5]]}
+
+
 @api_router.post("/admin/doc-history/scan", dependencies=[Depends(require_admin_pin)])
 async def catat_histori_scan(body: ScanHistoriBody):
     """Catat berkas hasil Scan Dokumen (yang sudah terlampir di order.attachments) ke Histori Dokumen.

@@ -6112,6 +6112,22 @@ function HistoriDokumen({ headers }) {
     } catch (e) { window.alert("Gagal: " + (e?.response?.status === 400 ? "nama pelanggan kosong" : "server error")); }
   };
 
+  // Impor sekali jalan: berkas lama berlabel "Scan" di Berkas pesanan yang belum ada di Histori. Hitung dulu, minta konfirmasi, baru tulis.
+  const [imporBusy, setImporBusy] = useState(false);
+  const imporScanLama = async () => {
+    setImporBusy(true);
+    try {
+      const { data: h } = await axios.post(`${API}/admin/doc-history/scan-impor`, null, { headers, params: { dry_run: true } });
+      if (!h.kandidat) { alert("Tidak ada scan lama yang perlu diimpor. Semua sudah tercatat di Histori."); return; }
+      const contoh = (h.contoh || []).map((c) => `• ${c.order_id} — ${c.pelanggan || "(tanpa nama)"}`).join("\n");
+      if (!window.confirm(`${h.kandidat} berkas scan lama belum ada di Histori Dokumen.\n\nContoh:\n${contoh}\n\nImpor sekarang? Berkas pesanan tidak diubah; tanggal histori = tanggal upload aslinya.`)) return;
+      const { data: r } = await axios.post(`${API}/admin/doc-history/scan-impor`, null, { headers, params: { dry_run: false } });
+      alert(`${r.diimpor} berkas scan lama masuk ke Histori Dokumen.`);
+      load();
+    } catch (e) { alert("Gagal impor: " + (e?.response?.data?.detail || "cek koneksi lalu coba lagi")); }
+    finally { setImporBusy(false); }
+  };
+
   const isPrice = filter === "__pricelist";
   // Nomor faktur yang tersimpan lebih dari sekali (untuk lencana & banner; tampilan saja).
   const dupCount = useMemo(() => {
@@ -6326,7 +6342,10 @@ function HistoriDokumen({ headers }) {
             {f.label}
           </button>
         ))}
-        <button className="adm-dochist-chip" onClick={load} title="Muat ulang" style={{ marginLeft: "auto" }}>↻</button>
+        {filter === "scan" && (
+          <button className="adm-dochist-chip" onClick={imporScanLama} disabled={imporBusy} title="Masukkan berkas Scan Berkas lama (sebelum fitur ini) ke Histori" data-testid="dochist-impor-scan" style={{ marginLeft: "auto" }}>{imporBusy ? "Memproses…" : "📥 Impor scan lama"}</button>
+        )}
+        <button className="adm-dochist-chip" onClick={load} title="Muat ulang" style={filter === "scan" ? undefined : { marginLeft: "auto" }}>↻</button>
       </div>
 
       {!isPrice && (() => {

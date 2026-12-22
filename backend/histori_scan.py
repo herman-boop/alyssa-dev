@@ -59,3 +59,20 @@ def bangun_record(order: dict, lampiran: dict, now_iso: str) -> dict:
         "order_ids": [order.get("order_id")] if order.get("order_id") else [],
         "created_at": now_iso,
     }
+
+
+def kandidat_impor(orders, sudah: set):
+    """Berkas lama yang layak diimpor ke Histori: label "Scan" (label dari tombol Scan Berkas) dan belum tercatat.
+    `sudah` = himpunan (order_id, url) yang sudah ada di Histori. Berkas dengan label lain (mis. unggahan pelanggan) tidak disentuh."""
+    out = []
+    for o in orders:
+        oid = o.get("order_id")
+        for a in o.get("attachments") or []:
+            if not isinstance(a, dict) or not a.get("url"):
+                continue
+            if str(a.get("label") or "").strip().lower() != "scan":
+                continue
+            if (oid, a["url"]) in sudah:
+                continue
+            out.append((o, a))
+    return out
