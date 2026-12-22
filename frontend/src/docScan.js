@@ -327,31 +327,84 @@ function pertajam(rgba, w, h, amount, r) {
   return res;
 }
 
-/* Naikkan kecerahan & kontras HANYA pada piksel kertas (saturasi HSV rendah DAN terang). Piksel bersaturasi tinggi (stempel biru/merah)
-   dan piksel gelap (teks, tanda tangan) tidak disentuh, jadi tetap pekat. Transisi mulus (bobot 0..1), tanpa ambang keras. */
-export function putihkanKertasSaja(rgba, w, h) {
-  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  for (let i = 0; i < w * h; i++) {
-    const o = i * 4, r = rgba[o], g = rgba[o + 1], b = rgba[o + 2];
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), V = mx / 255, S = mx ? (mx - mn) / mx : 0;
-    const wp = (1 - ss(0.10, 0.24, S)) * ss(0.55, 0.80, V);                 // bobot "ini kertas"
-    if (wp <= 0) continue;
-    for (let c = 0; c < 3; c++) {
-      const v = rgba[o + c], bright = Math.min(255, (v - 128) * 1.25 + 128 + 14);   // kecerahan + kontras
-      rgba[o + c] = v + (bright - v) * wp;
+const ss = (lo, hi, x) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+const blurBesar = (src, w, h, r) => blurKotak(blurKotak(blurKotak(src, w, h, r), w, h, r), w, h, r);   // 3x kotak ~ Gaussian
+
+/* Kembalikan piksel berwarna (mask lembut mW) dari `pra` ke `out` untuk gumpalan warna yang TIDAK menyentuh batas foto. */
+function pulihkanWarnaDalam(out, pra, mW, w, h) {
+  const N = w * h, lab = new Uint8Array(N), tumpuk = new Int32Array(N), simpan = new Uint8Array(N);
+  for (let s = 0; s < N; s++) {
+    if (lab[s] || mW[s] <= 0.35) continue;
+    let sp = 0, sentuh = false, n = 0; const isi = []; tumpuk[sp++] = s; lab[s] = 1;
+    while (sp) {
+      const p = tumpuk[--sp]; isi.push(p); n++;
+      const x = p % w, y = (p / w) | 0;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) sentuh = true;
+      if (x > 0 && !lab[p - 1] && mW[p - 1] > 0.35) { lab[p - 1] = 1; tumpuk[sp++] = p - 1; }
+      if (x < w - 1 && !lab[p + 1] && mW[p + 1] > 0.35) { lab[p + 1] = 1; tumpuk[sp++] = p + 1; }
+      if (y > 0 && !lab[p - w] && mW[p - w] > 0.35) { lab[p - w] = 1; tumpuk[sp++] = p - w; }
+      if (y < h - 1 && !lab[p + w] && mW[p + w] > 0.35) { lab[p + w] = 1; tumpuk[sp++] = p + w; }
     }
+    if (!sentuh && n >= 12) for (const p of isi) simpan[p] = 1;
   }
-  return rgba;
+  const f = new Float32Array(N); for (let i = 0; i < N; i++) f[i] = simpan[i];
+  const lebar = blurKotak(f, w, h, 2);                                      // sertakan tepi anti-alias di sekeliling gumpalan
+  for (let i = 0; i < N; i++) if (lebar[i] > 0.001 && mW[i] > 0.02) { const o = i * 4; out[o] = pra[o]; out[o + 1] = pra[o + 1]; out[o + 2] = pra[o + 2]; }
 }
 
-/* Mode WARNA: kertas putih bersih + teks/gambar tajam. */
+/* Mode WARNA ("putih bersih ala WPS + stempel utuh"):
+   1) Pisahkan piksel BERWARNA jenuh (HSV S > ~0,40: stempel biru/merah, logo berwarna) jadi mask lembut.
+   2) Pada kertas + tinta hitam: normalisasi pencahayaan. Latar kertas diperkirakan dengan blur besar yang MENGABAIKAN piksel berwarna
+      dan teks gelap, lalu luminansi dibagi latar itu, diikuti levels + kurva-S: bayangan abu-abu jadi putih murni (#FFFFFF), teks hitam pekat dan tajam.
+   3) Komposit: piksel berwarna dikembalikan di atas kertas putih itu dengan saturasi/kontras sedikit dinaikkan, jadi stempel tidak pernah pudar. */
 export function bersihkan(img, { tepi = true } = {}) {
-  const { width: w, height: h } = img;
-  const dasar = putihkanKertasSaja(putihkan(img), w, h);
-  const L0 = luminansi(dasar, w, h);
-  const hasil = pertajam(dasar, w, h, 1.5, 1);
-  if (tepi) bersihkanTepi(hasil, L0, w, h);
-  return new ImageData(hasil, w, h);
+  const { width: w, height: h, data } = img, N = w * h;
+  const L = new Float32Array(N), warna = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    L[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    warna[i] = ss(0.30, 0.45, mx ? (mx - mn) / mx : 0) * ss(0.10, 0.22, mx / 255);
+  }
+  const wl = blurKotak(warna, w, h, 1), mW = new Float32Array(N);              // tepi mask sedikit dilebarkan agar halo stempel ikut
+  for (let i = 0; i < N; i++) mW[i] = Math.min(1, Math.max(warna[i], wl[i] * 1.6));
+  // iluminasi: rata-rata terbobot piksel kertas saja (tanpa warna, tanpa teks gelap)
+  const R = Math.max(12, Math.round(Math.max(w, h) / 14));
+  const wt = new Float32Array(N), Lw = new Float32Array(N);
+  for (let i = 0; i < N; i++) { wt[i] = 1 - mW[i]; Lw[i] = L[i] * wt[i]; }
+  const num0 = blurBesar(Lw, w, h, R), den0 = blurBesar(wt, w, h, R);
+  for (let i = 0; i < N; i++) { const b0 = den0[i] > 0.02 ? num0[i] / den0[i] : 240; if (L[i] < 0.82 * b0) wt[i] = 0; Lw[i] = L[i] * wt[i]; }
+  const num = blurBesar(Lw, w, h, R), den = blurBesar(wt, w, h, R);
+  const bg = new Float32Array(N);
+  for (let i = 0; i < N; i++) bg[i] = Math.max(60, den[i] > 0.01 ? num[i] / den[i] : (den0[i] > 0.02 ? num0[i] / den0[i] : 240));
+  // levels + kurva-S pada rasio terhadap latar: kertas (rasio ~1) -> 255, teks (rasio kecil) -> 0
+  const abu = new Float32Array(N), norm = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const t = L[i] / bg[i], u = Math.min(1, Math.max(0, (t - 0.52) / (0.90 - 0.52)));
+    abu[i] = 255 * u * u * (3 - 2 * u);
+    norm[i] = Math.min(255, t * 252);
+  }
+  const lembut = blurKotak(blurKotak(abu, w, h, 1), w, h, 1);
+  const out = new Uint8ClampedArray(N * 4);
+  for (let i = 0; i < N; i++) {
+    const g = Math.min(255, Math.max(0, abu[i] + 1.2 * (abu[i] - lembut[i])));   // pertajam teks
+    const m = mW[i], o = i * 4;
+    if (m > 0.004) {
+      const sc = 252 / bg[i], gl = norm[i];
+      for (let c = 0; c < 3; c++) {
+        let v = data[o + c] * sc;
+        v = gl + (v - gl) * 1.2;                                   // saturasi +20%
+        v = (v - 128) * 1.08 + 128;                                // kontras +8%
+        out[o + c] = g + (Math.min(255, Math.max(0, v)) - g) * m;
+      }
+    } else out[o] = out[o + 1] = out[o + 2] = g;
+    out[o + 3] = 255;
+  }
+  if (tepi) {
+    const pra = out.slice();
+    bersihkanTepi(out, norm, w, h);
+    pulihkanWarnaDalam(out, pra, mW, w, h);            // logo/stempel yang berdiri sendiri di dalam halaman jangan ikut terhapus; warna yang menempel ke batas foto (sisa meja) tetap dibuang
+  }
+  return new ImageData(out, w, h);
 }
 
 /* Mode HITAM-PUTIH (seperti mesin scan kantor): teks hitam pekat di atas kertas putih, tepi halus tanpa bergerigi.
@@ -538,7 +591,7 @@ export function luruskanTeks(img, { klem = false } = {}) {      // klem: isi are
 const toBlob = (canvas, q) => new Promise((res) => canvas.toBlob((b) => res(b), "image/jpeg", q));
 
 /* Foto dokumen (File) -> File JPEG A4 tegak & tajam. Gagal -> kembalikan file asli. */
-export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = true, debug = null } = {}) {      // lebar 0 = otomatis (1240..2000 px sesuai resolusi foto); mode: "bw" hitam-putih tajam | "warna"
+export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = true, debug = null, sudut = null } = {}) {      // lebar 0 = otomatis (1240..2000 px sesuai resolusi foto); mode: "bw" hitam-putih tajam | "warna"
   try {
     if (!file || !/^image\//.test(file.type || "") || /heic|heif/i.test(file.type || "")) return file;
     const bmp = await loadBitmap(file);
@@ -555,8 +608,9 @@ export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = tru
     const md = mctx.getImageData(0, 0, sw, sh).data;
     const gray = new Uint8Array(sw * sh);
     for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * md[i * 4] + 0.587 * md[i * 4 + 1] + 0.114 * md[i * 4 + 2];
-    const hit = cariKertas(gray, sw, sh, md);
-    let quad = hit && masukAkal(hit.quad, hit.luas) ? hit.quad : [[0, 0], [1, 0], [1, 1], [0, 1]];   // tak ketemu -> pakai seluruh foto
+    const manual = Array.isArray(sudut) && sudut.length === 4;                    // sudut diatur sendiri lewat editor -> jangan deteksi ulang
+    const hit = manual ? null : cariKertas(gray, sw, sh, md);
+    let quad = manual ? sudut : (hit && masukAkal(hit.quad, hit.luas) ? hit.quad : [[0, 0], [1, 0], [1, 1], [0, 1]]);   // tak ketemu -> pakai seluruh foto
     const cx = quad.reduce((t, q) => t + q[0], 0) / 4, cy = quad.reduce((t, q) => t + q[1], 0) / 4;
     const kk = hit && !hit.penuh ? 0.988 : 1;                                   // masuk sedikit dari tepi kertas: buang sisa latar gelap/bayangan di pinggir
     const pts = quad.map(([x, y]) => [(cx + (x - cx) * kk) * (W - 1), (cy + (y - cy) * kk) * (H - 1)]);
@@ -581,4 +635,21 @@ export async function scanDokumen(file, { lebar = 0, mode = "bw", luruskan = tru
   } catch (e) {
     return file;
   }
+}
+
+
+/* Sudut kertas hasil deteksi otomatis (pecahan 0..1, urut KiAt,KaAt,KaBw,KiBw) untuk posisi awal editor sudut manual. */
+export async function deteksiSudutFoto(file) {
+  try {
+    const bmp = await loadBitmap(file);
+    const W0 = bmp.width || bmp.naturalWidth, H0 = bmp.height || bmp.naturalHeight, ks = Math.min(1, 480 / Math.max(W0, H0));
+    const sw = Math.max(8, Math.round(W0 * ks)), sh = Math.max(8, Math.round(H0 * ks));
+    const c = document.createElement("canvas"); c.width = sw; c.height = sh;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(bmp, 0, 0, sw, sh);
+    const md = x.getImageData(0, 0, sw, sh).data, gray = new Uint8Array(sw * sh);
+    for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * md[i * 4] + 0.587 * md[i * 4 + 1] + 0.114 * md[i * 4 + 2];
+    const hit = cariKertas(gray, sw, sh, md);
+    if (hit && masukAkal(hit.quad, hit.luas)) return { quad: hit.quad, otomatis: true };
+  } catch (e) { /* jatuh ke bingkai bawaan */ }
+  return { quad: [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]], otomatis: false };
 }
