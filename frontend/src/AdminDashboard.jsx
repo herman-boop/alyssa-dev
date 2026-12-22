@@ -2772,16 +2772,18 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
   const kirimBerkas = async (files) => {
     if (!files?.length) return;
     setKirimBerkasBusy(true);
-    let ok = 0;
+    let ok = 0, histGagal = 0;
     try {
       for (const f of Array.from(files)) {
         const fd = new FormData();
         fd.append("file", f);
         fd.append("label", "Scan");
-        await axios.post(`${API}/orders/${order.order_id}/attachment`, fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
+        const res = await axios.post(`${API}/orders/${order.order_id}/attachment`, fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
         ok++;
+        // Catat juga ke Histori Dokumen (tab "Scan / BASTK"); nama pelanggan, entitas, nopol diambil server dari pesanan ini.
+        try { await axios.post(`${API}/admin/doc-history/scan`, { order_id: order.order_id, url: res.data && res.data.url }, { headers }); } catch (e) { histGagal++; }
       }
-      alert(`${ok} berkas tersimpan di pesanan ${order.order_id}`);
+      alert(`${ok} berkas tersimpan di pesanan ${order.order_id}${histGagal ? `\n(${histGagal} berkas belum tercatat di Histori Dokumen, tapi sudah terlampir di Berkas pesanan)` : " dan tercatat di Histori Dokumen"}`);
     } catch (e) { alert(`Gagal upload berkas${ok ? ` (${ok} berkas sudah tersimpan)` : ""}: ${e?.response?.data?.detail || "cek koneksi lalu coba lagi"}`); }
     setKirimBerkasBusy(false);
     onReload();
@@ -5545,6 +5547,7 @@ const DOC_HIST_FILTERS = [
   { key: "permohonan_bayar", label: "Surat Permohonan" },
   { key: "jadwal", label: "Jadwal Pengiriman" },
   { key: "jadwal_gabungan", label: "Jadwal Gabungan" },
+  { key: "scan", label: "Scan / BASTK" },
   { key: "__pricelist", label: "💰 Daftar Harga" },
 ];
 const DOC_HIST_BADGE = {
@@ -5554,6 +5557,7 @@ const DOC_HIST_BADGE = {
   permohonan_bayar: { txt: "Surat Permohonan", bg: "rgba(238,130,200,0.18)", fg: "#f3a6dc" },
   jadwal: { txt: "Jadwal", bg: "rgba(51,181,124,0.18)", fg: "#7ee0af" },
   jadwal_gabungan: { txt: "Jadwal Gabungan", bg: "rgba(201,151,58,0.20)", fg: "#e6c375" },
+  scan: { txt: "Scan / BASTK", bg: "rgba(45,212,191,0.18)", fg: "#5eead4" },
 };
 
 /* ── Terima Pembayaran per Faktur ──
@@ -6158,7 +6162,7 @@ function HistoriDokumen({ headers }) {
   const nk = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const searchBlob = (rec) => nk([
     rec.no_dokumen, rec.meta && rec.meta.no_invoice, rec.customer, rec.meta && rec.meta.customer_nama,
-    rec.judul, (rec.order_ids || []).join(" "), poOfRec(rec),
+    rec.judul, (rec.order_ids || []).join(" "), poOfRec(rec), rec.meta && rec.meta.nopol, rec.meta && rec.meta.no_rangka, rec.meta && rec.meta.file_name,
   ].filter(Boolean).join(" "));
   // Daftar pelanggan unik (nama beda titik/spasi dianggap satu) untuk dropdown.
   const custOptions = useMemo(() => {
@@ -6308,6 +6312,7 @@ function HistoriDokumen({ headers }) {
     rec.jenis === "invoice" ? `${(rec.lines || []).length} baris`
       : rec.jenis === "penawaran" ? `${rec.meta?.jumlah_rute ?? (rec.units || []).length} rute · ${rec.meta?.mode === "draft" ? "Opsi Harga" : "Resmi"}`
       : rec.jenis === "permohonan_bayar" ? `Rp ${(Number(rec.meta?.nominal) || 0).toLocaleString("id-ID")} · Inv ${rec.meta?.invoice_no || "-"}`
+      : rec.jenis === "scan" ? `${rec.meta?.file_name || "berkas"}${rec.meta?.nopol ? ` · ${rec.meta.nopol}` : ""}`
       : `${(rec.units || []).length} unit`;
 
   return (
@@ -6442,7 +6447,15 @@ function HistoriDokumen({ headers }) {
                   {rec.jenis === "invoice" && (
                     <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={async () => { let full = rec; try { const r = await axios.get(`${API}/admin/doc-history/${rec.id}`, { headers }); if (r.data) full = r.data; } catch {} setEditRec(full); }} title="Edit / Tambah Unit" data-testid="dochist-edit">✏️ Edit</button>
                   )}
-                  <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => reprint(rec)} title="Cetak ulang (dengan TTD/stempel kalau terpasang)" data-testid="dochist-print">🖨️ Cetak</button>
+                  {rec.jenis === "scan" && rec.meta?.file_url && (
+                    <a className="adm-btn adm-btn-ghost adm-dochist-btn" href={rec.meta.file_url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }} title="Buka berkas scan" data-testid="dochist-scan-buka">📄 Buka</a>
+                  )}
+                  {rec.jenis === "scan" && rec.meta?.file_url && (
+                    <a className="adm-btn adm-btn-ghost adm-dochist-btn" href={rec.meta.file_url} download={rec.meta.file_name || "scan.pdf"} style={{ textDecoration: "none" }} title="Unduh berkas scan" data-testid="dochist-scan-unduh">📥 Unduh</a>
+                  )}
+                  {rec.jenis !== "scan" && (
+                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => reprint(rec)} title="Cetak ulang (dengan TTD/stempel kalau terpasang)" data-testid="dochist-print">🖨️ Cetak</button>
+                  )}
                   {rec.jenis === "invoice" && (
                     <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => reprint(rec, { dotmatrix: true })} title="Lihat / cetak format dot matrix (seperti Jurnal Mekari)" data-testid="dochist-dotmatrix">🔲 Dot Matrix</button>
                   )}

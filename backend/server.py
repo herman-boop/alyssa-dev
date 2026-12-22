@@ -1396,7 +1396,7 @@ async def delete_custom_vehicle_type(body: VehicleTypeDeleteBody):
 # Arsip tiap dokumen yang dicetak admin (Invoice, Jadwal per-PO, Jadwal
 # Gabungan). Menyimpan snapshot lengkap (meta + units/lines) supaya bisa
 # dicetak ulang persis, plus tombol hapus. Fire-and-forget dari frontend.
-DOC_JENIS = {"jadwal_gabungan", "jadwal", "invoice", "supplier", "penawaran", "permohonan_bayar"}
+DOC_JENIS = {"jadwal_gabungan", "jadwal", "invoice", "supplier", "penawaran", "permohonan_bayar", "scan"}
 DOC_JENIS_LABEL = {
     "jadwal_gabungan": "Jadwal Gabungan",
     "jadwal": "Jadwal Pengiriman",
@@ -1404,6 +1404,7 @@ DOC_JENIS_LABEL = {
     "supplier": "Rekap Supplier",
     "penawaran": "Penawaran Harga",
     "permohonan_bayar": "Surat Permohonan Pembayaran",
+    "scan": "Scan / BASTK",
 }
 
 
@@ -1438,6 +1439,7 @@ async def list_doc_history(jenis: Optional[str] = None, limit: int = 300):
         "meta.ttdNama": 1, "meta.ttdJabatan": 1, "meta.entity_id": 1,
         "meta.jumlah_rute": 1, "meta.mode": 1, "meta.template": 1, "meta.grand_total": 1,   # penawaran
         "meta.nominal": 1, "meta.invoice_no": 1,   # surat permohonan pembayaran (ringan)
+        "meta.nopol": 1, "meta.no_rangka": 1, "meta.file_url": 1, "meta.file_name": 1, "meta.file_tipe": 1, "meta.tanggal_upload": 1,   # scan / BASTK (ringan)
         "payments": 1,   # pembayaran customer per faktur (ringan: id/tanggal/metode/nominal)
     }
     items = []
@@ -1607,6 +1609,30 @@ async def doc_history_pricelist(limit: int = 5000):
          "meta.tanggalInvoice": 1, "meta.tipe": 1, "meta.asal_kota": 1, "meta.tujuan_kota": 1,
          "meta.customer_nama": 1, "meta.no_invoice": 1}).allow_disk_use(True)]
     return {"items": pricelist_jual.rows_from_invoices(invoices, max(1, min(20000, limit)))}
+
+
+class ScanHistoriBody(BaseModel):
+    order_id: str
+    url: str
+
+
+@api_router.post("/admin/doc-history/scan", dependencies=[Depends(require_admin_pin)])
+async def catat_histori_scan(body: ScanHistoriBody):
+    """Catat berkas hasil Scan Dokumen (yang sudah terlampir di order.attachments) ke Histori Dokumen.
+    Nama pelanggan, entitas, nopol, no. rangka diambil dari PESANAN di server, bukan dari input. Idempotent per berkas."""
+    import histori_scan
+    order = await db.orders.find_one({"order_id": body.order_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(404, "Order tidak ditemukan")
+    lamp = histori_scan.lampiran_order(order, body.url)
+    if not lamp:
+        raise HTTPException(400, "Berkas itu tidak terlampir di order ini")
+    ada = await db.doc_history.find_one({"jenis": "scan", "meta.order_id": body.order_id, "meta.file_url": body.url}, {"_id": 0, "id": 1})
+    if ada:
+        return {"ok": True, "id": ada["id"], "sudah_ada": True}
+    doc = histori_scan.bangun_record(order, lamp, datetime.now(timezone.utc).isoformat())
+    await db.doc_history.insert_one(doc)
+    return {"ok": True, "id": doc["id"], "sudah_ada": False}
 
 
 @api_router.post("/admin/doc-history", dependencies=[Depends(require_admin_pin)])
