@@ -84,3 +84,37 @@ def test_endpoint_tolak_order_atau_url_salah(client):
 
 def test_jenis_scan_terdaftar_di_daftar_dokumen():
     assert "scan" in server.DOC_JENIS and server.DOC_JENIS_LABEL["scan"] == "Scan / BASTK"
+
+
+# ── impor berkas lama ──
+def test_kandidat_impor_hanya_label_scan_dan_belum_tercatat():
+    o1 = {"order_id": "A", "attachments": [{"url": "u1", "label": "Scan"}, {"url": "u2", "label": "scan"}, {"url": "u3", "label": "Dari pelanggan"}, {"url": "u4", "label": ""}, {"label": "Scan"}]}
+    o2 = {"order_id": "B", "attachments": [{"url": "u1", "label": "Scan"}]}
+    k = hs.kandidat_impor([o1, o2], {("A", "u2")})
+    assert [(o["order_id"], a["url"]) for o, a in k] == [("A", "u1"), ("B", "u1")]   # u2 sudah tercatat, label lain & tanpa url dilewati
+
+
+class _ColImpor(_Col):
+    def find(self, filt=None, proj=None):
+        store = self.store
+        class _Cur:
+            def limit(self, n): return self
+            def __aiter__(self):
+                async def gen():
+                    for d in store: yield d
+                return gen()
+        return _Cur()
+
+
+def test_endpoint_impor_dry_run_lalu_nyata_idempotent(monkeypatch):
+    db = _DB(); db.orders = _ColImpor([dict(ORDER)]); db.doc_history = _ColImpor([])
+    monkeypatch.setattr(server, "db", db); c = TestClient(server.app)
+    r = c.post("/api/admin/doc-history/scan-impor")                        # default: dry-run
+    assert r.json()["dry_run"] is True and r.json()["kandidat"] == 1 and db.doc_history.store == []
+    assert r.json()["contoh"][0]["pelanggan"] == "PT FEDERAL INTERNATIONAL FINANCE"
+    r = c.post("/api/admin/doc-history/scan-impor?dry_run=false")
+    assert r.json()["diimpor"] == 1 and len(db.doc_history.store) == 1
+    rec = db.doc_history.store[0]
+    assert rec["created_at"] == "2026-12-22T11:00:00+00:00" and rec["meta"]["file_url"] == URL      # tanggal = tanggal upload asli
+    r = c.post("/api/admin/doc-history/scan-impor?dry_run=false")                                     # jalan lagi: tidak dobel
+    assert r.json()["diimpor"] == 0 and len(db.doc_history.store) == 1
