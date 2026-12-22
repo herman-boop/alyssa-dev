@@ -118,6 +118,24 @@ export function cariKertas(gray0, w, h, rgba) {
     else if (x > w * 0.3 && x < w * 0.7 && y > h * 0.3 && y < h * 0.7) center.push(gray[y * w + x]);
   }
   const mc = med(center), mr = med(ring);
+  // Saturasi HSV (di-blur besar dulu): kertas putih/abu-abu rendah, meja kayu/kain berwarna tinggi. Dipakai hanya bila latar jelas lebih "berwarna"
+  // dari pusat foto; teks kecil (cap tanggal/lokasi) & serat kayu sudah dilebur blur sehingga tidak membelokkan tepi.
+  let satMask = null;
+  if (rgba) {
+    const sat = new Uint8Array(w * h);
+    for (let i = 0; i < sat.length; i++) { const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2], mx = Math.max(r, g, b); sat[i] = mx ? ((mx - Math.min(r, g, b)) / mx) * 255 : 0; }
+    const satB = haluskan(sat, w, h, 4);
+    const sc = [], sr = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x < rt || y < rt || x >= w - rt || y >= h - rt) sr.push(satB[y * w + x]);
+      else if (x > w * 0.3 && x < w * 0.7 && y > h * 0.3 && y < h * 0.7) sc.push(satB[y * w + x]);
+    }
+    const msc = med(sc), msr = med(sr);
+    if (msr - msc > 0.12 * 255) {
+      const tS = msc + Math.max(0.10 * 255, (msr - msc) * 0.5);
+      satMask = new Uint8Array(w * h); for (let i = 0; i < satMask.length; i++) satMask[i] = satB[i] <= tS ? 1 : 0;
+    }
+  }
   const mirip = ring.filter((v) => Math.abs(v - mc) <= 45).length / ring.length;
   // Tepi foto mirip pusat -> kertas memenuhi bingkai (tak ada latar): pakai seluruh foto, jangan tebak sudut.
   if (mirip >= 0.65) return { quad: [[0, 0], [1, 0], [1, 1], [0, 1]], luas: 1, penuh: true };
@@ -125,6 +143,7 @@ export function cariKertas(gray0, w, h, rgba) {
   const terang = mc >= mr;                                   // kertas biasanya lebih terang dari meja, tapi dukung sebaliknya
   let mask = new Uint8Array(w * h);
   for (let i = 0; i < mask.length; i++) mask[i] = (terang ? gray[i] > th : gray[i] <= th) ? 1 : 0;
+  if (satMask && terang) for (let i = 0; i < mask.length; i++) if (!satMask[i]) mask[i] = 0;       // buang piksel berwarna jenuh (meja kayu) dari kandidat kertas
   // Syarat warna: kertas punya warna (kromatisitas) seperti kertas di tengah foto; kain/meja terang tapi beda warna (mis. denim biru) dibuang.
   if (rgba && terang) {
     const cr = [], cb = [];
@@ -143,7 +162,7 @@ export function cariKertas(gray0, w, h, rgba) {
   }
   mask = close(mask, w, h, Math.max(2, Math.round(Math.min(w, h) / 60)));
   { const inv = new Uint8Array(w * h); for (let i = 0; i < inv.length; i++) inv[i] = mask[i] ? 0 : 1;      // buka: buang tonjolan tipis (selip kertas kecil, bayangan)
-    const c2 = close(inv, w, h, Math.max(2, Math.round(Math.min(w, h) / 80))); for (let i = 0; i < mask.length; i++) mask[i] = c2[i] ? 0 : 1; }
+    const c2 = close(inv, w, h, Math.max(2, Math.round(Math.min(w, h) / 26))); for (let i = 0; i < mask.length; i++) mask[i] = c2[i] ? 0 : 1; }
   const comp = terbesar(mask, w, h);
   if (!comp) return null;
   const luas = comp.area / (w * h);
@@ -213,10 +232,11 @@ function luasQuad(q) { let a = 0; for (let i = 0; i < 4; i++) { const [x1, y1] =
 /* Kualitas sudut: konveks & tidak melenceng (jaga dari sudut ngaco). */
 function masukAkal(q, luasMask) {
   const a = luasQuad(q);
-  if (a < 0.15) return false;
+  if (a < 0.30) return false;                                  // kertas harus memenuhi minimal 30% foto
   if (a < luasMask * 0.6) return false;
   const rasio = (() => { const d = (p, r) => Math.hypot(p[0] - r[0], p[1] - r[1]); const wd = (d(q[0], q[1]) + d(q[3], q[2])) / 2, ht = (d(q[0], q[3]) + d(q[1], q[2])) / 2; return ht > 0 ? wd / ht : 0; })();
-  return rasio > 0.25 && rasio < 4;
+  const rr = rasio >= 1 ? rasio : 1 / Math.max(rasio, 1e-6);       // sisi panjang / sisi pendek, harus mirip kertas (A4 1,41 | F4 1,5), bukan kotak ngawur
+  return rr >= 1.15 && rr <= 2.1;
 }
 
 /* Warp perspektif quad(piksel) -> kanvas outW x outH (bilinear). Mengembalikan ImageData. */
@@ -307,10 +327,27 @@ function pertajam(rgba, w, h, amount, r) {
   return res;
 }
 
+/* Naikkan kecerahan & kontras HANYA pada piksel kertas (saturasi HSV rendah DAN terang). Piksel bersaturasi tinggi (stempel biru/merah)
+   dan piksel gelap (teks, tanda tangan) tidak disentuh, jadi tetap pekat. Transisi mulus (bobot 0..1), tanpa ambang keras. */
+export function putihkanKertasSaja(rgba, w, h) {
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4, r = rgba[o], g = rgba[o + 1], b = rgba[o + 2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), V = mx / 255, S = mx ? (mx - mn) / mx : 0;
+    const wp = (1 - ss(0.10, 0.24, S)) * ss(0.55, 0.80, V);                 // bobot "ini kertas"
+    if (wp <= 0) continue;
+    for (let c = 0; c < 3; c++) {
+      const v = rgba[o + c], bright = Math.min(255, (v - 128) * 1.25 + 128 + 14);   // kecerahan + kontras
+      rgba[o + c] = v + (bright - v) * wp;
+    }
+  }
+  return rgba;
+}
+
 /* Mode WARNA: kertas putih bersih + teks/gambar tajam. */
 export function bersihkan(img, { tepi = true } = {}) {
   const { width: w, height: h } = img;
-  const dasar = putihkan(img);
+  const dasar = putihkanKertasSaja(putihkan(img), w, h);
   const L0 = luminansi(dasar, w, h);
   const hasil = pertajam(dasar, w, h, 1.5, 1);
   if (tepi) bersihkanTepi(hasil, L0, w, h);
