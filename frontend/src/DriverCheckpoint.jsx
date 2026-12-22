@@ -121,14 +121,12 @@ export function detectDocQuad(data, w, h) {
   const n = w * h;
   const g = new Uint8Array(n);
   for (let i = 0, p = 0; p < n; i += 4, p++) g[p] = (299 * data[i] + 587 * data[i + 1] + 114 * data[i + 2]) / 1000;
-  // blur kotak 3x3 sederhana: buang bintik/noise sebelum ambang
-  const bl = new Uint8Array(n);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let sum = 0, c = 0;
-    for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; sum += g[yy * w + xx]; c++; } }
-    bl[y * w + x] = sum / c;
-  }
+  // blur kotak 3x3 (dipisah horizontal/vertikal): buang bintik/noise sebelum ambang
+  const tmp = new Uint16Array(n), bl = new Uint8Array(n);
+  for (let y = 0; y < h; y++) { const o = y * w;
+    for (let x = 0; x < w; x++) { const xl = x > 0 ? x - 1 : 0, xr = x < w - 1 ? x + 1 : w - 1; tmp[o + x] = g[o + xl] + g[o + x] + g[o + xr]; } }
+  for (let y = 0; y < h; y++) { const yu = (y > 0 ? y - 1 : 0) * w, yc = y * w, yd = (y < h - 1 ? y + 1 : h - 1) * w;
+    for (let x = 0; x < w; x++) bl[yc + x] = (tmp[yu + x] + tmp[yc + x] + tmp[yd + x]) / 9; }
   // ambang Otsu
   const hist = new Float64Array(256);
   for (let p = 0; p < n; p++) hist[bl[p]]++;
@@ -142,22 +140,46 @@ export function detectDocQuad(data, w, h) {
     const v = wB * wF * (mB - mF) * (mB - mF);
     if (v > best) { best = v; thr = t; }
   }
+  // topeng terang, lalu "opening" (erosi -> dilasi) lewat integral image: memutus jembatan
+  // tipis (pantulan cahaya, tepi kursi) yang menempel ke kertas supaya sudutnya tidak tertarik
+  const mask = new Uint8Array(n);
+  for (let p = 0; p < n; p++) mask[p] = bl[p] > thr ? 1 : 0;
+  const rad = Math.max(2, Math.round(Math.min(w, h) * 0.02));
+  const X0 = new Int32Array(w), X1 = new Int32Array(w);
+  for (let x = 0; x < w; x++) { X0[x] = Math.max(0, x - rad); X1[x] = Math.min(w - 1, x + rad); }
+  // full=true: erosi (semua tetangga terang); full=false: dilasi (ada tetangga terang)
+  const boxFilter = (src, dst, full) => {
+    const W1 = w + 1, I = new Int32Array(W1 * (h + 1));
+    for (let y = 0; y < h; y++) { let rs = 0; for (let x = 0; x < w; x++) { rs += src[y * w + x]; I[(y + 1) * W1 + x + 1] = I[y * W1 + x + 1] + rs; } }
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - rad), y1 = Math.min(h - 1, y + rad), r0 = y0 * W1, r1 = (y1 + 1) * W1, hh = y1 - y0 + 1;
+      for (let x = 0; x < w; x++) {
+        const x0 = X0[x], x1 = X1[x];
+        const sum = I[r1 + x1 + 1] - I[r0 + x1 + 1] - I[r1 + x0] + I[r0 + x0];
+        dst[y * w + x] = full ? (sum === hh * (x1 - x0 + 1) ? 1 : 0) : (sum > 0 ? 1 : 0);
+      }
+    }
+  };
+  const er = new Uint8Array(n), opened = new Uint8Array(n);
+  boxFilter(mask, er, true);
+  boxFilter(er, opened, false);
+  for (let p = 0; p < n; p++) mask[p] = opened[p] & mask[p];
   // komponen terang terbesar (4-tetangga, antrian Int32Array)
   const lab = new Int32Array(n);
   const q = new Int32Array(n);
   let bestLab = 0, bestSize = 0, curLab = 0, bestBox = null;
   for (let start = 0; start < n; start++) {
-    if (lab[start] || bl[start] <= thr) continue;
+    if (lab[start] || !mask[start]) continue;
     curLab++;
     let qh = 0, qt = 0, size = 0;
     q[qt++] = start; lab[start] = curLab;
     while (qh < qt) {
       const p = q[qh++]; size++;
       const x = p % w, y = (p / w) | 0;
-      if (x > 0 && !lab[p - 1] && bl[p - 1] > thr) { lab[p - 1] = curLab; q[qt++] = p - 1; }
-      if (x < w - 1 && !lab[p + 1] && bl[p + 1] > thr) { lab[p + 1] = curLab; q[qt++] = p + 1; }
-      if (y > 0 && !lab[p - w] && bl[p - w] > thr) { lab[p - w] = curLab; q[qt++] = p - w; }
-      if (y < h - 1 && !lab[p + w] && bl[p + w] > thr) { lab[p + w] = curLab; q[qt++] = p + w; }
+      if (x > 0 && !lab[p - 1] && mask[p - 1]) { lab[p - 1] = curLab; q[qt++] = p - 1; }
+      if (x < w - 1 && !lab[p + 1] && mask[p + 1]) { lab[p + 1] = curLab; q[qt++] = p + 1; }
+      if (y > 0 && !lab[p - w] && mask[p - w]) { lab[p - w] = curLab; q[qt++] = p - w; }
+      if (y < h - 1 && !lab[p + w] && mask[p + w]) { lab[p + w] = curLab; q[qt++] = p + w; }
     }
     if (size > bestSize) { bestSize = size; bestLab = curLab; }
   }
@@ -380,6 +402,61 @@ function magicEnhance(canvas) {
   return canvas;
 }
 
+/* MAGIC versi cepat: hasil sama dengan flattenBackground -> magicEnhance -> unsharpMask,
+   tapi tanpa Math.pow per piksel (tabel LUT 256 nilai) dan dengan lebih sedikit bolak-balik
+   getImageData/putImageData. Di HP kelas menengah ini kira-kira 2x lebih cepat. */
+function enhanceMagicFast(canvas, amount) {
+  const w = canvas.width, h = canvas.height;
+  const ctx = canvas.getContext("2d");
+  const id = ctx.getImageData(0, 0, w, h), d = id.data, total = d.length / 4;
+  // 1) ratakan pencahayaan: bagi dengan latar yang di-blur (kanvas kecil -> dibesarkan GPU)
+  const bw = Math.max(8, Math.round(w / 24)), bh = Math.max(8, Math.round(h / 24));
+  const small = document.createElement("canvas"); small.width = bw; small.height = bh;
+  const sctx = small.getContext("2d");
+  sctx.filter = "blur(2px)";
+  sctx.drawImage(canvas, 0, 0, bw, bh);
+  const bgCanvas = document.createElement("canvas"); bgCanvas.width = w; bgCanvas.height = h;
+  const bgCtx = bgCanvas.getContext("2d");
+  bgCtx.imageSmoothingEnabled = true;
+  bgCtx.drawImage(small, 0, 0, w, h);
+  const bgData = bgCtx.getImageData(0, 0, w, h).data;
+  const recip = new Float32Array(256);
+  for (let b = 0; b < 256; b++) recip[b] = 238 / Math.max(20, b);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = d[i] * recip[bgData[i]]; d[i + 1] = d[i + 1] * recip[bgData[i + 1]]; d[i + 2] = d[i + 2] * recip[bgData[i + 2]];
+    const l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+    hist[l < 0 ? 0 : l > 255 ? 255 : l]++;
+  }
+  // 2) titik putih -> gain, lalu gamma + kontras lewat tabel
+  let acc = 0, wp = 200;
+  for (let l = 255; l >= 0; l--) { acc += hist[l]; if (acc > total * 0.18) { wp = l; break; } }
+  const gain = 255 / Math.max(150, wp);
+  const lut = new Uint8ClampedArray(256);
+  for (let v0 = 0; v0 < 256; v0++) {
+    let v = (v0 * gain) / 255;
+    v = Math.pow(v, 0.80);
+    v = (v - 0.5) * 1.22 + 0.5;
+    lut[v0] = v * 255;
+  }
+  for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  ctx.putImageData(id, 0, 0);
+  // 3) pertajam ringan (unsharp mask); data asli sudah di tangan, cukup baca versi blur
+  const blurCanvas = document.createElement("canvas"); blurCanvas.width = w; blurCanvas.height = h;
+  const bctx = blurCanvas.getContext("2d");
+  bctx.filter = "blur(1.2px)";
+  bctx.drawImage(canvas, 0, 0);
+  const bd = bctx.getImageData(0, 0, w, h).data;
+  for (let i = 0; i < d.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const v = d[i + c] + amount * (d[i + c] - bd[i + c]);
+      d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  ctx.putImageData(id, 0, 0);
+  return canvas;
+}
+
 /* AUTO WHITE-BALANCE — netralin semburat warna (kuning/hangat) dari cahaya/meja
    biar kertas jadi putih natural TAPI warna asli stempel/TTD/coretan tetap jujur.
    Caranya: cari "warna kertas" = rata2 per-channel dari piksel paling terang
@@ -583,10 +660,11 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   // 4 sudut bebas (quad) dlm fraksi 0..1
   const [corners, setCorners] = useState({ tl: { x: 0.06, y: 0.06 }, tr: { x: 0.94, y: 0.06 }, br: { x: 0.94, y: 0.94 }, bl: { x: 0.06, y: 0.94 } });
   const [busy, setBusy] = useState(false);
-    const [mode, setMode] = useState("magic"); // color | bw | magic
+  const [mode, setMode] = useState("magic"); // color | bw | magic
   const [bright, setBright] = useState(55); // 0..100
   const [sharp, setSharp] = useState(50);   // 0..100
   const [hint, setHint] = useState("");
+  const [loupe, setLoupe] = useState(null); // kaca pembesar saat geser sudut: { fx, fy }
   const [work, setWork] = useState({ url, file }); // gambar kerja (bisa dirotate)
   const [review, setReview] = useState(null); // { url, file } — hasil scan, nunggu konfirmasi user sblm upload
   const drag = useRef(null);
@@ -606,7 +684,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
     (async () => {
       const det = await autoDetect();
       if (!alive) return;
-      if (det) { setHint("✓ Tepi terdeteksi — memproses scan…"); doScan(det); }
+      if (det) { setHint("✓ Tepi terdeteksi — memproses scan…"); try { navigator.vibrate && navigator.vibrate(18); } catch {} doScan(det); }
       else setHint("Geser 4 sudut ke tepi dokumen, atau tap Otomatis");
     })();
     return () => { alive = false; };
@@ -651,8 +729,9 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
     fx = Math.min(1, Math.max(0, fx)); fy = Math.min(1, Math.max(0, fy));
     const key = drag.current;
     setCorners((c) => ({ ...c, [key]: { x: fx, y: fy } }));
+    setLoupe({ fx, fy });
   };
-  const end = () => { drag.current = null; };
+  const end = () => { drag.current = null; setLoupe(null); };
 
   const rotate90 = async () => {
     setBusy(true);
@@ -708,6 +787,8 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
 
   const doScan = async (cornersOverride) => {
     setBusy(true);
+    // beri browser satu frame untuk menggambar animasi pemindai sebelum kerja piksel yang berat
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     try {
       const cc = cornersOverride || corners;
       const img = await loadImg(work.url);
@@ -720,7 +801,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
       let outW = Math.round(Math.max(dist(p.tl, p.tr), dist(p.bl, p.br)));
       let outH = Math.round(Math.max(dist(p.tl, p.bl), dist(p.tr, p.br)));
       // Jaga resolusi cukup tinggi tapi tidak kebablasan (target sisi panjang <= 2800px).
-      const MAXSIDE = 2800, longest = Math.max(outW, outH);
+      const MAXSIDE = 2400, longest = Math.max(outW, outH);
       if (longest > MAXSIDE) { const s = MAXSIDE / longest; outW = Math.round(outW * s); outH = Math.round(outH * s); }
       outW = Math.max(1, outW); outH = Math.max(1, outH);
       let canvas;
@@ -737,7 +818,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
         canvas.getContext("2d").drawImage(img, x0, y0, cw, ch, 0, 0, cw, ch);
       }
       // Ratakan pencahayaan (hilangkan bayangan) dulu -> baru enhancement per-mode.
-      try { flattenBackground(canvas); } catch {}
+      if (mode !== "magic") { try { flattenBackground(canvas); } catch {} }
       let finalCanvas;
       if (mode === "bw") {
         // B&W ala fotokopi: threshold adaptif (kertas putih, teks hitam).
@@ -746,8 +827,8 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
         finalCanvas = canvas;
       } else if (mode === "magic") {
         // MAGIC (default): kertas putih bersih + teks tegas ala Lens.
-        try { magicEnhance(canvas); } catch {}
-        try { unsharpMask(canvas, 0.7); } catch {}
+        try { enhanceMagicFast(canvas, 0.7); }
+        catch { try { flattenBackground(canvas); magicEnhance(canvas); unsharpMask(canvas, 0.7); } catch {} }
         finalCanvas = canvas;
       } else {
         // Warna: kertas putih natural + WARNA ASLI (stempel/TTD/coretan jujur).
@@ -764,6 +845,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
       const blob = await new Promise((r) => finalCanvas.toBlob(r, "image/jpeg", 0.92));
       const out = blob ? new File([blob], baseName + "_scan.jpg", { type: "image/jpeg" }) : file;
       setReview({ url: URL.createObjectURL(out), file: out, isPdf: false });
+      try { navigator.vibrate && navigator.vibrate(12); } catch {}
       // Jangan langsung upload -- tampilin hasilnya dulu, biar user bisa cek/edit ulang
       // sebelum beneran dikirim (matching Office Lens/CamScanner-style review step).
     } catch { setReview({ url: URL.createObjectURL(file), file, isPdf: false }); }
@@ -771,11 +853,35 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   };
 
   const H = (key) => (
-    <div onMouseDown={(e) => { e.preventDefault(); drag.current = key; }}
-      onTouchStart={() => { drag.current = key; }}
-      style={{ position: "absolute", width: 30, height: 30, marginLeft: -15, marginTop: -15, borderRadius: "50%", background: "#EF9F27", border: "3px solid #fff", boxShadow: "0 0 6px rgba(0,0,0,.7)", touchAction: "none", cursor: "grab", left: `${corners[key].x * 100}%`, top: `${corners[key].y * 100}%` }} />
+    <div onMouseDown={(e) => { e.preventDefault(); drag.current = key; setLoupe({ fx: corners[key].x, fy: corners[key].y }); }}
+      onTouchStart={() => { drag.current = key; setLoupe({ fx: corners[key].x, fy: corners[key].y }); }}
+      style={{ position: "absolute", width: 34, height: 34, marginLeft: -17, marginTop: -17, borderRadius: "50%", background: "rgba(239,159,39,.28)", border: "2.5px solid #fff", boxShadow: "0 0 0 1.5px rgba(239,159,39,.95), 0 3px 10px rgba(0,0,0,.55)", touchAction: "none", cursor: "grab", display: "flex", alignItems: "center", justifyContent: "center", left: `${corners[key].x * 100}%`, top: `${corners[key].y * 100}%` }}>
+      <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff" }} />
+    </div>
   );
   const poly = `${corners.tl.x * 100},${corners.tl.y * 100} ${corners.tr.x * 100},${corners.tr.y * 100} ${corners.br.x * 100},${corners.br.y * 100} ${corners.bl.x * 100},${corners.bl.y * 100}`;
+  const polyClip = ["tl", "tr", "br", "bl"].map((k) => `${corners[k].x * 100}% ${corners[k].y * 100}%`).join(",");
+  // Kaca pembesar: lingkaran 2.6x di atas jari (atau di bawah kalau mepet atas)
+  const renderLoupe = () => {
+    if (!loupe || !imgRef.current) return null;
+    const r = imgRef.current.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const Z = 2.6, S = 104;
+    const px = loupe.fx * r.width, py = loupe.fy * r.height;
+    const left = Math.min(Math.max(px - S / 2, 0), Math.max(0, r.width - S));
+    let top = py - S - 38; if (top < 0) top = py + 38;
+    top = Math.min(Math.max(top, 0), Math.max(0, r.height - S));
+    return (
+      <div style={{ position: "absolute", left, top, width: S, height: S, borderRadius: "50%", overflow: "hidden", pointerEvents: "none", zIndex: 5,
+        border: "2.5px solid #fff", boxShadow: "0 0 0 1.5px #EF9F27, 0 8px 24px rgba(0,0,0,.6)",
+        backgroundImage: `url(${work.url})`, backgroundRepeat: "no-repeat", backgroundColor: "#000",
+        backgroundSize: `${r.width * Z}px ${r.height * Z}px`,
+        backgroundPosition: `${S / 2 - px * Z}px ${S / 2 - py * Z}px`, filter: filterStr }}>
+        <div style={{ position: "absolute", left: S / 2 - 0.5, top: 10, bottom: 10, width: 1, background: "rgba(255,255,255,.55)" }} />
+        <div style={{ position: "absolute", top: S / 2 - 0.5, left: 10, right: 10, height: 1, background: "rgba(255,255,255,.55)" }} />
+      </div>
+    );
+  };
   const modeBtn = (m, lbl) => (
     <button onClick={() => setMode(m)} disabled={busy}
       style={{ flex: 1, padding: "7px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer",
@@ -786,8 +892,10 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   if (review) {
     return (
       <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.94)", zIndex: 9999, display: "flex", flexDirection: "column", padding: 12 }}>
-        <div style={{ color: "#fff", textAlign: "center", fontWeight: 800, fontSize: 13, padding: "4px 0 10px" }}>
-          {review.isPdf ? "✓ Dokumen PDF Siap — Cek dulu sebelum dikirim" : "✓ Hasil Scan — Cek dulu sebelum dipakai"}
+        <div style={{ display: "flex", justifyContent: "center", padding: "2px 0 12px" }}>
+          <div style={{ padding: "7px 16px", borderRadius: 999, background: "rgba(46,160,67,.16)", border: "1px solid rgba(63,185,80,.45)", color: "#7ee787", fontWeight: 800, fontSize: 12.5 }}>
+            {review.isPdf ? "✓ Dokumen PDF Siap — Cek dulu sebelum dikirim" : "✓ Hasil Scan — Cek dulu sebelum dipakai"}
+          </div>
         </div>
         <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {review.isPdf
@@ -795,7 +903,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
             : <img src={review.url} alt="hasil scan" style={{ maxWidth: "100%", maxHeight: "72vh", display: "block", borderRadius: 6 }} />}
         </div>
         <div style={{ display: "flex", gap: 8, padding: "10px 0 4px" }}>
-          <button onClick={() => setReview(null)} style={{ flex: 1, padding: "13px", borderRadius: 10, border: "1px solid #555", background: "none", color: "#ccc", fontWeight: 700, fontSize: 13 }}>
+          <button onClick={() => { setReview(null); setHint("Geser 4 sudut ke tepi dokumen, atau tap Otomatis"); }} style={{ flex: 1, padding: "13px", borderRadius: 10, border: "1px solid #555", background: "none", color: "#ccc", fontWeight: 700, fontSize: 13 }}>
             ◀ Edit Lagi
           </button>
           <button onClick={() => onConfirm(review.file)} style={{ flex: 1.5, padding: "13px", borderRadius: 10, border: "none", background: "#2ea043", color: "#fff", fontWeight: 900, fontSize: 13 }}>
@@ -809,17 +917,29 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
   return (
     <div onMouseMove={move} onMouseUp={end} onMouseLeave={end} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.94)", zIndex: 9999, display: "flex", flexDirection: "column", padding: 12, touchAction: "none", overscrollBehavior: "contain", userSelect: "none" }}>
-      <div style={{ color: "#fff", textAlign: "center", fontWeight: 800, fontSize: 13, padding: "4px 0 8px" }}>
-        {hint || "Geser 4 sudut ke tepi dokumen"}
+      <style>{`@keyframes alScanLine{0%{top:-6%}100%{top:104%}}@keyframes alPulse{0%,100%{opacity:.55}50%{opacity:1}}`}</style>
+      <div style={{ display: "flex", justifyContent: "center", padding: "2px 0 10px" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "7px 16px", borderRadius: 999, background: "rgba(255,255,255,.09)", border: "1px solid rgba(255,255,255,.16)", color: "#fff", fontWeight: 700, fontSize: 12.5, backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}>
+          {busy && <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#EF9F27", animation: "alPulse 0.9s ease-in-out infinite" }} />}
+          {busy ? "Merapikan dokumen…" : (hint || "Geser 4 sudut ke tepi dokumen")}
+        </div>
       </div>
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
         <div style={{ position: "relative", maxWidth: "100%", maxHeight: "100%", lineHeight: 0 }}>
           <img ref={imgRef} src={work.url} alt="scan"
             style={{ maxWidth: "100%", maxHeight: "58vh", display: "block", pointerEvents: "none", filter: filterStr }} />
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-            <polygon points={poly} fill="rgba(239,159,39,0.12)" stroke="#EF9F27" strokeWidth="0.6" strokeDasharray="2 1.5" vectorEffect="non-scaling-stroke" />
+            {/* area di luar dokumen digelapkan, dokumen tetap terang */}
+            <path d={`M0,0 H100 V100 H0 Z M${poly.split(" ").join(" L")} Z`} fill="rgba(0,0,0,.5)" fillRule="evenodd" />
+            <polygon points={poly} fill="rgba(239,159,39,0.06)" stroke="#EF9F27" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
           </svg>
+          {busy && (
+            <div style={{ position: "absolute", inset: 0, clipPath: `polygon(${polyClip})`, WebkitClipPath: `polygon(${polyClip})`, overflow: "hidden", pointerEvents: "none" }}>
+              <div style={{ position: "absolute", left: 0, right: 0, height: "14%", background: "linear-gradient(180deg, rgba(239,159,39,0) 0%, rgba(239,159,39,.38) 85%, rgba(255,214,140,.95) 100%)", animation: "alScanLine 1.1s linear infinite" }} />
+            </div>
+          )}
           {H("tl")}{H("tr")}{H("br")}{H("bl")}
+          {renderLoupe()}
         </div>
       </div>
       <div style={{ display: "flex", gap: 6, padding: "8px 0 6px" }}>
@@ -843,7 +963,7 @@ export function CropModal({ url, file, onCancel, onConfirm }) {
       <div style={{ display: "flex", gap: 8, padding: "2px 0 4px" }}>
         <button onClick={onCancel} disabled={busy} style={{ flex: 1, padding: "12px", borderRadius: 10, border: "1px solid #555", background: "none", color: "#ccc", fontWeight: 700, fontSize: 13 }}>Batal</button>
         <button onClick={() => onConfirm(file)} disabled={busy} style={{ flex: 1, padding: "12px", borderRadius: 10, border: "1px solid #888", background: "none", color: "#fff", fontWeight: 700, fontSize: 13 }}>Pakai Full</button>
-        <button onClick={() => doScan()} disabled={busy} style={{ flex: 1.5, padding: "12px", borderRadius: 10, border: "none", background: "#EF9F27", color: "#1a1208", fontWeight: 900, fontSize: 13 }}>{busy ? "..." : "✂ Scan & Lanjut"}</button>
+        <button onClick={() => doScan()} disabled={busy} style={{ flex: 1.5, padding: "12px", borderRadius: 12, border: "none", background: "linear-gradient(180deg,#F7B648 0%,#EF9F27 100%)", boxShadow: "0 4px 14px rgba(239,159,39,.35)", color: "#1a1208", fontWeight: 900, fontSize: 13 }}>{busy ? "Memproses…" : "✂ Scan & Lanjut"}</button>
       </div>
     </div>
   );
