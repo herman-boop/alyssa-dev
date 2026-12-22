@@ -4,6 +4,7 @@
   Halaman portrait -> A4 tegak; gambar landscape -> A4 mendatar.
 */
 const A4 = [595.28, 841.89];                       // poin (1/72 inci)
+const MARGIN = 8;                                  // poin (~2,8 mm): margin tipis di semua sisi
 const enc = new TextEncoder();
 
 /* Baca lebar/tinggi/jumlah komponen dari header JPEG (penanda SOFn). */
@@ -46,7 +47,7 @@ export async function buatPdfA4(files) {
     const pg = 3 + 3 * i, ct = pg + 1, ig = pg + 2;
     const land = im.w > im.h;
     const pw = land ? A4[1] : A4[0], ph = land ? A4[0] : A4[1];
-    const k = Math.min(pw / im.w, ph / im.h), sw = im.w * k, sh = im.h * k, x = (pw - sw) / 2, y = (ph - sh) / 2;
+    const k = Math.min((pw - 2 * MARGIN) / im.w, (ph - 2 * MARGIN) / im.h), sw = im.w * k, sh = im.h * k, x = (pw - sw) / 2, y = (ph - sh) / 2;   // muat proporsional di A4, margin tipis, tidak terpotong/gepeng
     offs[pg] = pos;
     push(`${pg} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f2(pw)} ${f2(ph)}] /Resources << /XObject << /Im0 ${ig} 0 R >> >> /Contents ${ct} 0 R >>\nendobj\n`);
     const cs = `q ${f2(sw)} 0 0 ${f2(sh)} ${f2(x)} ${f2(y)} cm /Im0 Do Q\n`;

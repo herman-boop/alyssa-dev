@@ -11,8 +11,6 @@ import { buatPdfA4, namaPdf } from "./docPdf";
 
 const LS_MODE = "alyssa_scan_dokumen_mode_v2";      // v2: abaikan pilihan lama "hitam-putih" yang tersimpan di HP; bawaan selalu Warna (stempel aman)
 const LS_ON = "alyssa_scan_dokumen_otomatis";
-const LS_FMT = "alyssa_scan_dokumen_format";
-const bacaFmt = () => { try { return localStorage.getItem(LS_FMT) === "jpg" ? "jpg" : "pdf"; } catch (e) { return "pdf"; } };
 const bacaMode = () => { try { return localStorage.getItem(LS_MODE) === "bw" ? "bw" : "warna"; } catch (e) { return "warna"; } };   // bawaan Warna: stempel/TTD/logo tidak berubah
 const bacaOn = () => { try { return localStorage.getItem(LS_ON) !== "0"; } catch (e) { return true; } };
 const simpanLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* abaikan */ } };
@@ -22,7 +20,7 @@ const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1,
 export default function DokumenScanModal({ files, onSave, onClose, headers }) {
   const [mode, setMode] = useState(bacaMode);
   const [auto, setAuto] = useState(bacaOn);
-  const [fmt, setFmt] = useState(bacaFmt);          // "pdf" (A4) | "jpg"
+  const [fmt, setFmt] = useState("pdf");           // bawaan SELALU "pdf" (A4), tidak disimpan di HP; "jpg" hanya pilihan sementara lewat tautan kecil
   const [gabung, setGabung] = useState(false);     // gabung semua halaman scan jadi 1 PDF
   const [bikin, setBikin] = useState(false);
   const [errPdf, setErrPdf] = useState("");
@@ -52,7 +50,10 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
         const hasil = await scanDokumen(files[i], { mode, sudut: q, bersihTepi: dariAI });
         if (!live || batal.current) return;
         const ok = hasil && hasil !== files[i];
-        const entri = ok ? { file: hasil, url: URL.createObjectURL(hasil) } : { gagal: true };
+        let pdf = null;
+        if (ok) { try { pdf = new File([await buatPdfA4([hasil])], namaPdf(files[i].name), { type: "application/pdf" }); } catch (e) { pdf = null; } }   // langsung dibungkus PDF A4 di memori
+        if (!live || batal.current) return;
+        const entri = ok ? { file: hasil, url: URL.createObjectURL(hasil), pdf } : { gagal: true };
         setItem((a) => a.map((x, k) => (k === i ? { ...x, proses: false, cache: { ...x.cache, [mode]: entri } } : x)));
       }
     })();
@@ -70,8 +71,11 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
   const hasilDari = (x) => (x.cache[mode] && x.cache[mode].file) || null;
   const efektif = (x) => (x.pakai === "scan" && hasilDari(x) ? "scan" : "asli");
   const sibuk = item.some((x) => x.foto && !x.cache[mode]);
-  const ubahFmt = (v) => { setFmt(v); simpanLS(LS_FMT, v); };
+  const ubahFmt = (v) => setFmt(v);
   const jumlahScan = item.filter((x) => efektif(x) === "scan").length;
+  const dataScan = item.filter((x) => efektif(x) === "scan");
+  const pdfSiap = dataScan.length > 0 && dataScan.every((x) => x.cache[mode] && x.cache[mode].pdf);          // PDF A4 tiap halaman sudah dibuat di memori
+  const ukuranPdf = dataScan.reduce((t, x) => t + ((x.cache[mode] && x.cache[mode].pdf && x.cache[mode].pdf.size) || 0), 0);
   // Susun file keluaran: hasil scan -> PDF A4 (satu per dokumen, atau digabung 1 file); lainnya (foto asli/PDF) apa adanya.
   const susun = async () => {
     const dasar = item.map((x) => (efektif(x) === "scan" ? hasilDari(x) : x.asli));
@@ -86,7 +90,7 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
       return out;
     }
     const out = [...dasar];
-    for (const i of idx) out[i] = new File([await buatPdfA4([dasar[i]])], namaPdf(item[i].asli.name), { type: "application/pdf" });
+    for (const i of idx) out[i] = (item[i].cache[mode] && item[i].cache[mode].pdf) || new File([await buatPdfA4([dasar[i]])], namaPdf(item[i].asli.name), { type: "application/pdf" });
     return out;
   };
   const simpan = async () => {
@@ -98,7 +102,8 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
     setBikin(true); setErrPdf("");
     try {
       const jpgs = item.filter((x) => efektif(x) === "scan").map((x) => hasilDari(x));
-      const blob = await buatPdfA4(jpgs);
+      const siap = item.filter((x) => efektif(x) === "scan").map((x) => x.cache[mode] && x.cache[mode].pdf);
+      const blob = jpgs.length === 1 && siap[0] ? siap[0] : await buatPdfA4(jpgs);
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
       a.download = jpgs.length > 1 ? `dokumen-${jpgs.length}hal-scan.pdf` : namaPdf(item.find((x) => efektif(x) === "scan").asli.name);
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -124,16 +129,26 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
           <button onClick={() => ubahMode("bw")} style={btn(mode === "bw")} data-testid="scan-mode-bw" title="Teks hitam pekat di kertas putih. Peringatan: stempel/logo berwarna ikut jadi hitam-putih">⚫⚪ Hitam-putih (tajam)</button>
           <button onClick={() => ubahMode("warna")} style={btn(mode === "warna")} data-testid="scan-mode-warna" title="Kertas putih bersih, warna asli (logo, stempel biru/merah) dipertahankan">🎨 Warna (Stempel Aman)</button>
         </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }} data-testid="scan-format">
-          <span style={{ fontSize: 11.5, color: "#8b949e", fontWeight: 700 }}>Simpan sebagai:</span>
-          <button onClick={() => ubahFmt("pdf")} style={btn(fmt === "pdf")} data-testid="scan-fmt-pdf" title="PDF ukuran A4, siap dilampirkan">📕 PDF A4</button>
-          <button onClick={() => ubahFmt("jpg")} style={btn(fmt === "jpg")} data-testid="scan-fmt-jpg">🖼️ Gambar (JPG)</button>
-          {fmt === "pdf" && jumlahScan > 1 && (
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginLeft: 6 }}>
-              <input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" /> Gabung {jumlahScan} halaman jadi 1 PDF
-            </label>
-          )}
-        </div>
+        {jumlahScan > 0 && !(sibuk && auto) && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }} data-testid="scan-format">
+            {fmt === "pdf" ? (
+              <span data-testid="scan-pdf-siap" style={{ padding: "5px 10px", borderRadius: 999, background: "#0d2a17", border: "1px solid #2ea043", color: "#3fb950", fontWeight: 800, fontSize: 12 }}>
+                📕 PDF A4 siap disimpan{pdfSiap ? ` · ${kb(ukuranPdf)}` : ""}
+              </span>
+            ) : (
+              <span data-testid="scan-jpg-aktif" style={{ padding: "5px 10px", borderRadius: 999, background: "#2a1d05", border: "1px solid #9a6700", color: "#f0a742", fontWeight: 800, fontSize: 12 }}>🖼️ Disimpan sebagai gambar JPG</span>
+            )}
+            {fmt === "pdf" && jumlahScan > 1 && (
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" /> Gabung {jumlahScan} halaman jadi 1 PDF
+              </label>
+            )}
+            <button onClick={() => ubahFmt(fmt === "pdf" ? "jpg" : "pdf")} data-testid="scan-fmt-ganti"
+              style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>
+              {fmt === "pdf" ? "simpan sebagai gambar (JPG)" : "kembali ke PDF A4"}
+            </button>
+          </div>
+        )}
         {sibuk && auto && <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8 }} data-testid="scan-proses">⏳ Memindai…</div>}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
@@ -141,14 +156,14 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
             const c = x.cache[mode];
             const pakaiScan = efektif(x) === "scan";
             const url = pakaiScan ? c.url : x.urlAsli;
-            const ukuran = (pakaiScan ? c.file : x.asli).size;
+            const ukuran = (pakaiScan ? (fmt === "pdf" && c.pdf ? c.pdf : c.file) : x.asli).size;
             return (
               <div key={i} data-testid={`scan-item-${i}`} style={{ border: "1px solid #1a2130", borderRadius: 10, padding: 8, background: "#0a0e16" }}>
                 <div style={{ height: 300, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", borderRadius: 6, overflow: "hidden" }}>
                   {url ? <img src={url} alt="" title="Ketuk untuk lihat ukuran penuh" onClick={() => window.open(url, "_blank")} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", cursor: "zoom-in" }} data-testid={`scan-img-${i}`} />
                     : <div style={{ color: "#444", fontSize: 12, padding: 10, textAlign: "center" }}>{!x.foto ? "PDF / format lain — diunggah apa adanya" : "…"}</div>}
                 </div>
-                <div style={{ fontSize: 11, color: "#8b949e", margin: "6px 0", wordBreak: "break-all" }}>{x.asli.name}{ukuran ? ` · ${kb(ukuran)}` : ""}</div>
+                <div style={{ fontSize: 11, color: "#8b949e", margin: "6px 0", wordBreak: "break-all" }}>{pakaiScan && fmt === "pdf" && c && c.pdf ? c.pdf.name : x.asli.name}{ukuran ? ` · ${kb(ukuran)}` : ""}</div>
                 {x.foto && x.proses && !c && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Memindai…</div>}
                 {x.foto && c && c.file && auto && <div style={{ fontSize: 10.5, color: "#6b7280", marginBottom: 4 }} data-testid={`scan-sumber-${i}`}>{x.quad ? "Tepi: manual" : x.ai ? "✨ Tepi kertas dari AI" : "Tepi: deteksi lokal (AI tidak tersedia)"}</div>}
                 {c && c.gagal && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Scan tidak berhasil — pakai foto asli.</div>}
@@ -173,7 +188,7 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
           {jumlahScan > 0 && <button onClick={unduh} disabled={bikin || (sibuk && auto)} data-testid="scan-unduh" style={btn(false)} title="Unduh PDF A4 ke HP/laptop (tidak mengunggah)">📥 Unduh PDF</button>}
           <button onClick={simpan} disabled={bikin || (sibuk && auto)} data-testid="scan-simpan"
             style={{ padding: "8px 16px", borderRadius: 9, border: "1px solid #2ea043", background: bikin || (sibuk && auto) ? "#11161f" : "#0d2a17", color: bikin || (sibuk && auto) ? "#4b5563" : "#3fb950", fontWeight: 800, fontSize: 12.5, cursor: bikin || (sibuk && auto) ? "default" : "pointer" }}>
-            {bikin ? "⏳ Menyiapkan…" : `✅ Simpan ${gabung && fmt === "pdf" && jumlahScan > 1 ? item.length - jumlahScan + 1 : item.length} dokumen`}
+            {bikin ? "⏳ Menyiapkan…" : `✅ Simpan ${gabung && fmt === "pdf" && jumlahScan > 1 ? item.length - jumlahScan + 1 : item.length} dokumen${fmt === "pdf" && jumlahScan > 0 ? " (PDF A4)" : ""}`}
           </button>
         </div>
       </div>
