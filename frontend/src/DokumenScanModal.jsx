@@ -5,6 +5,7 @@
    Admin lihat hasilnya, boleh pakai foto asli, lalu Simpan. */
 import { useEffect, useRef, useState } from "react";
 import { scanDokumen } from "./docScan";
+import SudutEditor from "./SudutEditor";
 import { buatPdfA4, namaPdf } from "./docPdf";
 
 const LS_MODE = "alyssa_scan_dokumen_mode";
@@ -25,7 +26,9 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
   const [bikin, setBikin] = useState(false);
   const [errPdf, setErrPdf] = useState("");
   // cache hasil per file per mode: { bw: {file,url}, warna: {file,url} | {gagal:true} }
-  const [item, setItem] = useState(() => files.map((f) => ({ asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, proses: false, pakai: bacaOn() ? "scan" : "asli" })));
+  const [edit, setEdit] = useState(null);       // indeks file yang sedang diatur sudutnya
+  const [rev, setRev] = useState(0);            // naik tiap sudut diubah -> pindai ulang file itu
+  const [item, setItem] = useState(() => files.map((f) => ({ asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, quad: null, proses: false, pakai: bacaOn() ? "scan" : "asli" })));
   const batal = useRef(false);
   const itemRef = useRef(item); itemRef.current = item;
 
@@ -38,7 +41,7 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
         const it = itemRef.current[i];
         if (!it.foto || it.cache[mode]) continue;
         setItem((a) => a.map((x, k) => (k === i ? { ...x, proses: true } : x)));
-        const hasil = await scanDokumen(files[i], { mode });
+        const hasil = await scanDokumen(files[i], { mode, sudut: it.quad });
         if (!live || batal.current) return;
         const ok = hasil && hasil !== files[i];
         const entri = ok ? { file: hasil, url: URL.createObjectURL(hasil) } : { gagal: true };
@@ -46,12 +49,16 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
       }
     })();
     return () => { live = false; };
-  }, [mode]);   // eslint-disable-line
+  }, [mode, rev]);   // eslint-disable-line
   useEffect(() => () => { batal.current = true; itemRef.current.forEach((x) => { if (x.urlAsli) URL.revokeObjectURL(x.urlAsli); Object.values(x.cache).forEach((c) => c.url && URL.revokeObjectURL(c.url)); }); }, []);
 
   const ubahMode = (m) => { setMode(m); simpanLS(LS_MODE, m); };
   const ubahAuto = (v) => { setAuto(v); simpanLS(LS_ON, v ? "1" : "0"); setItem((a) => a.map((x) => ({ ...x, pakai: v ? "scan" : "asli" }))); };
   const pilih = (i, p) => setItem((a) => a.map((x, k) => (k === i ? { ...x, pakai: p } : x)));
+  const terapkanSudut = (i, quad) => {      // sudut manual: buang hasil lama file ini, pindai ulang memakai sudut itu
+    setItem((a) => a.map((x, k) => { if (k !== i) return x; Object.values(x.cache).forEach((c) => c.url && URL.revokeObjectURL(c.url)); return { ...x, quad, cache: {}, pakai: "scan" }; }));
+    setEdit(null); setRev((r) => r + 1);
+  };
   const hasilDari = (x) => (x.cache[mode] && x.cache[mode].file) || null;
   const efektif = (x) => (x.pakai === "scan" && hasilDari(x) ? "scan" : "asli");
   const sibuk = item.some((x) => x.foto && !x.cache[mode]);
@@ -136,6 +143,9 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
                 <div style={{ fontSize: 11, color: "#8b949e", margin: "6px 0", wordBreak: "break-all" }}>{x.asli.name}{ukuran ? ` · ${kb(ukuran)}` : ""}</div>
                 {x.foto && x.proses && !c && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Memindai…</div>}
                 {c && c.gagal && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Scan tidak berhasil — pakai foto asli.</div>}
+                {x.foto && auto && (c || !x.proses) && (
+                  <button onClick={() => setEdit(i)} style={{ ...btn(!!x.quad), width: "100%", marginBottom: 6 }} data-testid={`scan-sudut-${i}`} title="Geser sendiri 4 sudut kertas bila potong otomatis kurang pas">✂️ Atur sudut{x.quad ? " (manual)" : ""}</button>
+                )}
                 {c && c.file && (
                   <div style={{ display: "flex", gap: 6 }}>
                     <button onClick={() => pilih(i, "scan")} style={btn(x.pakai === "scan")} data-testid={`scan-pakai-scan-${i}`}>Hasil scan</button>
@@ -147,6 +157,7 @@ export default function DokumenScanModal({ files, onSave, onClose }) {
           })}
         </div>
 
+        {edit !== null && <SudutEditor file={files[edit]} url={item[edit].urlAsli} awal={item[edit].quad} onTerapkan={(q) => terapkanSudut(edit, q)} onBatal={() => setEdit(null)} />}
         {errPdf && <div style={{ marginTop: 10, fontSize: 12.5, color: "#f85149" }} data-testid="scan-err">{errPdf}</div>}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
           <button onClick={onClose} style={btn(false)}>Batal</button>
