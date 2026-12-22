@@ -917,6 +917,7 @@ function Dashboard({ pin, me, onLogout }) {
             forceExpand={!!custFilter}
             onConvert={() => setConvertModal(o)}
             onPatch={(body) => patchOrder(o.order_id, body)}
+            onReload={loadAll}
             vehicleTypes={vehicleTypes}
             onOdoo={doOdoo}
             onDelete={() => deleteOrder(o.order_id)}
@@ -2728,7 +2729,7 @@ function DuplicateVendorModal({ order, headers, onClose }) {
   ), document.body);
 }
 
-function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLegs, onOpenBonus, headers, kordList = [], vehicleTypes = VEHICLE_TYPE_LIST, cartHas = () => false, onToggleCartUnit = () => {}, onCartSetOrderUnits = () => {}, forceExpand = false }) {
+function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo, onDelete, onOpenLegs, onOpenBonus, headers, kordList = [], vehicleTypes = VEHICLE_TYPE_LIST, cartHas = () => false, onToggleCartUnit = () => {}, onCartSetOrderUnits = () => {}, forceExpand = false }) {
   const [uploadingStage, setUploadingStage] = useState(null); // stage key lagi upload
   const [expanded, setExpanded] = useState(forceExpand);
   // Auto-buka kartu saat filter pelanggan aktif (biar semua unit langsung kelihatan).
@@ -2764,6 +2765,27 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
   };
 
   const [scanQ, setScanQ] = useState(null);   // dokumen yang sedang ditinjau di jendela scan
+  // Scan Berkas (semua pesanan, tanpa perlu trip): foto -> potong & luruskan otomatis -> masuk ke Berkas pesanan
+  const berkasInputRef = useRef(null);
+  const [scanBerkas, setScanBerkas] = useState(null);   // { files } sedang ditinjau
+  const [kirimBerkasBusy, setKirimBerkasBusy] = useState(false);
+  const kirimBerkas = async (files) => {
+    if (!files?.length) return;
+    setKirimBerkasBusy(true);
+    let ok = 0;
+    try {
+      for (const f of Array.from(files)) {
+        const fd = new FormData();
+        fd.append("file", f);
+        fd.append("label", "Scan");
+        await axios.post(`${API}/orders/${order.order_id}/attachment`, fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
+        ok++;
+      }
+      alert(`${ok} berkas tersimpan di pesanan ${order.order_id}`);
+    } catch (e) { alert(`Gagal upload berkas${ok ? ` (${ok} berkas sudah tersimpan)` : ""}: ${e?.response?.data?.detail || "cek koneksi lalu coba lagi"}`); }
+    setKirimBerkasBusy(false);
+    onReload();
+  };
   const uploadFotoAlbum = async (stage, files) => {
     if (!order.trip_id || !files?.length) return;
     if (stage === "dokumen") { setScanQ({ stage, files: Array.from(files) }); return; }   // dokumen: scan + pratinjau dulu
@@ -3881,6 +3903,28 @@ function OrderCard({ order, idx, onConvert, onPatch, onOdoo, onDelete, onOpenLeg
         >
           <IcoTrash /> Hapus
         </button>
+        <input
+          ref={berkasInputRef}
+          type="file"
+          accept="image/*,application/pdf"
+          multiple
+          style={{ display: "none" }}
+          onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; if (fl.length) setScanBerkas({ files: fl }); }}
+        />
+        <button
+          className="adm-btn adm-btn-sm"
+          onClick={(e) => { e.stopPropagation(); berkasInputRef.current?.click(); }}
+          disabled={kirimBerkasBusy}
+          data-testid={`adm-scan-berkas-${order.order_id}`}
+          style={{ background: "#CCFBF1", border: "1px solid #2DD4BF", color: "#0F766E" }}
+          title="Foto/pilih berkas (BASTK, PO, dll) — dipotong & dirapikan otomatis, warna stempel tetap, lalu masuk ke Berkas pesanan ini"
+        >
+          {kirimBerkasBusy ? "Menyimpan…" : "📷 Scan Berkas"}
+        </button>
+        {scanBerkas && (
+          <DokumenScanModal files={scanBerkas.files} onClose={() => setScanBerkas(null)}
+            onSave={(fs) => { setScanBerkas(null); kirimBerkas(fs); }} />
+        )}
       </footer>
       </div>
       )}
