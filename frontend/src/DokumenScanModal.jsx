@@ -11,7 +11,7 @@ const LS_MODE = "alyssa_scan_dokumen_mode";
 const LS_ON = "alyssa_scan_dokumen_otomatis";
 const LS_FMT = "alyssa_scan_dokumen_format";
 const bacaFmt = () => { try { return localStorage.getItem(LS_FMT) === "jpg" ? "jpg" : "pdf"; } catch (e) { return "pdf"; } };
-const bacaMode = () => { try { return localStorage.getItem(LS_MODE) === "warna" ? "warna" : "bw"; } catch (e) { return "bw"; } };
+const bacaMode = () => { try { return localStorage.getItem(LS_MODE) === "bw" ? "bw" : "warna"; } catch (e) { return "warna"; } };   // bawaan Warna: stempel/TTD/logo tidak berubah
 const bacaOn = () => { try { return localStorage.getItem(LS_ON) !== "0"; } catch (e) { return true; } };
 const simpanLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* abaikan */ } };
 const adalahFoto = (f) => /^image\//.test(f.type || "") && !/heic|heif/i.test(f.type || "");
