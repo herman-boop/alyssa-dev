@@ -14,6 +14,7 @@ import { ketBersih } from "./ketBersih";
 import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
 import SupplierPage, { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
+import { cariDobel } from "./rekapDobel";
 import RekapSupplierPage from "./RekapSupplierPage";
 import SelisihPage from "@/SelisihPage";
 import ShipMasterPage from "@/ShipMasterPage";
@@ -5028,7 +5029,7 @@ function RekapInvoiceDitagih({ headers }) {
       const ov = overrides[r.id] || {};
       const base = invTotalFromRec(r).total;
       return {
-        key: r.id, source: "Otomatis", doc_id: r.id,
+        key: r.id, source: "Otomatis", doc_id: r.id, ts: r.created_at || "",
         tanggal: ov.tanggal || effDay(r),
         no_invoice: (ov.no_invoice != null && ov.no_invoice !== "") ? ov.no_invoice : (r.no_dokumen || r.meta?.no_invoice || ""),
         customer: (ov.customer != null && ov.customer !== "") ? ov.customer : (r.customer || r.meta?.customer_nama || ""),
@@ -5038,7 +5039,7 @@ function RekapInvoiceDitagih({ headers }) {
       };
     });
     const man = manual.map((m) => ({
-      key: m.id, source: "Manual", rid: m.id, tanggal: (m.tanggal || "").slice(0, 10),
+      key: m.id, source: "Manual", rid: m.id, ts: m.created_at || "", tanggal: (m.tanggal || "").slice(0, 10),
       no_invoice: m.no_invoice || "", customer: m.customer || "", nominal: Number(m.nominal) || 0, keterangan: m.keterangan || "",
     }));
     return [...auto, ...man];
@@ -5057,6 +5058,31 @@ function RekapInvoiceDitagih({ headers }) {
       return true;
     }).sort((a, b) => (b.tanggal || "").localeCompare(a.tanggal || "") || String(a.no_invoice).localeCompare(String(b.no_invoice), "id"));
   }, [rows, dari, sampai, fCust, fInv]);
+
+  // Baris dobel (No. Invoice + pelanggan + nominal sama) di seluruh rekap; dibuang hanya setelah dikonfirmasi.
+  const dobelInfo = useMemo(() => cariDobel(rows), [rows]);
+  const buangDobel = async () => {
+    const { dobel, cek, jumlahBuang } = dobelInfo;
+    if (!jumlahBuang) { flash(cek.length ? "Tidak ada yang persis sama (ada nomor sama tapi nominal beda)" : "Tidak ada yang dobel"); return; }
+    const contoh = dobel.slice(0, 8).map((g) => `\u2022 ${g.keep.no_invoice} \u2014 ${g.keep.customer || "-"} (Rp ${Number(g.keep.nominal || 0).toLocaleString("id-ID")}): buang ${g.drop.length} salinan (${[...new Set(g.drop.map((x) => x.source))].join("/")}), pertahankan 1 (${g.keep.source})`).join("\n");
+    const lebih = dobel.length > 8 ? `\n... dan ${dobel.length - 8} kelompok lain` : "";
+    const catatan = cek.length ? `\n\nDilewati (nomor sama tapi nominal beda, cek manual): ${cek.map((c) => c.no_invoice).slice(0, 6).join(", ")}` : "";
+    if (!window.confirm(`Buang ${jumlahBuang} baris dobel dari Rekap Penagihan?\n\n${contoh}${lebih}${catatan}\n\nInvoice asli & Histori Dokumen TIDAK terhapus (yang otomatis hanya disembunyikan dari rekap; yang manual dihapus).`)) return;
+    setBusy(true);
+    let ok = 0, gagal = 0;
+    for (const g of dobel) {
+      for (const r of g.drop) {
+        try {
+          if (r.source === "Manual") await axios.delete(`${API}/admin/rekap-penagihan/manual/${r.rid}`, { headers });
+          else await axios.post(`${API}/admin/rekap-penagihan/hidden/${r.doc_id}`, {}, { headers });
+          ok += 1;
+        } catch (e) { gagal += 1; }
+      }
+    }
+    setBusy(false);
+    flash(gagal ? `Dibuang ${ok}, gagal ${gagal}` : `\u2713 ${ok} baris dobel dibuang`);
+    reload();
+  };
 
   const total = filtered.reduce((s, r) => s + (Number(r.nominal) || 0), 0);
   const periodeLabel = `${fmtDMY(dari)} – ${fmtDMY(sampai)}`;
@@ -5171,6 +5197,11 @@ function RekapInvoiceDitagih({ headers }) {
           <button style={btnS("#D4A847", "#D4A847", "#0a0e14")} onClick={reload} data-testid="rekap-tampilkan">🔄 Muat Ulang Data</button>
           <button style={btnS("none", "#30363d", "#e6edf3")} onClick={reset} data-testid="rekap-reset">↺ Reset Filter</button>
           <button style={btnS("none", "#2ea043", "#56d364")} onClick={openAdd} data-testid="rekap-add">+ Tambah Manual</button>
+          {(dobelInfo.jumlahBuang > 0 || dobelInfo.cek.length > 0) && (
+            <button style={btnS("none", "#d29922", "#e3b341")} onClick={buangDobel} disabled={busy} data-testid="rekap-buang-dobel">
+              {"\uD83E\uDDF9"} Buang Dobel{dobelInfo.jumlahBuang > 0 ? ` (${dobelInfo.jumlahBuang})` : ""}
+            </button>
+          )}
           <div style={{ flex: 1 }} />
           <button style={btnS("none", "#238636", "#3fb950")} onClick={exportExcel} data-testid="rekap-excel">⬇ Export Excel</button>
         </div>
