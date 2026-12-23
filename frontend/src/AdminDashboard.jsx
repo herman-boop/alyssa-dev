@@ -7358,7 +7358,14 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
   const { ttdNama, ttdJabatan } = meta;
   // Cetak biasa: pakai gambar gabungan TTD + stempel + materai (milik faktur, atau bawaan). Polos: tanpa gambar, area TTD dikosongkan untuk tanda tangan basah.
   const stempel = opt.polos ? null : (meta.stempel || DOC_DEFAULT_STEMPEL);
-  const untuk = `Pembayaran Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""}`;
+  // Tahap pembayaran otomatis dari urutan & sisa tagihan: pembayaran pertama yang belum melunasi = "DP", berikutnya yang belum
+  // melunasi = "DP 2", "DP 3", ...; pembayaran yang menutup sisa setelah ada pembayaran sebelumnya = "Pelunasan"; sekali bayar lunas = tanpa tahap.
+  const nBayar = idx >= 0 ? idx + 1 : 1;
+  const lunasKini = total > 0 && cum >= total;
+  const tahap = lunasKini ? (nBayar > 1 ? "Pelunasan" : "") : (nBayar > 1 ? `DP ${nBayar}` : "DP");
+  const pctIni = total > 0 ? Math.round((amount / total) * 10000) / 100 : 0;
+  const untuk = `${tahap === "Pelunasan" ? "Pelunasan" : `Pembayaran${tahap ? ` ${tahap}` : ""}`} Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""}`;
+  const ketOtomatis = tahap ? `${tahap} Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""} — ${pctIni.toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari total tagihan` : "";
   const statusTxt = sisa <= 0 ? "LUNAS" : `Pembayaran sebagian — sisa tagihan Rp ${fRp(sisa)}`;
   // Rincian pembayaran ini: jasa (DPP), PPN, PPh 23, dan premi asuransi, dibagi PROPORSIONAL terhadap Total Tagihan
   // (alokasi kumulatif): DP 50% dari total = 50% dari tiap komponen, pelunasan mengisi sisanya. Jumlah semua baris selalu
@@ -7433,7 +7440,7 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
       <div class="kw-row"><span class="kw-k">Uang sejumlah</span><span class="kw-v terb">${terbilangRupiah(amount)}</span></div>
       <div class="kw-row"><span class="kw-k">Untuk pembayaran</span><span class="kw-v">${esc(untuk)}</span></div>
       <div class="kw-row"><span class="kw-k">Metode pembayaran</span><span class="kw-v">${esc(pay.metode) || "—"}</span></div>
-      ${pay.catatan ? `<div class="kw-row"><span class="kw-k">Keterangan</span><span class="kw-v">${esc(pay.catatan)}</span></div>` : ""}
+      ${(pay.catatan || ketOtomatis) ? `<div class="kw-row"><span class="kw-k">Keterangan</span><span class="kw-v">${esc(pay.catatan || ketOtomatis)}</span></div>` : ""}
     </div>
     <div class="kw-amount"><span>Jumlah diterima</span><span>Rp ${fRp(amount)}</span></div>
     ${rinciHtml}
