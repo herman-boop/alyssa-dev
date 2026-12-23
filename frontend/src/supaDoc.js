@@ -1,0 +1,111 @@
+/* eslint-disable */
+/* Gaya dokumen "Ringkasan Supplier" ala invoice Supabase: tipografi bersih (Inter), tanpa garis vertikal & kotak grid,
+   hanya garis horizontal tipis 0,5pt #E5E7EB, ruang lega, angka tabular. Dipakai dua format:
+   Perusahaan/Supplier (buildSupplierA4) dan Kepala Rombongan/Driver (printDriverRekapA4). Murni string HTML/CSS, tanpa data. */
+import { DOC_BRAND } from "./docTheme";
+
+export const supaEsc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export const SUPA_FONT_LINK = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">`;
+
+export const SUPA_CSS = `
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
+  html, body, .doc-sheet, .doc-sheet * { -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; text-rendering:geometricPrecision; }
+  body { font-family:'Inter','Helvetica Neue',-apple-system,Helvetica,Arial,sans-serif; font-size:12.5px; font-weight:400; color:#111827; background:#fff; font-variant-numeric:tabular-nums; }
+  .doc-sheet { max-width:190mm; margin:0 auto; padding:0; }
+  .sd-top { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; }
+  .sd-brand { display:flex; align-items:flex-start; gap:12px; }
+  .sd-brand img { width:44px; height:44px; object-fit:contain; flex-shrink:0; }
+  .sd-pt { font-size:15px; font-weight:700; color:#111827; line-height:1.2; }
+  .sd-addr { font-size:10.5px; color:#6B7280; line-height:1.55; margin-top:6px; }
+  .sd-title { font-size:24px; font-weight:400; letter-spacing:.5px; color:#1F2937; text-align:right; text-transform:uppercase; line-height:1.15; }
+  .sd-meta { display:grid; grid-template-columns:1fr 1fr; gap:28px; margin-top:30px; }
+  .sd-lbl { font-size:11px; font-weight:600; color:#111827; }
+  .sd-name { font-size:14px; font-weight:600; color:#111827; margin-top:4px; line-height:1.35; }
+  .sd-sub { font-size:11.5px; color:#6B7280; margin-top:3px; line-height:1.5; }
+  .sd-rows .r { display:flex; justify-content:space-between; gap:16px; padding:3px 0; font-size:12px; }
+  .sd-rows .k { color:#6B7280; }
+  .sd-rows .v { font-weight:600; color:#111827; text-align:right; white-space:nowrap; }
+  .sd-sec { font-size:11px; font-weight:600; color:#111827; margin:28px 0 6px; }
+  table.sd { width:100%; border-collapse:collapse; }
+  table.sd thead { display:table-header-group; }
+  table.sd tbody tr { break-inside:avoid; page-break-inside:avoid; }
+  table.sd th { text-align:left; font-size:10.5px; font-weight:600; color:#111827; padding:0 8px 7px 0; border-bottom:0.5pt solid #E5E7EB; white-space:nowrap; }
+  table.sd th.r, table.sd td.r { text-align:right; padding-right:0; white-space:nowrap; }
+  table.sd th.c, table.sd td.c { text-align:center; }
+  table.sd td { padding:9px 8px 9px 0; font-size:12px; color:#111827; vertical-align:top; line-height:1.4; border-bottom:0.5pt solid #F3F4F6; }
+  table.sd td.n { font-variant-numeric:tabular-nums; }
+  table.sd th.stc, table.sd td.stc { text-align:left; padding-left:18px; padding-right:0; }
+  table.sd td b { font-weight:600; }
+  table.sd .g { font-size:10.5px; color:#6B7280; font-weight:400; margin-top:2px; line-height:1.45; }
+  table.sd tr.grp td { padding:16px 0 6px; font-size:11.5px; font-weight:600; color:#111827; border-bottom:0.5pt solid #E5E7EB; }
+  table.sd tr.grp .gu { float:right; font-weight:400; color:#6B7280; }
+  table.sd tr.sub td { font-weight:600; border-bottom:0.5pt solid #E5E7EB; }
+  table.sd tr.add td { padding-top:0; font-size:10.5px; color:#6B7280; }
+  table.sd tr.tot td { border-top:0.5pt solid #E5E7EB; border-bottom:none; font-weight:600; padding-top:10px; }
+  .sd-st { font-size:11.5px; color:#111827; }
+  .sd-st.mut { color:#6B7280; }
+  .sd-sum { width:290px; margin:18px 0 0 auto; break-inside:avoid; page-break-inside:avoid; }
+  .sd-sum .r { display:flex; justify-content:space-between; gap:16px; padding:7px 0; font-size:12px; border-bottom:0.5pt solid #E5E7EB; }
+  .sd-sum .r .k { color:#6B7280; } .sd-sum .r .v { font-weight:600; white-space:nowrap; }
+  .sd-sum .r.due { border-bottom:none; border-top:0.5pt solid #E5E7EB; padding-top:10px; }
+  .sd-sum .r.due .k { color:#111827; font-weight:600; font-size:12.5px; }
+  .sd-sum .r.due .v { font-size:19px; font-weight:700; color:#111827; }
+  .sd-stat { text-align:right; margin-top:4px; font-size:11px; color:#6B7280; }
+  .sd-ket { margin-top:22px; font-size:11.5px; color:#111827; line-height:1.6; white-space:pre-wrap; break-inside:avoid; }
+  .sd-ket .h { font-size:11px; font-weight:600; margin-bottom:3px; }
+  .sd-note { font-size:10.5px; color:#6B7280; line-height:1.65; margin-top:22px; }
+  .sd-note b { font-weight:600; color:#111827; }
+  .sd-foot { display:flex; justify-content:space-between; gap:8px; margin-top:26px; padding-top:9px; border-top:0.5pt solid #E5E7EB; font-size:10px; color:#6B7280; }
+  @page { size:A4 portrait; margin:12mm; }
+  @media print { thead{display:table-header-group;} .avoid-break{break-inside:avoid;page-break-inside:avoid;} }
+`;
+
+/* Mode "Hemat kertas": rapatkan jarak supaya muat 1 halaman. */
+export const SUPA_HEMAT_CSS = `
+  body { font-size:11px; }
+  .sd-meta { margin-top:16px; gap:20px; } .sd-sec { margin:16px 0 4px; }
+  table.sd td { padding:4px 8px 4px 0; font-size:10.5px; } table.sd th { padding-bottom:4px; }
+  table.sd tr.grp td { padding:8px 0 3px; } .sd-sum { margin-top:10px; } .sd-sum .r { padding:4px 0; }
+  .sd-sum .r.due .v { font-size:16px; } .sd-note { margin-top:12px; } .sd-foot { margin-top:12px; }
+`;
+
+export function supaHead(title) {
+  return `<div class="sd-top">
+    <div class="sd-brand"><img src="/logo.png" alt="Logo"><div>
+      <div class="sd-pt">${DOC_BRAND.name}</div>
+      <div class="sd-addr">${supaEsc(DOC_BRAND.address)}<br>Telp: ${supaEsc(DOC_BRAND.phone)} · NPWP: ${supaEsc(DOC_BRAND.npwp)}</div>
+    </div></div>
+    <div class="sd-title">${supaEsc(title)}</div>
+  </div>`;
+}
+
+/* Kiri: label + nama + sub (rute utama); kanan: metadata label abu-abu, nilai tebal rata kanan. */
+export function supaInfo({ label, nama, sub, rows }) {
+  return `<div class="sd-meta">
+    <div><div class="sd-lbl">${supaEsc(label)}</div><div class="sd-name">${supaEsc(nama)}</div>${sub ? `<div class="sd-sub">${supaEsc(sub)}</div>` : ""}</div>
+    <div class="sd-rows">${rows.map(([k, v]) => `<div class="r"><span class="k">${supaEsc(k)}</span><span class="v">${supaEsc(v)}</span></div>`).join("")}</div>
+  </div>`;
+}
+
+/* Riwayat Pembayaran: 4 kolom (Tanggal Transfer | Keterangan + sub abu-abu | Status | Nominal). Urut kronologis sudah dari pemanggil. */
+export function supaRiwayat(rows, rp, { title = "Riwayat Pembayaran", kosong = "Belum ada pembayaran.", kolom = "Tanggal Transfer" } = {}) {
+  const body = rows.length ? rows.map((x) => `<tr>
+      <td style="width:92px"><b>${x.tgl || "-"}</b></td>
+      <td>${x.main}${x.sub ? `<div class="g">${x.sub}</div>` : ""}</td>
+      <td style="width:78px"><span class="sd-st">${x.status || "Diterima"}</span></td>
+      <td class="r n" style="width:118px"><b>${rp(x.amount)}</b></td>
+    </tr>`).join("") : `<tr><td colspan="4" style="color:#6B7280">${kosong}</td></tr>`;
+  return `<div class="sd-sec">${supaEsc(title)}</div>
+    <table class="sd"><thead><tr><th>${supaEsc(kolom)}</th><th>Keterangan / Referensi</th><th>Status</th><th class="r">Nominal</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+/* Ringkasan akhir di kanan bawah: baris label/nilai + "Sisa" tebal menonjol (tanpa bar biru). */
+export function supaRingkasan(lines, dueLabel, dueValue, statusText) {
+  return `<div class="sd-sum avoid-break">
+    ${lines.map(([k, v]) => `<div class="r"><span class="k">${supaEsc(k)}</span><span class="v">${v}</span></div>`).join("")}
+    <div class="r due"><span class="k">${supaEsc(dueLabel)}</span><span class="v">${dueValue}</span></div>
+    ${statusText ? `<div class="sd-stat">${supaEsc(statusText)}</div>` : ""}
+  </div>`;
+}
