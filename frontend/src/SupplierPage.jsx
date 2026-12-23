@@ -4,6 +4,7 @@ import { DOC_BRAND, DOC_ENTITIES } from "./docTheme";
 import { isBankFee } from "./rekonReportData";
 import { htmlKePng, bagikanPng } from "./PenawaranCetak";
 import { SUPA_CSS, SUPA_HEMAT_CSS, SUPA_FONT_LINK, supaHead, supaInfo, supaRiwayat, supaRingkasan } from "./supaDoc";
+import { daftarInvoice, klikInvoice, invoiceAktif } from "./rekapInvoice";
 import SupplierFinance from "./SupplierFinance";
 import RekonLaporan from "./RekonLaporan";
 import SupplierBuktiBank from "./SupplierBuktiBank";
@@ -51,7 +52,10 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     if (!b.ref && p.no_referensi) b.ref = String(p.no_referensi).trim();
     if (!b.tipe && p.tipe) b.tipe = String(p.tipe).trim();
   }));
-  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); return { ...b, invs: [...b.invs], units: [...b.units.values()] }; });
+  // Total transfer asli (semua unit supplier, termasuk di luar pilihan) per transfer, supaya terbaca kalau hanya sebagian yang dialokasikan ke invoice/unit terpilih.
+  const _bankAll = new Map();
+  (sup.jobs || []).forEach((j) => (j.payments || []).forEach((p) => { const key = p.batch_id || p.id; _bankAll.set(key, (_bankAll.get(key) || 0) + (p.amount || 0)); }));
+  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); return { ...b, invs: [...b.invs], units: [...b.units.values()], total: _bankAll.get(k) || 0 }; });
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   // Pembayaran Rekon Bank yang SUDAH dialokasikan ikut Riwayat (porsi TERALOKASI
   // saja). Unallocated TIDAK dihitung sebagai pembayaran tagihan. Rekon tersimpan
@@ -59,15 +63,18 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   let _feeAlloc = 0, _feeN = 0, _feeTgl = "";
   (sup.rekon_payments || []).forEach((p) => {
     if (p.status === "reversed") return;
-    const alloc = p.allocated != null ? p.allocated
-      : (p.allocations || []).reduce((a, x) => a + (x.amount || 0), 0);
-    if (alloc <= 0) return;   // unallocated: tetap terpisah, bukan pembayaran tagihan
+    // Hanya porsi yang dialokasikan ke unit YANG DIPILIH (mis. satu invoice) yang masuk Riwayat; transfer untuk unit/invoice lain tidak ikut.
+    const _hasAlloc = Array.isArray(p.allocations) && p.allocations.length > 0;
+    const _allocSel = _hasAlloc ? p.allocations.filter((a) => jobById.has(a.job_id)) : [];
+    const alloc = _hasAlloc ? _allocSel.reduce((a, x) => a + (x.amount || 0), 0)
+      : (p.allocated != null ? p.allocated : 0);
+    if (alloc <= 0) return;   // unallocated / bukan untuk unit terpilih: tidak ikut
     // Biaya admin bank BUKAN pembayaran supplier: jangan tampil per transaksi (Rp2.500 satu-satu);
     // kalau di data masih teralokasi, diringkas SATU baris supaya total tetap cocok.
     if (isBankFee(p)) { _feeAlloc += alloc; _feeN += 1; _feeTgl = p.tanggal || _feeTgl; return; }
-    const invsRekon = [...new Set((p.allocations || []).map((a) => String((jobById.get(a.job_id) || {}).no_invoice_supplier || "").trim()).filter(Boolean))];
+    const invsRekon = [...new Set((_hasAlloc ? _allocSel : (p.allocations || [])).map((a) => String((jobById.get(a.job_id) || {}).no_invoice_supplier || "").trim()).filter(Boolean))];
     const entLabel = (e) => e === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : e === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : "";
-    const unitsRekon = (p.allocations || []).filter((a) => a.job_id && (a.amount || 0) > 0).map((a) => ({ nopol: (jobById.get(a.job_id) || {}).nopol || (jobById.get(a.job_id) || {}).no_rangka || "-", amount: a.amount || 0 }));
+    const unitsRekon = (_hasAlloc ? _allocSel : (p.allocations || [])).filter((a) => a.job_id && (a.amount || 0) > 0).map((a) => ({ nopol: (jobById.get(a.job_id) || {}).nopol || (jobById.get(a.job_id) || {}).no_rangka || "-", amount: a.amount || 0 }));
     payTx.push({
       tanggal: p.tanggal || p.created_at || "", amount: alloc,
       bank: (p.rekon && p.rekon.source_entity_label) || entLabel(p.source_entity || (p.rekon && p.rekon.source_entity)), ref: p.bank_transaction_id || "",
@@ -93,9 +100,16 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   };
   // Total Pembayaran = manual (j.payments) + Rekon TERALOKASI. total_terbayar dari
   // backend sudah termasuk alokasi rekon (extra_paid); unallocated TIDAK ikut.
-  const gBayar = jobs.reduce((s, j) => s + (j.total_terbayar || 0), 0);
+  // TOTAL PEMBAYARAN = jumlah baris Riwayat Pembayaran yang sudah terfilter ke unit/invoice terpilih (murni dari riwayat),
+  // jadi selalu cocok dengan yang tercetak. Kolom "Terbayar" per unit (data backend) dibandingkan di bawah sebagai pengecekan.
+  // Cetak langsung (data lengkap, ada daftar transfer Rekon): murni dari riwayat. Cetak ulang dari Histori (snapshot tanpa daftar Rekon):
+  // riwayat belum lengkap, jadi pakai total unit tersimpan seperti sebelumnya supaya dokumen lama tidak berubah angkanya.
+  const gBayarUnit = jobs.reduce((s, j) => s + (j.total_terbayar || 0), 0);
+  const _riwayatLengkap = Array.isArray(sup.rekon_payments);
+  const gBayar = _riwayatLengkap ? payTx.reduce((s, p) => s + (p.amount || 0), 0) : gBayarUnit;
   const gSisa = gHarga - gBayar;          // SISA = Total Tagihan - Total Pembayaran
   const over = gSisa < 0;                 // pembayaran > tagihan -> Lebih Bayar
+  const selisihUnit = _riwayatLengkap ? gBayar - gBayarUnit : 0;  // != 0: alokasi per unit di data tidak sama dengan riwayat; diberi catatan di PDF
   const lunas = gHarga > 0 && gSisa === 0;
   const ketRingkasan = String(sup.ringkasan_catatan || "").trim();  // keterangan resmi di PDF
 
@@ -167,7 +181,10 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       if (p.bank) sub.push(esc(p.bank));
       if (p.kembali > 0) sub.push(`transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}`);
       else if (p.total > p.amount) sub.push(`transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke tagihan ini`);
-    } else { main = esc(p.bank || "Transfer bank"); if (p.ref) sub.push(esc(p.ref)); }
+    } else {
+      main = esc(p.bank || "Transfer bank"); if (p.ref) sub.push(esc(p.ref));
+      if (p.total > p.amount) sub.push(`transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke unit/invoice ini`);
+    }
     if (p.tipe !== "kompensasi" && p.tipe !== "biaya_admin" && invTxt(p)) sub.push(invTxt(p));
     if (unitTxt(p)) sub.push(unitTxt(p));
     return { tgl: fDate(p.tanggal), main, sub: sub.join(" · "), status: "Diterima", amount: p.amount };
@@ -175,7 +192,8 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
 
   // Pengembalian dana dari supplier (transfer MASUK yang ditautkan di Rekon-Audit): hanya INFORMASI,
   // tidak mengurangi Total Pembayaran dan tidak mengubah Sisa (kecuali yang berstatus Dikoreksi).
-  const refunds = Array.isArray(sup.pengembalian_dana && sup.pengembalian_dana.items) ? sup.pengembalian_dana.items : [];
+  const _semuaUnit = jobs.length >= (sup.jobs || []).length;   // pengembalian dana tidak terkait unit tertentu: tampil hanya kalau semua unit ikut
+  const refunds = _semuaUnit && Array.isArray(sup.pengembalian_dana && sup.pengembalian_dana.items) ? sup.pengembalian_dana.items : [];
   const gRefund = refunds.reduce((t, x) => t + (Number(x.nominal) || 0), 0);
   const nKoreksi = refunds.filter((x) => x.koreksi).length;
   const entNm = (e) => e === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : e === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : (e || "");
@@ -216,6 +234,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     </table>
 
     ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
+    ${selisihUnit !== 0 ? `<div class="sd-note" style="margin-top:6px">Catatan: kolom Terbayar per unit berjumlah ${rp(gBayarUnit)}, berbeda ${rp(Math.abs(selisihUnit))} dari Total Pembayaran di atas (dihitung dari Riwayat Pembayaran). Periksa alokasi pembayaran per unit.</div>` : ""}
     ${refundSec}
 
     ${supaRingkasan(ringLines, over ? "Lebih Bayar" : "Sisa", rp(Math.abs(gSisa)), lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas")}
@@ -236,7 +255,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ window.print(); });
   <\/script>`}
   </body></html>`;
-  return { html, noDoc, contW: 790 };
+  return { html, noDoc, contW: 790, gHarga, gBayar, gSisa };
 }
 
 // Cetak A4 (dialog cetak otomatis).
@@ -278,9 +297,10 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
   // dari backend yang sudah termasuk alokasi rekon (extra_paid); Rekon yang belum
   // dialokasikan TIDAK ikut. Baris yang ditampilkan di Riwayat (manual + alokasi
   // rekon) jumlahnya sama dengan nilai ini → tidak nyimpang, tidak double-count.
-  const gBayar = jobs.reduce((s, j) => s + (j.total_terbayar || 0), 0);
-  const gSisa = gHarga - gBayar;
-  const lunas = gSisa <= 0;
+  const gBayarUnit = jobs.reduce((s, j) => s + (j.total_terbayar || 0), 0);
+  let gBayar = gBayarUnit;   // diganti jumlah Riwayat Pembayaran terfilter setelah riwayat disusun (di bawah)
+  let gSisa = gHarga - gBayar;
+  let lunas = gSisa <= 0;
 
   // Render 1 unit -> baris utama + satu baris abu-abu untuk biaya tambahan. Nomor urut global (rowNo).
   let rowNo = 0;
@@ -340,14 +360,19 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
   let _fAlloc = 0, _fTgl = "";
   (sup.rekon_payments || []).forEach((p) => {
     if (p.status === "reversed") return;
-    const alloc = p.allocated != null ? p.allocated
-      : (p.allocations || []).reduce((a, x) => a + (x.amount || 0), 0);
+    // Hanya porsi yang dialokasikan ke unit yang dipilih yang masuk Riwayat.
+    const _ids = new Set(jobs.map((j) => j.id));
+    const _hasA = Array.isArray(p.allocations) && p.allocations.length > 0;
+    const alloc = _hasA ? p.allocations.filter((a) => _ids.has(a.job_id)).reduce((a, x) => a + (x.amount || 0), 0)
+      : (p.allocated != null ? p.allocated : 0);
     if (alloc <= 0) return;
     if (isBankFee(p)) { _fAlloc += alloc; _fTgl = p.tanggal || _fTgl; return; }   // biaya admin: diringkas 1 baris
     payTx.push({ tanggal: p.tanggal || p.created_at || "", amount: alloc });
   });
   if (_fAlloc > 0) payTx.push({ tanggal: _fTgl, amount: _fAlloc });
   payTx.sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+  if (Array.isArray(sup.rekon_payments)) gBayar = payTx.reduce((s, t) => s + (t.amount || 0), 0);   // Total Pembayaran & Sisa murni dari riwayat terfilter (data lengkap)
+  gSisa = gHarga - gBayar; lunas = gSisa <= 0;
   const riwayatRows = payTx.map((t, i) => ({ tgl: fDate(t.tanggal), main: `Pembayaran ${i + 1}`, sub: "", status: "Diterima", amount: t.amount }));
   const rute0 = (() => { const m = new Map(); jobs.forEach((j) => { const k = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`; m.set(k, (m.get(k) || 0) + 1); }); const r = [...m.entries()].sort((a, b) => b[1] - a[1]); return r.length ? `${r[0][0]}${r.length > 1 ? ` · +${r.length - 1} rute lain` : ""}` : ""; })();
 
@@ -503,8 +528,8 @@ export default function SupplierPage() {
     setRekapSaving(true);
     try {
       const gHarga = jobs.reduce((s, j) => s + (j.total_harga || 0), 0);
-      const gBayar = jobs.reduce((s, j) => s + (j.total_terbayar || 0), 0);
       const noDoc = (rekapNo.trim() || supplierAutoDocNo());
+      const gBayar = buildSupplierA4(selected, jobs, noDoc, rekapTgl, { forImage: true }).gBayar;   // sama dengan Total Pembayaran di PDF (dari riwayat terfilter)
       const suffix = rekapProjAll() ? "" : ` · ${rekapProjName()}`;
       await axios.post(`${API}/admin/doc-history`, {
         jenis: "supplier", no_dokumen: noDoc, customer: selected.nama || "",
@@ -2127,6 +2152,26 @@ export default function SupplierPage() {
                   </div>
                 ))}
                 <div style={{ fontSize: 10.5, color: C.mute, marginTop: 6 }}>Nominal dicocokkan ke faktur/unit yang pas (kalau tidak ada → berurutan), hanya ke unit yang dicentang di bawah. Setelah itu langsung 🖨️ Cetak.</div>
+              </div>
+            )}
+            {/* Invoice Supplier (otomatis dari nomor invoice unit): fokus ke satu invoice → Riwayat Pembayaran hanya untuk invoice itu */}
+            {daftarInvoice(rekapJobs()).filter((o) => o.key).length > 0 && (
+              <div data-testid="sup-rekap-inv">
+                <div style={{ ...L, marginBottom: 6 }}>Invoice Supplier</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {daftarInvoice(rekapJobs()).map((o) => {
+                    const on = invoiceAktif(rekapJobs(), rekapSel, o.key);
+                    return (
+                      <button key={o.key || "_tanpa"} type="button" onClick={() => setRekapSel(klikInvoice(rekapJobs(), rekapSel, o.key))} data-testid={`sup-rekap-inv-${o.key || "tanpa"}`}
+                        style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 12px", borderRadius: 12, cursor: "pointer", fontSize: 12.5, fontWeight: 700, textAlign: "left",
+                          border: `1.5px solid ${on ? C.gold : C.inpLine}`, background: on ? "#2a1f0d" : C.inpBg, color: on ? C.gold : C.ink }}>
+                        <span style={{ fontSize: 14 }}>{on ? "☑" : "☐"}</span>
+                        <span>{o.key ? `Inv ${o.key}` : "Tanpa invoice"} <span style={{ fontWeight: 500, color: C.mute }}>· {o.n} unit · sisa {fRp(o.sisa)}</span></span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11, color: C.mute, marginTop: 6 }}>Klik invoice untuk fokus ke invoice itu saja; klik lagi invoice lain untuk menambah. Riwayat Pembayaran di PDF hanya memuat pembayaran untuk unit yang dipilih. “Semua” di bawah mengembalikan semua unit.</div>
               </div>
             )}
             {/* Pilih unit yang mau dicetak — centang berapa aja */}
