@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import axios from "axios";
-import { DOC_BRAND, DOC_BASE_CSS, docHeader, docFooter, DOC_ENTITIES } from "./docTheme";
+import { DOC_BRAND, DOC_ENTITIES } from "./docTheme";
 import { isBankFee } from "./rekonReportData";
 import { htmlKePng, bagikanPng } from "./PenawaranCetak";
+import { SUPA_CSS, SUPA_HEMAT_CSS, SUPA_FONT_LINK, supaHead, supaInfo, supaRiwayat, supaRingkasan } from "./supaDoc";
 import SupplierFinance from "./SupplierFinance";
 import RekonLaporan from "./RekonLaporan";
 import SupplierBuktiBank from "./SupplierBuktiBank";
@@ -18,44 +19,6 @@ export function supplierAutoDocNo(d) {
 }
 // Gaya "Hemat Kertas (gaya Excel)": tabel rapat berbingkai seperti lembar Excel, huruf kecil, ruang antar-baris tipis,
 // supaya satu supplier muat di sedikit halaman A4. Isi/angka sama persis dengan format biasa — hanya tampilannya.
-const HEMAT_CSS = `
-    @page { size:A4 portrait; margin:8mm; }
-    body { font-family:Arial, Helvetica, sans-serif; font-size:10.5px; font-weight:400; }
-    .doc-sheet { max-width:none; }
-    .sp-head { gap:8px; padding-bottom:4px; margin-bottom:6px; border-bottom:1.5px solid var(--gold); }
-    .sp-head img { width:30px; height:30px; } .sp-head .sep { display:none; }
-    .sp-pt { font-size:13px; } .sp-tag { font-size:9px; margin-top:0; }
-    .sp-title { font-size:14px; margin:0 0 4px; }
-    .sp-info { display:grid; grid-template-columns:1fr 1fr; column-gap:16px; margin-bottom:6px; }
-    .sp-line { grid-template-columns:78px 10px 1fr; padding:1px 2px; font-size:10.5px; font-weight:400; }
-    .sp-line .v { text-align:left; font-weight:700; }
-    .rps-sec { font-size:10.5px; margin:8px 0 3px; padding-left:6px; border-left:3px solid var(--gold); }
-    table.rps { border:1px solid #777; border-radius:0; border-collapse:collapse; margin-bottom:2px; }
-    table.rps th { font-size:9px; padding:3px 4px; border:1px solid #777; background:#E8ECF2; }
-    table.rps td { font-size:10px; font-weight:400; padding:2px 4px; line-height:1.2; border:1px solid #999; }
-    table.rps td b { font-weight:700; }
-    table.rps td.ref { font-size:9.5px; }
-    table.rps .rp-note { font-size:8.5px; font-weight:400; margin-top:0; display:inline; margin-left:4px; }
-    table.rps .rp-inv { font-size:8.5px; padding:0 4px; margin:0 0 0 4px; border-radius:3px; }
-    table.rps .rp-st { font-size:9px; }
-    .pill-ok { font-size:8.5px; padding:0 6px; }
-    table.rps tr.tb td { border:1px solid #999; border-top:none; padding:1px 4px; font-size:9px; }
-    table.rps tr.grp td { padding:2px 4px; border-left:3px solid var(--gold); }
-    table.rps tr.grp .gname { font-size:10px; } table.rps tr.grp .gunit { font-size:9px; }
-    table.rps tr.grpsub td { font-size:10px; }
-    table.rps tfoot { display:table-row-group; }   /* TOTAL cuma di akhir tabel, bukan diulang di tiap halaman */
-    table.rps tfoot .tot td { padding:3px 4px; font-size:10.5px; border:1px solid #777; border-top:1.5px solid var(--navy); }
-    .rps-bar { padding:3px 4px 0; margin-top:0; } .rps-bar .lbl { font-size:9px; } .rps-bar .val { font-size:10.5px; }
-    .rps-sum .row { padding:2px 6px; font-size:10.5px; border:1px solid #999; border-top:none; font-weight:400; }
-    .rps-sum .row:first-child { border-top:1px solid #999; }
-    .rps-sum .row .v { font-weight:700; }
-    .rps-grand { margin-top:5px; min-height:0; border-radius:0; padding:0 0 0 8px; }
-    .rps-grand .k { font-size:11px; } .rps-grand .v { font-size:13px; padding:0 10px; margin:3px 0; border-left-width:2px; }
-    .rps-pill { font-size:9px; padding:1px 8px; } .rps-badge { margin-top:3px; }
-    .rps-ket { margin-top:6px; border-radius:0; } .rps-ket .h { font-size:9px; padding:2px 6px; } .rps-ket .b { padding:4px 6px; font-size:10px; font-weight:400; line-height:1.3; }
-    .rps-note { font-size:8.5px; font-weight:400; line-height:1.35; margin-top:6px; }
-    .sp-foot { font-size:8.5px; margin-top:6px; padding-top:3px; border-top-width:1px; }
-`;
 
 // Bangun HTML Ringkasan Supplier A4 (dipakai cetak, preview, dan gambar WhatsApp). opt.forImage → tanpa dialog cetak.
 function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
@@ -161,189 +124,106 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     const nopol = j.nopol || j.no_rangka || "-";
     const rute = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`;
     const jl = sisaOf(j) <= 0;
-    // Biaya tambahan (TOL, dll.) per unit: sudah termasuk di Total Harga; tampilkan rinciannya di bawah baris unit.
+    // Biaya tambahan (TOL, dll.) per unit: sudah termasuk di Total Harga; rinciannya satu baris abu-abu di bawah unit.
     const tbh = (j.tambahan || []).filter((t) => (t.amount || 0) > 0 || (t.label || "").trim());
     const tbhTotal = tbh.reduce((a, t) => a + (t.amount || 0), 0);
     const base = (j.harga_deal != null) ? j.harga_deal : ((j.total_harga || 0) - tbhTotal);
-    const tbhRow = tbh.length ? `<tr class="tb"><td></td><td colspan="6">&#8627; <b>Rincian:</b> Harga deal ${rp(base)}${tbh.map((t) => ` &nbsp;${(t.amount || 0) < 0 ? "&minus;" : "+"}&nbsp; ${esc((t.label || "Biaya tambahan").trim())} ${rp(Math.abs(t.amount || 0))}`).join("")} &nbsp;=&nbsp; <b>${rp(j.total_harga)}</b></td></tr>` : "";
-    return `<tr${tbh.length ? ' class="has-tb"' : ""}>
-      <td class="c">${idx}</td>
-      <td><b>${esc(nopol)}</b><div class="rp-note">${esc(j.vehicle_type || "Unit")}</div>${String(j.no_invoice_supplier || "").trim() ? `<div class="rp-inv">Inv ${esc(String(j.no_invoice_supplier).trim())}</div>` : ""}</td>
+    const tbhRow = tbh.length ? `<tr class="add"><td></td><td colspan="6">&#8627; Rincian: harga deal ${rp(base)}${tbh.map((t) => ` ${(t.amount || 0) < 0 ? "&minus;" : "+"} ${esc((t.label || "Biaya tambahan").trim())} ${rp(Math.abs(t.amount || 0))}`).join("")} = <b>${rp(j.total_harga)}</b></td></tr>` : "";
+    const invNo = String(j.no_invoice_supplier || "").trim();
+    return `<tr>
+      <td class="c" style="width:26px">${idx}</td>
+      <td><b>${esc(nopol)}</b><div class="g">${esc(j.vehicle_type || "Unit")}${invNo ? ` · Inv ${esc(invNo)}` : ""}</div></td>
       <td>${esc(rute)}</td>
-      <td class="r">${rp(j.total_harga)}</td>
-      <td class="r">${rp(j.total_terbayar || 0)}</td>
-      <td class="r"><b>${rp(sisaOf(j))}</b></td>
-      <td class="c"><span class="rp-st ${jl ? "y" : "n"}">${jl ? "Lunas" : "Sisa"}</span></td>
+      <td class="r n">${rp(j.total_harga)}</td>
+      <td class="r n">${rp(j.total_terbayar || 0)}</td>
+      <td class="r n"><b>${rp(sisaOf(j))}</b></td>
+      <td class="stc"><span class="sd-st${jl ? "" : " mut"}">${jl ? "Lunas" : "Sisa"}</span></td>
     </tr>` + tbhRow;
   };
   const body = groups.map((g) => {
     const gj = g.jobs;
     const sH = gj.reduce((s, j) => s + (j.total_harga || 0), 0);
     const sB = gj.reduce((s, j) => s + (j.total_terbayar || 0), 0);
-    const head = showHead ? `<tr class="grp"><td colspan="7"><div class="grp-in"><span class="gname">${esc(g.name)}</span><span class="gunit">${gj.length} UNIT</span></div></td></tr>` : "";
+    const head = showHead ? `<tr class="grp"><td colspan="7">${esc(g.name)}<span class="gu">${gj.length} unit</span></td></tr>` : "";
     const rows = gj.map(rowHtml).join("");
-    const sub = multi ? `<tr class="grpsub"><td class="lbl" colspan="3">Subtotal · ${esc(g.name)}</td><td class="r">${rp(sH)}</td><td class="r">${rp(sB)}</td><td class="r"><b>${rp(sH - sB)}</b></td><td></td></tr>` : "";
+    const sub = multi ? `<tr class="sub"><td></td><td colspan="2">Subtotal · ${esc(g.name)}</td><td class="r n">${rp(sH)}</td><td class="r n">${rp(sB)}</td><td class="r n">${rp(sH - sB)}</td><td></td></tr>` : "";
     return head + rows + sub;
   }).join("");
 
-  // Unit yang dibayar oleh tiap transfer (nopol + nominal), supaya supplier tahu uangnya untuk unit mana. Maksimal 6 baris.
-  const unitLines = (p) => {
+  // RIWAYAT: baris utama = ringkas (Rekon Bank / bank / Kompensasi); baris abu-abu = detail (bank, no. referensi, invoice, unit dan nominalnya).
+  // Sudah urut kronologis menurut Tanggal Transfer (payTx.sort di atas).
+  const invTxt = (p) => { const l = p.invs || []; return l.length ? `Inv ${l.slice(0, 3).map(esc).join(", ")}${l.length > 3 ? ` +${l.length - 3}` : ""}` : ""; };
+  const unitTxt = (p) => {
     const u = Array.isArray(p.units) ? p.units : [];
     if (!u.length || p.tipe === "kompensasi" || p.tipe === "biaya_admin") return "";
-    const tampil = u.slice(0, 6).map((x) => `${esc(x.nopol)} ${rp(x.amount)}`).join(" &middot; ");
-    return `<div class="rp-note">&#8627; ${tampil}${u.length > 6 ? ` &middot; +${u.length - 6} unit lainnya` : ""}</div>`;
+    return u.slice(0, 6).map((x) => `${esc(x.nopol)} ${rp(x.amount)}`).join(" · ") + (u.length > 6 ? ` · +${u.length - 6} unit lainnya` : "");
   };
-  const payBody = payTx.map((p) => `<tr>
-      <td>${fDate(p.tanggal) || "-"}</td>
-      <td class="ref">${esc(refOf(p))}${unitLines(p)}</td>
-      <td class="r"><b>${rp(p.amount)}</b></td>
-      <td class="r"><span class="pill-ok">Diterima</span></td>
-    </tr>`).join("");
+  const riwayatRows = payTx.map((p) => {
+    let main, sub = [];
+    if (p.tipe === "kompensasi") main = "Kompensasi";
+    else if (p.tipe === "biaya_admin") main = `Biaya admin bank (${p.n} transaksi)`;
+    else if (p.tipe === "rekon") {
+      main = "Rekon Bank";
+      if (p.bank) sub.push(esc(p.bank));
+      if (p.kembali > 0) sub.push(`transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}`);
+      else if (p.total > p.amount) sub.push(`transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke tagihan ini`);
+    } else { main = esc(p.bank || "Transfer bank"); if (p.ref) sub.push(esc(p.ref)); }
+    if (p.tipe !== "kompensasi" && p.tipe !== "biaya_admin" && invTxt(p)) sub.push(invTxt(p));
+    if (unitTxt(p)) sub.push(unitTxt(p));
+    return { tgl: fDate(p.tanggal), main, sub: sub.join(" · "), status: "Diterima", amount: p.amount };
+  });
 
   // Pengembalian dana dari supplier (transfer MASUK yang ditautkan di Rekon-Audit): hanya INFORMASI,
-  // tidak mengurangi Total Pembayaran dan tidak mengubah Sisa.
+  // tidak mengurangi Total Pembayaran dan tidak mengubah Sisa (kecuali yang berstatus Dikoreksi).
   const refunds = Array.isArray(sup.pengembalian_dana && sup.pengembalian_dana.items) ? sup.pengembalian_dana.items : [];
   const gRefund = refunds.reduce((t, x) => t + (Number(x.nominal) || 0), 0);
-  const refundBody = refunds.map((x) => `<tr>
-      <td>${fDate(x.tanggal) || "-"}</td>
-      <td class="ref">${esc(x.keterangan || x.referensi || "Pengembalian dana")}${x.koreksi ? " · mengurangi pembayaran" : ""}${x.entitas ? ` · ${esc(x.entitas === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : x.entitas === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : x.entitas)}` : ""}</td>
-      <td class="r"><b>${rp(x.nominal)}</b></td>
-      <td class="r"><span class="pill-ok">${x.koreksi ? "Dikoreksi" : "Masuk"}</span></td>
-    </tr>`).join("");
   const nKoreksi = refunds.filter((x) => x.koreksi).length;
-  const refundSec = refunds.length ? `
-    <div class="rps-sec">Pengembalian Dana dari Supplier</div>
-    <table class="rps">
-      <thead><tr>
-        <th>Tanggal</th><th>Keterangan</th>
-        <th class="r" style="width:130px">Nominal</th><th class="r" style="width:90px">Status</th>
-      </tr></thead>
-      <tbody>${refundBody}</tbody>
-    </table>
-    <div class="rps-bar"><span class="lbl">Total Pengembalian Dana</span><span class="val">${rp(gRefund)}</span></div>` : ``;
+  const entNm = (e) => e === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : e === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : (e || "");
+  const refundSec = refunds.length ? supaRiwayat(refunds.map((x) => ({
+    tgl: fDate(x.tanggal), main: esc(x.keterangan || x.referensi || "Pengembalian dana"),
+    sub: [x.koreksi ? "mengurangi pembayaran" : "", esc(entNm(x.entitas))].filter(Boolean).join(" · "),
+    status: x.koreksi ? "Dikoreksi" : "Masuk", amount: x.nominal,
+  })), rp, { title: "Pengembalian Dana dari Supplier", kolom: "Tanggal" }) : ``;
+
+  // Rute utama (paling sering) untuk blok "Ditagihkan / Supplier".
+  const _rc = new Map();
+  jobs.forEach((j) => { const k = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`; _rc.set(k, (_rc.get(k) || 0) + 1); });
+  const _rs = [..._rc.entries()].sort((a, b) => b[1] - a[1]);
+  const ruteUtama = _rs.length ? `${_rs[0][0]}${_rs.length > 1 ? ` · +${_rs.length - 1} rute lain` : ""}` : "";
+
+  const ringLines = [["Total Tagihan Supplier", rp(gHarga)], ["Total Pembayaran", rp(gBayar)]];
+  if (refunds.length) ringLines.push([nKoreksi === refunds.length ? "Pengembalian Dana (sudah mengurangi Total Pembayaran)" : nKoreksi > 0 ? "Pengembalian Dana (sebagian sudah mengurangi Total Pembayaran)" : "Pengembalian Dana (info, tidak mengurangi pembayaran)", rp(gRefund)]);
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${noDoc}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  ${SUPA_FONT_LINK}
   <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    html { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    html, body, .doc-sheet, .doc-sheet * { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: geometricPrecision; }
-    :root { --navy:#0F2A5C; --gold:#C9973A; --lb:#F3F5F8; --ln:#DCE3EC; --ink:#0B1220; --mut:#334155; }
-    body { font-family:'Inter', 'SF Pro Text', -apple-system, Helvetica, Arial, sans-serif; font-size:15.5px; font-weight:500; color:var(--ink); background:#fff; }
-    .doc-sheet { max-width:190mm; margin:0 auto; padding:0; }
-    /* Header & gaya sama dengan Penawaran Harga: logo + garis pemisah gold + nama PT navy + tagline gold */
-    .sp-head { display:flex; align-items:center; gap:16px; padding-bottom:14px; border-bottom:2px solid var(--gold); margin-bottom:16px; }
-    .sp-head img { width:62px; height:62px; object-fit:contain; flex-shrink:0; }
-    .sp-head .sep { width:2px; align-self:stretch; background:var(--gold); margin:4px 0; }
-    .sp-pt { font-size:24px; font-weight:800; color:var(--navy); line-height:1.15; }
-    .sp-tag { font-size:14px; font-weight:700; color:var(--gold); margin-top:3px; }
-    .sp-title { font-size:26px; font-weight:800; color:var(--navy); margin:0 0 8px; letter-spacing:.2px; }
-    .sp-info { margin-bottom:14px; }
-    .sp-line { display:grid; grid-template-columns:170px 18px 1fr; padding:4px 2px; font-size:16.5px; color:var(--ink); font-weight:600; }
-    .sp-line .v { text-align:right; font-weight:800; }
-    .rps-sec { break-after:avoid; page-break-after:avoid; font-size:15px; font-weight:800; color:var(--navy); text-transform:uppercase; margin:18px 0 8px; padding-left:11px; border-left:5px solid var(--gold); line-height:1.1; letter-spacing:.3px; }
-    table.rps { width:100%; border-collapse:separate; border-spacing:0; border:1px solid var(--ln); border-radius:10px; overflow:hidden; margin-bottom:4px; }
-    table.rps thead { display:table-header-group; }
-    table.rps tbody tr, table.rps tfoot tr { break-inside:avoid; page-break-inside:avoid; }
-    table.rps th { text-align:left; font-size:12.5px; text-transform:uppercase; letter-spacing:.3px; color:var(--navy); background:var(--lb); font-weight:800; padding:10px 6px; white-space:nowrap; }
-    table.rps th.r { text-align:right; } table.rps th.c { text-align:center; }
-    table.rps td { padding:7px 6px; font-size:15px; font-weight:600; line-height:1.3; border-top:1px solid var(--ln); vertical-align:top; color:var(--ink); }
-    table.rps td b { font-weight:800; }
-    table.rps td.c { text-align:center; } table.rps td.r { text-align:right; white-space:nowrap; }
-    table.rps td.ref { color:var(--ink); font-size:14px; }
-    table.rps .rp-note { font-size:13px; font-weight:600; color:var(--mut); margin-top:2px; }
-    table.rps .rp-inv { display:inline-block; font-size:12.5px; font-weight:800; color:#9A3412; background:#FFEDD5; border:1px solid #FDBA74; border-radius:6px; padding:1px 7px; margin-top:3px; overflow-wrap:anywhere; }
-    table.rps .rp-st { font-size:13px; font-weight:800; }
-    table.rps .rp-st.y { color:#0b6b43; } table.rps .rp-st.n { color:#a64b00; }
-    .pill-ok { display:inline-block; font-size:13px; font-weight:800; color:#0b6b43; background:#e3f5ec; border:1px solid #a8dcc0; border-radius:20px; padding:2px 10px; }
-    table.rps tr.has-tb td { border-bottom:none; }
-    table.rps tr.tb td { border-top:none; padding:0 8px 9px; font-size:13.5px; font-weight:700; color:#7a5a12; background:#fff; line-height:1.4; }
-    table.rps tr.tb td b { font-weight:800; color:var(--ink); }
-    table.rps tr.grp td { padding:9px 8px 7px; background:#fff; border-top:1px solid var(--ln); border-left:5px solid var(--gold); }
-    table.rps tr.grp { break-after:avoid; page-break-after:avoid; }
-    table.rps tr.grp .grp-in { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
-    table.rps tr.grp .gname { font-size:16.5px; font-weight:800; color:var(--navy); text-transform:uppercase; letter-spacing:.3px; }
-    table.rps tr.grp .gunit { font-size:13.5px; font-weight:800; color:var(--mut); white-space:nowrap; }
-    table.rps tr.grpsub td { background:var(--lb); color:var(--ink); font-weight:800; font-size:15px; }
-    table.rps tr.grpsub .lbl { text-align:right; }
-    table.rps tfoot .tot td { background:var(--lb); border-top:1.5px solid var(--navy); padding:10px 8px; font-size:16px; font-weight:800; color:var(--navy); }
-    table.rps tfoot .tot .lbl { text-align:right; }
-    .rps-bar { display:flex; justify-content:space-between; align-items:baseline; padding:9px 4px 0; margin-top:2px; }
-    .rps-bar .lbl { font-weight:800; font-size:12px; color:var(--mut); text-transform:uppercase; letter-spacing:.4px; }
-    .rps-bar .val { font-weight:800; font-size:15px; color:var(--ink); }
-    .rps-sum { margin-top:6px; break-inside:avoid; page-break-inside:avoid; }
-    .rps-sum .row { display:flex; justify-content:space-between; padding:9px 8px; font-size:16.5px; border-bottom:1px solid var(--ln); font-weight:600; }
-    .rps-sum .row .v { font-weight:800; white-space:nowrap; }
-    .rps-grand { margin-top:12px; border-radius:12px; padding:0 0 0 20px; min-height:58px; display:flex; justify-content:space-between; align-items:center; background:var(--navy); color:#fff; overflow:hidden; }
-    .rps-grand .k { font-size:17px; font-weight:800; text-transform:uppercase; letter-spacing:.3px; }
-    .rps-grand .v { font-size:25px; font-weight:800; white-space:nowrap; border-left:3px solid var(--gold); padding:0 22px 0 16px; margin:12px 0; line-height:1.3; }
-    .rps-pill { display:inline-block; font-size:11.5px; font-weight:800; letter-spacing:.4px; border-radius:20px; padding:3px 12px; text-transform:uppercase; }
-    .rps-pill.ok { color:#0b6b43; background:#e3f5ec; border:1px solid #a8dcc0; }
-    .rps-pill.due { color:#a64b00; background:#fdf1de; border:1px solid #efce91; }
-    .rps-pill.over { color:#8a3b08; background:#fdecd9; border:1px solid #e8b886; }
-    .rps-badge { text-align:right; margin-top:8px; }
-    .rps-ket { margin-top:12px; border:1px solid var(--ln); border-radius:10px; overflow:hidden; break-inside:avoid; }
-    .rps-ket .h { background:var(--navy); color:#fff; font-size:12px; font-weight:800; letter-spacing:.5px; padding:7px 12px; }
-    .rps-ket .b { padding:10px 12px; font-size:15.5px; font-weight:600; line-height:1.55; white-space:pre-wrap; }
-    .rps-note { font-size:13.5px; font-weight:600; color:var(--mut); line-height:1.6; margin-top:14px; }
-    .rps-note b { font-weight:800; color:var(--ink); }
-    .sp-foot { display:flex; justify-content:space-between; gap:8px; padding-top:9px; margin-top:18px; border-top:2px solid var(--gold); font-size:13.5px; font-weight:600; color:var(--mut); }
-    @page { size:A4 portrait; margin:10mm; }
-    @media print { thead{display:table-header-group;} tbody tr{break-inside:avoid;} .avoid-break{break-inside:avoid;page-break-inside:avoid;} }
+    ${SUPA_CSS}
     ${opt.forImage ? ".doc-sheet { max-width:none; width:790px; padding:24px; }" : ""}
-    ${opt.hemat ? HEMAT_CSS : ""}
+    ${opt.hemat ? SUPA_HEMAT_CSS : ""}
   </style></head><body>
   <div class="doc-sheet">
-    <div class="sp-head">
-      <img src="/logo.png" alt="Logo">
-      <div class="sep"></div>
-      <div><div class="sp-pt">${DOC_BRAND.name}</div><div class="sp-tag">${DOC_BRAND.tagline}</div></div>
-    </div>
-    <div class="sp-title">RINGKASAN SUPPLIER</div>
-    <div class="sp-info">
-      <div class="sp-line"><span>Supplier</span><span>:</span><span class="v">${esc(sup.nama || "-")}</span></div>
-      <div class="sp-line"><span>No. Dokumen</span><span>:</span><span class="v">${esc(noDoc)}</span></div>
-      <div class="sp-line"><span>Tanggal</span><span>:</span><span class="v">${tgl}</span></div>
-      <div class="sp-line"><span>Jumlah Unit</span><span>:</span><span class="v">${jobs.length}</span></div>
-    </div>
+    ${supaHead("Ringkasan Supplier")}
+    ${supaInfo({ label: "Ditagihkan / Supplier", nama: sup.nama || "-", sub: ruteUtama, rows: [["No. Dokumen", noDoc], ["Tanggal Cetak", tgl], ["Jumlah Unit", String(jobs.length)], ["Total Tagihan", rp(gHarga)]] })}
 
-    <div class="rps-sec">Rincian Tagihan Supplier</div>
-    <table class="rps">
+    <div class="sd-sec">Rincian Tagihan Supplier</div>
+    <table class="sd">
       <thead><tr>
-        <th class="c" style="width:30px">No</th><th>No. Polisi / Unit</th><th>Rute</th>
-        <th class="r" style="width:104px">Total Harga</th><th class="r" style="width:98px">Terbayar</th><th class="r" style="width:98px">Sisa</th><th class="c" style="width:60px">Status</th>
+        <th class="c" style="width:26px">No</th><th>No. Polisi / Unit</th><th>Rute</th>
+        <th class="r">Total Harga</th><th class="r">Terbayar</th><th class="r">Sisa</th><th class="stc">Status</th>
       </tr></thead>
-      <tbody>${body || `<tr><td colspan="7" class="c" style="color:var(--mut)">Belum ada unit.</td></tr>`}</tbody>
-      <tfoot><tr class="tot"><td class="lbl" colspan="3">TOTAL</td><td class="r">${rp(gHarga)}</td><td class="r">${rp(gBayar)}</td><td class="r">${rp(gSisa)}</td><td></td></tr></tfoot>
+      <tbody>${body || `<tr><td colspan="7" style="color:#6B7280">Belum ada unit.</td></tr>`}</tbody>
+      <tfoot><tr class="tot"><td></td><td colspan="2">Total</td><td class="r n">${rp(gHarga)}</td><td class="r n">${rp(gBayar)}</td><td class="r n">${rp(gSisa)}</td><td></td></tr></tfoot>
     </table>
 
-    <div class="rps-sec">Riwayat Pembayaran</div>
-    <table class="rps">
-      <thead><tr>
-        <th>Tanggal</th><th>Referensi</th>
-        <th class="r" style="width:130px">Nominal</th><th class="r" style="width:90px">Status</th>
-      </tr></thead>
-      <tbody>${payBody || `<tr><td colspan="4" class="c" style="color:var(--mut)">Belum ada pembayaran.</td></tr>`}</tbody>
-    </table>
-    <div class="rps-bar"><span class="lbl">Total Pembayaran</span><span class="val">${rp(gBayar)}</span></div>
+    ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
     ${refundSec}
 
-    <div class="avoid-break">
-    <div class="rps-sec">Ringkasan</div>
-    <div class="rps-sum">
-      <div class="row"><span>Total Tagihan Supplier</span><span class="v">${rp(gHarga)}</span></div>
-      <div class="row"><span>Total Pembayaran</span><span class="v">${rp(gBayar)}</span></div>
-      ${refunds.length ? `<div class="row"><span>${nKoreksi === refunds.length ? "Pengembalian Dana (sudah mengurangi Total Pembayaran)" : nKoreksi > 0 ? "Pengembalian Dana (sebagian sudah mengurangi Total Pembayaran)" : "Pengembalian Dana (info, tidak mengurangi pembayaran)"}</span><span class="v">${rp(gRefund)}</span></div>` : ``}
-      <div class="rps-grand"><span class="k">${over ? "Lebih Bayar" : "Sisa"}</span><span class="v">${rp(Math.abs(gSisa))}</span></div>
-      <div class="rps-badge"><span class="rps-pill ${lunas ? "ok" : over ? "over" : "due"}">${lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas"}</span></div>
-    </div>
-    </div>
+    ${supaRingkasan(ringLines, over ? "Lebih Bayar" : "Sisa", rp(Math.abs(gSisa)), lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas")}
 
-    ${ketRingkasan ? `<div class="rps-ket"><div class="h">KETERANGAN</div><div class="b">${esc(ketRingkasan)}</div></div>` : ``}
+    ${ketRingkasan ? `<div class="sd-ket"><div class="h">Keterangan</div>${esc(ketRingkasan)}</div>` : ``}
 
-    <div class="rps-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris).${refunds.length ? (nKoreksi === refunds.length ? " Pengembalian dana = transfer masuk dari supplier; nominalnya sudah mengurangi pembayaran yang dikembalikan, sehingga Total Pembayaran dan Sisa sudah memperhitungkannya." : nKoreksi > 0 ? " Pengembalian dana = transfer masuk dari supplier; yang berstatus Dikoreksi sudah mengurangi Total Pembayaran, selebihnya hanya informasi." : " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa.") : ""} Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
-    <div class="sp-foot"><span>Ringkasan ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
+    <div class="sd-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris).${refunds.length ? (nKoreksi === refunds.length ? " Pengembalian dana = transfer masuk dari supplier; nominalnya sudah mengurangi pembayaran yang dikembalikan, sehingga Total Pembayaran dan Sisa sudah memperhitungkannya." : nKoreksi > 0 ? " Pengembalian dana = transfer masuk dari supplier; yang berstatus Dikoreksi sudah mengurangi Total Pembayaran, selebihnya hanya informasi." : " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa.") : ""} Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
+    <div class="sd-foot"><span>Ringkasan ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
   ${opt.forImage ? "" : `<script>
     /* Muat 1 halaman A4: kalau isinya sedikit melebihi satu halaman, tampilan dikecilkan otomatis (paling kecil 65%).
@@ -351,7 +231,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
       var os = c.getAttribute('style'); c.style.width = '190mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
       var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os);
-      var z = (277 * 96 / 25.4 - 24) / h; if (z < 1 && z >= 0.65) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+      var z = (273 * 96 / 25.4 - 24) / h; if (z < 1 && z >= 0.65) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
     window.addEventListener('beforeprint', aalFit);
     Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ window.print(); });
   <\/script>`}
@@ -402,46 +282,42 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
   const gSisa = gHarga - gBayar;
   const lunas = gSisa <= 0;
 
-  // Render 1 unit -> baris utama + sub-row biaya tambahan. Nomor urut global (rowNo).
+  // Render 1 unit -> baris utama + satu baris abu-abu untuk biaya tambahan. Nomor urut global (rowNo).
   let rowNo = 0;
   const renderUnit = (j) => {
     rowNo += 1;
     const unit = j.nopol || j.no_rangka || "-";
     const rute = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`;
-    // Harga deal awal (tanpa tambahan). Fallback: kalau field harga_deal belum ada
-    // (data lama), hitung dari total efektif dikurangi total tambahan.
+    // Harga deal awal (tanpa tambahan). Fallback: data lama tanpa harga_deal = total efektif dikurangi total tambahan.
     const tbh = j.tambahan || [];
     const tbhTotal = tbh.reduce((s, t) => s + (t.amount || 0), 0);
     const base = (j.harga_deal != null) ? j.harga_deal : ((j.total_harga || 0) - tbhTotal);
     const baseRow = `<tr>
-      <td class="c">${rowNo}</td>
-      <td><b>${esc(unit)}</b><div class="dr-note">${esc(j.vehicle_type || "Unit")}</div></td>
+      <td class="c" style="width:26px">${rowNo}</td>
+      <td><b>${esc(unit)}</b><div class="g">${esc(j.vehicle_type || "Unit")}</div></td>
       <td>${esc(rute)}</td>
-      <td class="r">${rp(base)}</td>
+      <td class="r n">${rp(base)}</td>
     </tr>`;
-    // Sub-row biaya tambahan milik unit di atasnya (indent + ↳ + aksen gold tipis).
-    const addRows = tbh.map((t) => `<tr class="dr-add">
-      <td class="c"></td>
-      <td colspan="2" class="dr-add-lbl">&#8627; ${esc(t.label)}</td>
-      <td class="r">${rp(t.amount)}</td>
+    const addRows = tbh.map((t) => `<tr class="add">
+      <td></td><td colspan="2">&#8627; ${esc(t.label)}</td><td class="r n">${rp(t.amount)}</td>
     </tr>`).join("");
     return baseRow + addRows;
   };
-  // TAG / JUDUL KELOMPOK: kelompokkan unit per tag (urutan kemunculan pertama).
-  // Tag = pembatas visual (navy + aksen gold), SATU header per tag, seluruh unit
-  // di bawahnya. Unit tanpa tag -> tampil normal tanpa header. Grouping ini murni
-  // visual: TIDAK mengubah harga/total/ongkos/payment/sisa (itu dari gHarga/gBayar).
+  // JUDUL KELOMPOK: kelompokkan unit menurut No. Invoice Supplier-nya (kalau ada); kalau supplier belum punya nomor invoice,
+  // dipakai tag/judul yang diketik (mis. "BATCH A"). Urutan kemunculan pertama, satu judul per kelompok.
+  // Murni visual: TIDAK mengubah harga/total/ongkos/payment/sisa (itu dari gHarga/gBayar).
   const _tagOrder = [];
   const _tagMap = new Map();
   jobs.forEach((j) => {
-    const tg = (j.tag || "").trim();
+    const inv = String(j.no_invoice_supplier || "").trim();
+    const tg = inv ? `Invoice ${inv}` : (j.tag || "").trim();
     if (!_tagMap.has(tg)) { _tagMap.set(tg, []); _tagOrder.push(tg); }
     _tagMap.get(tg).push(j);
   });
   const jobRows = _tagOrder.map((tg) => {
     const rowsHtml = _tagMap.get(tg).map(renderUnit).join("");
-    if (!tg) return rowsHtml; // tanpa tag -> tanpa header
-    return `<tr class="dr-tag"><td colspan="4">${esc(tg)}</td></tr>` + rowsHtml;
+    if (!tg) return rowsHtml; // tanpa tag -> tanpa judul
+    return `<tr class="grp"><td colspan="4">${esc(tg)}</td></tr>` + rowsHtml;
   }).join("");
 
   // RIWAYAT PEMBAYARAN = transaksi pembayaran AKTUAL (cocok 1:1 dgn rekening koran).
@@ -472,113 +348,29 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
   });
   if (_fAlloc > 0) payTx.push({ tanggal: _fTgl, amount: _fAlloc });
   payTx.sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
-  const payRows = payTx.map((t, i) => `<div class="pay-row">
-      <span class="pay-chk">&#10003;</span>
-      <span class="pay-no">${String(i + 1).padStart(2, "0")}</span>
-      <span class="pay-date2">${fDate(t.tanggal) || "-"}</span>
-      <span class="pay-amt">${rp(t.amount)}</span>
-    </div>`).join("");
+  const riwayatRows = payTx.map((t, i) => ({ tgl: fDate(t.tanggal), main: `Pembayaran ${i + 1}`, sub: "", status: "Diterima", amount: t.amount }));
+  const rute0 = (() => { const m = new Map(); jobs.forEach((j) => { const k = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`; m.set(k, (m.get(k) || 0) + 1); }); const r = [...m.entries()].sort((a, b) => b[1] - a[1]); return r.length ? `${r[0][0]}${r.length > 1 ? ` · +${r.length - 1} rute lain` : ""}` : ""; })();
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${noDoc}</title>
+  ${SUPA_FONT_LINK}
   <style>
-    ${DOC_BASE_CSS}
-    body { font-size: 12px; }
-    .doc-sheet { padding: 0; max-width: 210mm; }
-    .dr-kr { margin: 4px 0 10px; font-size: 13px; } .dr-kr b { color:${DOC_BRAND.ink}; }
-    .dr-meta { display:flex; justify-content:space-between; font-size:11px; color:${DOC_BRAND.muted}; margin-bottom:8px; }
-    .dr-sec { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; letter-spacing:.4px; margin:16px 0 6px; text-transform:uppercase; }
-    table.dr { width:100%; border-collapse:collapse; }
-    table.dr th { text-align:left; font-size:9px; text-transform:uppercase; letter-spacing:.3px; color:#334155; background:#f1f5f9; font-weight:700; padding:6px 8px; border-bottom:1.5px solid #cbd5e1; }
-    table.dr th.r { text-align:right; } table.dr th.c { text-align:center; }
-    table.dr td { padding:6px 8px; font-size:10px; border-bottom:1px solid ${DOC_BRAND.line}; vertical-align:top; }
-    table.dr td.c { text-align:center; } table.dr td.r { text-align:right; white-space:nowrap; }
-    table.dr .dr-note { font-size:8px; color:${DOC_BRAND.muted}; margin-top:2px; }
-    table.dr tfoot td { border-top:2px solid #334155; border-bottom:none; font-weight:800; font-size:11px; padding:7px 8px; }
-    /* Header Tag/Judul Kelompok: pembatas navy + aksen gold (bukan row unit biasa) */
-    table.dr tr.dr-tag td { background:${DOC_BRAND.navy}; color:#ffffff; font-weight:800; font-size:10.5px; letter-spacing:.6px; text-transform:uppercase; padding:8px 11px; border-left:4px solid ${DOC_BRAND.gold}; border-bottom:none; }
-    /* Sub-row biaya tambahan: indent + aksen gold tipis, hemat ruang */
-    table.dr tr.dr-add td { padding:3px 8px; background:#fbf7ef; border-bottom:1px solid ${DOC_BRAND.line}; }
-    table.dr tr.dr-add .dr-add-lbl { padding-left:18px; font-size:9px; font-weight:600; color:#8a6d1f; border-left:2px solid ${DOC_BRAND.gold}; }
-    table.dr tr.dr-add td.r { font-size:9px; font-weight:700; color:${DOC_BRAND.ink}; }
-    .dr-pel { color:#065f46; }
-    .dr-sum { width:62%; max-width:340px; margin:12px 0 0 auto; }
-    .dr-sum .row { display:flex; justify-content:space-between; padding:6px 2px; font-size:12px; border-bottom:1px solid ${DOC_BRAND.line}; }
-    .dr-sum .row span:last-child { font-weight:700; color:${DOC_BRAND.ink}; }
-    .dr-sum .row.tot { border-top:2px solid ${DOC_BRAND.navy}; border-bottom:none; margin-top:2px; padding-top:8px; }
-    .dr-sum .row.tot span { font-size:15px; font-weight:900; }
-    .dr-status { display:inline-block; font-size:11px; font-weight:800; border-radius:6px; padding:3px 12px; }
-    .dr-status.y { background:#d1fae5; color:#065f46; } .dr-status.n { background:#fef2f2; color:#991b1b; }
-
-    /* ── Section header dgn gold accent bar ── */
-    .dr-sec2 { display:flex; align-items:center; gap:8px; margin:18px 0 8px; }
-    .dr-sec2 .bar { width:4px; height:15px; background:${DOC_BRAND.gold}; border-radius:2px; flex-shrink:0; }
-    .dr-sec2 .txt { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; letter-spacing:.5px; text-transform:uppercase; }
-
-    /* ── Riwayat Pembayaran (list transaksi aktual, cocok rekening koran) ── */
-    .pay-box { border:1px solid ${DOC_BRAND.line}; border-radius:9px; overflow:hidden; }
-    .pay-box .pay-head { background:${DOC_BRAND.paperMist}; border-bottom:1px solid ${DOC_BRAND.line}; border-top:3px solid ${DOC_BRAND.gold}; padding:6px 14px; display:flex; align-items:center; gap:10px; }
-    .pay-box .pay-head span { font-size:8.5px !important; font-weight:700 !important; color:#334155 !important; letter-spacing:.4px; text-transform:uppercase; }
-    .pay-row { display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid #eef0f4; }
-    .pay-row:last-child { border-bottom:none; }
-    .pay-chk { color:${DOC_BRAND.gold}; font-weight:900; font-size:12px; width:13px; flex-shrink:0; text-align:center; }
-    .pay-no { font-weight:800; color:${DOC_BRAND.navy}; font-size:11px; width:26px; flex-shrink:0; }
-    .pay-date2 { font-weight:700; color:${DOC_BRAND.ink}; font-size:11.5px; flex:1; letter-spacing:.2px; white-space:nowrap; }
-    .pay-amt { font-weight:800; color:${DOC_BRAND.ink}; font-size:11.5px; text-align:right; white-space:nowrap; min-width:108px; }
-    .pay-empty { padding:12px 14px; color:${DOC_BRAND.muted}; font-size:10px; text-align:center; }
-    .pay-total { display:flex; align-items:center; gap:10px; padding:9px 14px; border-top:2px solid ${DOC_BRAND.navy}; background:${DOC_BRAND.paperMist}; }
-    .pay-total .pay-chk { font-size:13px; }
-    .pay-total-lbl { flex:1; font-weight:900; font-size:11.5px; color:${DOC_BRAND.navy}; letter-spacing:.3px; text-transform:uppercase; }
-    .pay-total-amt { font-weight:900; font-size:13.5px; color:${DOC_BRAND.ink}; white-space:nowrap; }
-
-    /* ── Ringkasan (hierarki jelas, Sisa dominan) ── */
-    .sum2 { width:64%; max-width:348px; margin:10px 0 0 auto; }
-    .sum2-line { display:flex; justify-content:space-between; align-items:baseline; padding:7px 2px; border-bottom:1px solid ${DOC_BRAND.line}; }
-    .sum2-k { font-size:10.5px; color:#333; font-weight:600; letter-spacing:.3px; text-transform:uppercase; }
-    .sum2-v { font-size:12.5px; font-weight:700; color:${DOC_BRAND.ink}; white-space:nowrap; }
-    .sum2-sisa { margin-top:10px; background:${DOC_BRAND.navy}; border-radius:9px; padding:13px 16px; }
-    .sum2-sisa-k { font-size:9.5px; font-weight:700; letter-spacing:.7px; color:#e8c98a; text-transform:uppercase; }
-    .sum2-sisa-v { font-size:23px; font-weight:900; color:#ffffff; margin-top:2px; line-height:1.05; }
-    .sum2-badge { display:inline-block; margin-top:10px; font-size:10px; font-weight:800; border-radius:6px; padding:4px 13px; letter-spacing:.5px; }
-    .sum2-badge.y { background:#e8c98a; color:${DOC_BRAND.navyDeep}; }
-    .sum2-badge.n { background:#ffffff; color:${DOC_BRAND.navy}; }
-
-    @page { size:A4 portrait; margin:10mm; }
-    @media print { @page { size:A4 portrait; margin:10mm; } }
+    ${SUPA_CSS}
   </style></head><body>
   <div class="doc-sheet">
-    ${docHeader({ docTitle: "REKAP PEKERJAAN & PEMBAYARAN DRIVER" })}
-    <div class="dr-kr">Kepala Rombongan : <b>${esc(sup.nama || "-")}</b></div>
-    <div class="dr-meta"><span>No. Dokumen: <b>${noDoc}</b></span><span>Tanggal: <b>${tgl}</b> &middot; ${jobs.length} unit</span></div>
+    ${supaHead("Rekap Driver")}
+    ${supaInfo({ label: "Kepala Rombongan", nama: sup.nama || "-", sub: rute0, rows: [["No. Dokumen", noDoc], ["Tanggal Cetak", tgl], ["Jumlah Unit", String(jobs.length)], ["Total Ongkos", rp(gHarga)]] })}
 
-    <div class="dr-sec">Rincian Pekerjaan</div>
-    <table class="dr">
-      <thead><tr><th class="c" style="width:26px">No</th><th>Nopol / Unit</th><th>Rute</th><th class="r" style="width:120px">Ongkos</th></tr></thead>
-      <tbody>${jobRows}</tbody>
-      <tfoot><tr><td colspan="3" class="r">TOTAL ONGKOS</td><td class="r">${rp(gHarga)}</td></tr></tfoot>
+    <div class="sd-sec">Rincian Pekerjaan</div>
+    <table class="sd">
+      <thead><tr><th class="c" style="width:26px">No</th><th>Nopol / Unit</th><th>Rute</th><th class="r">Ongkos</th></tr></thead>
+      <tbody>${jobRows || `<tr><td colspan="4" style="color:#6B7280">Belum ada unit.</td></tr>`}</tbody>
+      <tfoot><tr class="tot"><td></td><td colspan="2">Total Ongkos</td><td class="r n">${rp(gHarga)}</td></tr></tfoot>
     </table>
 
-    <div class="dr-sec2"><span class="bar"></span><span class="txt">Riwayat Pembayaran</span></div>
-    <div class="pay-box">
-      <div class="pay-head"><span class="pay-chk"></span><span class="pay-no">No.</span><span class="pay-date2">Tanggal Transfer</span><span class="pay-amt">Nominal</span></div>
-      ${payRows || `<div class="pay-empty">Belum ada pembayaran</div>`}
-      <div class="pay-total">
-        <span class="pay-chk">&#10003;</span>
-        <span class="pay-total-lbl">Total Pembayaran</span>
-        <span class="pay-total-amt">${rp(gBayar)}</span>
-      </div>
-    </div>
+    ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
 
-    <div class="dr-sec2"><span class="bar"></span><span class="txt">Ringkasan</span></div>
-    <div class="sum2">
-      <div class="sum2-line"><span class="sum2-k">Total Ongkos</span><span class="sum2-v">${rp(gHarga)}</span></div>
-      <div class="sum2-line"><span class="sum2-k">Total Pembayaran</span><span class="sum2-v">${rp(gBayar)}</span></div>
-      <div class="sum2-sisa">
-        <div class="sum2-sisa-k">Sisa Pembayaran</div>
-        <div class="sum2-sisa-v">${rp(gSisa)}</div>
-        <span class="sum2-badge ${lunas ? "y" : "n"}">${lunas ? "&#10003; STATUS: LUNAS" : "STATUS: BELUM LUNAS"}</span>
-      </div>
-    </div>
-    ${docFooter({ docNo: `Rekap Driver ${noDoc}` })}
+    ${supaRingkasan([["Total Ongkos", rp(gHarga)], ["Total Pembayaran", rp(gBayar)]], "Sisa Pembayaran", rp(gSisa), lunas ? "Lunas" : "Belum Lunas")}
+    <div class="sd-foot"><span>Rekap Driver ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
   <script>window.onload=()=>window.print()<\/script>
   </body></html>`;
