@@ -55,7 +55,13 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   // Total transfer asli (semua unit supplier, termasuk di luar pilihan) per transfer, supaya terbaca kalau hanya sebagian yang dialokasikan ke invoice/unit terpilih.
   const _bankAll = new Map();
   (sup.jobs || []).forEach((j) => (j.payments || []).forEach((p) => { const key = p.batch_id || p.id; _bankAll.set(key, (_bankAll.get(key) || 0) + (p.amount || 0)); }));
-  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); return { ...b, invs: [...b.invs], units: [...b.units.values()], total: _bankAll.get(k) || 0 }; });
+  // Transfer manual ditampilkan dengan NOMINAL TRANSFER PENUH (sesuai rekening koran); bagian yang jatuh ke unit/invoice terpilih jadi catatan.
+  // Pengaman: kalau nominal penuh membuat total pembayaran melebihi tagihan dokumen (transfer besar yang dibagi ke banyak invoice),
+  // pakai porsi yang dialokasikan saja supaya tidak muncul "Lebih Bayar" palsu.
+  const _tagihanDok = jobs.reduce((a, j) => a + (j.total_harga || 0), 0);
+  const _fullManual = _bankOrder.reduce((a, k) => a + Math.max(_bankAll.get(k) || 0, _bankMap.get(k).amount), 0);
+  const _pakaiPenuh = _fullManual <= _tagihanDok;
+  const payTx = _bankOrder.map((k) => { const b = _bankMap.get(k); const total = _bankAll.get(k) || 0; return { ...b, invs: [...b.invs], units: [...b.units.values()], total, alok: b.amount, amount: _pakaiPenuh ? Math.max(total, b.amount) : b.amount }; });
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   // Pembayaran Rekon Bank yang SUDAH dialokasikan ikut Riwayat (porsi TERALOKASI
   // saja). Unallocated TIDAK dihitung sebagai pembayaran tagihan. Rekon tersimpan
@@ -183,7 +189,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       else if (p.total > p.amount) sub.push(`transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke tagihan ini`);
     } else {
       main = esc(p.bank || "Transfer bank"); if (p.ref) sub.push(esc(p.ref));
-      if (p.total > p.amount) sub.push(`transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke unit/invoice ini`);
+      if (p.alok != null && p.total > p.alok) sub.push(`dari transfer ini ${rp(p.alok)} dialokasikan ke unit/invoice ini, sisanya ke unit lain`);
     }
     if (p.tipe !== "kompensasi" && p.tipe !== "biaya_admin" && invTxt(p)) sub.push(invTxt(p));
     if (unitTxt(p)) sub.push(unitTxt(p));
@@ -353,7 +359,11 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
     if (!_txMap.has(key)) { _txMap.set(key, { tanggal: p.tanggal || "", amount: 0 }); _txOrder.push(key); }
     _txMap.get(key).amount += (p.amount || 0);
   }));
-  const payTx = _txOrder.map((k) => _txMap.get(k));
+  // Nominal transfer penuh (semua unit supplier), bukan hanya porsi unit terpilih.
+  const _txAll = new Map();
+  (sup.jobs || []).forEach((j) => (j.payments || []).forEach((p) => { const key = p.batch_id || p.id; _txAll.set(key, (_txAll.get(key) || 0) + (p.amount || 0)); }));
+  const _pakaiPenuhD = _txOrder.reduce((a, k) => a + Math.max(_txAll.get(k) || 0, _txMap.get(k).amount), 0) <= jobs.reduce((a, j) => a + (j.total_harga || 0), 0);   // pengaman: tidak melebihi tagihan
+  const payTx = _txOrder.map((k) => { const t = _txMap.get(k); return { ...t, amount: _pakaiPenuhD ? Math.max(_txAll.get(k) || 0, t.amount) : t.amount }; });
   // Pembayaran Rekon Bank yang SUDAH dialokasikan ikut Riwayat (porsi TERALOKASI
   // saja; unallocated tetap terpisah). Rekon tersimpan di sup.rekon_payments[] —
   // terpisah dari j.payments → tidak double-count.
