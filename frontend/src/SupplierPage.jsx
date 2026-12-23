@@ -303,12 +303,14 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
     </tr>`).join("");
     return baseRow + addRows;
   };
-  // TAG / JUDUL KELOMPOK: kelompokkan unit per tag (urutan kemunculan pertama), satu judul per tag.
+  // JUDUL KELOMPOK: kelompokkan unit menurut No. Invoice Supplier-nya (kalau ada); kalau supplier belum punya nomor invoice,
+  // dipakai tag/judul yang diketik (mis. "BATCH A"). Urutan kemunculan pertama, satu judul per kelompok.
   // Murni visual: TIDAK mengubah harga/total/ongkos/payment/sisa (itu dari gHarga/gBayar).
   const _tagOrder = [];
   const _tagMap = new Map();
   jobs.forEach((j) => {
-    const tg = (j.tag || "").trim();
+    const inv = String(j.no_invoice_supplier || "").trim();
+    const tg = inv ? `Invoice ${inv}` : (j.tag || "").trim();
     if (!_tagMap.has(tg)) { _tagMap.set(tg, []); _tagOrder.push(tg); }
     _tagMap.get(tg).push(j);
   });
