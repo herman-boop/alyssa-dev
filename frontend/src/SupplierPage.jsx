@@ -215,7 +215,7 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       <tfoot><tr class="tot"><td></td><td colspan="2">Total</td><td class="r n">${rp(gHarga)}</td><td class="r n">${rp(gBayar)}</td><td class="r n">${rp(gSisa)}</td><td></td></tr></tfoot>
     </table>
 
-    ${supaRiwayat(riwayatRows, rp)}
+    ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
     ${refundSec}
 
     ${supaRingkasan(ringLines, over ? "Lebih Bayar" : "Sisa", rp(Math.abs(gSisa)), lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas")}
@@ -365,7 +365,7 @@ export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride
       <tfoot><tr class="tot"><td></td><td colspan="2">Total Ongkos</td><td class="r n">${rp(gHarga)}</td></tr></tfoot>
     </table>
 
-    ${supaRiwayat(riwayatRows, rp)}
+    ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
 
     ${supaRingkasan([["Total Ongkos", rp(gHarga)], ["Total Pembayaran", rp(gBayar)]], "Sisa Pembayaran", rp(gSisa), lunas ? "Lunas" : "Belum Lunas")}
     <div class="sd-foot"><span>Rekap Driver ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>

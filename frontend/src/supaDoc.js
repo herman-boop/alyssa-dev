@@ -90,7 +90,7 @@ export function supaInfo({ label, nama, sub, rows }) {
 }
 
 /* Riwayat Pembayaran: 4 kolom (Tanggal Transfer | Keterangan + sub abu-abu | Status | Nominal). Urut kronologis sudah dari pemanggil. */
-export function supaRiwayat(rows, rp, { title = "Riwayat Pembayaran", kosong = "Belum ada pembayaran.", kolom = "Tanggal Transfer" } = {}) {
+export function supaRiwayat(rows, rp, { title = "Riwayat Pembayaran", kosong = "Belum ada pembayaran.", kolom = "Tanggal Transfer", total = null } = {}) {
   const body = rows.length ? rows.map((x) => `<tr>
       <td style="width:92px"><b>${x.tgl || "-"}</b></td>
       <td>${x.main}${x.sub ? `<div class="g">${x.sub}</div>` : ""}</td>
@@ -98,7 +98,7 @@ export function supaRiwayat(rows, rp, { title = "Riwayat Pembayaran", kosong = "
       <td class="r n" style="width:118px"><b>${rp(x.amount)}</b></td>
     </tr>`).join("") : `<tr><td colspan="4" style="color:#6B7280">${kosong}</td></tr>`;
   return `<div class="sd-sec">${supaEsc(title)}</div>
-    <table class="sd"><thead><tr><th>${supaEsc(kolom)}</th><th>Keterangan / Referensi</th><th>Status</th><th class="r">Nominal</th></tr></thead><tbody>${body}</tbody></table>`;
+    <table class="sd"><thead><tr><th>${supaEsc(kolom)}</th><th>Keterangan / Referensi</th><th>Status</th><th class="r">Nominal</th></tr></thead><tbody>${body}</tbody>${total != null ? `<tfoot><tr class="tot"><td colspan="3">Total Pembayaran</td><td class="r n">${rp(total)}</td></tr></tfoot>` : ""}</table>`;
 }
 
 /* Ringkasan akhir di kanan bawah: baris label/nilai + "Sisa" tebal menonjol (tanpa bar biru). */
