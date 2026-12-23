@@ -3,7 +3,7 @@ import axios from "axios";
 import { DOC_BRAND, DOC_ENTITIES } from "./docTheme";
 import { isBankFee } from "./rekonReportData";
 import { htmlKePng, bagikanPng } from "./PenawaranCetak";
-import { SUPA_CSS, SUPA_HEMAT_CSS, SUPA_FONT_LINK, supaHead, supaInfo, supaRiwayat, supaRingkasan } from "./supaDoc";
+import { SUPA_CSS, SUPA_HEMAT_CSS, SUPA_FONT_LINK, supaHead, supaInfo, supaRiwayat, supaRingkasan, SUPA_ANTH_CSS, supaHeadAnth, supaPartiesAnth, supaDueAnth } from "./supaDoc";
 import { daftarInvoice, klikInvoice, invoiceAktif } from "./rekapInvoice";
 import SupplierFinance from "./SupplierFinance";
 import RekonLaporan from "./RekonLaporan";
@@ -212,12 +212,14 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   ${SUPA_FONT_LINK}
   <style>
     ${SUPA_CSS}
+    ${SUPA_ANTH_CSS}
     ${opt.forImage ? ".doc-sheet { max-width:none; width:790px; padding:24px; }" : ""}
     ${opt.hemat ? SUPA_HEMAT_CSS : ""}
   </style></head><body>
-  <div class="doc-sheet">
-    ${supaHead("Ringkasan Supplier")}
-    ${supaInfo({ label: "Ditagihkan / Supplier", nama: sup.nama || "-", sub: ruteUtama, rows: [["No. Dokumen", noDoc], ["Tanggal Cetak", tgl], ["Jumlah Unit", String(jobs.length)], ["Total Tagihan", rp(gHarga)]] })}
+  <div class="doc-sheet anth">
+    ${supaHeadAnth("Ringkasan Supplier", [["No. Dokumen", noDoc], ["Tanggal Cetak", tgl], ["Jumlah Unit", String(jobs.length)]])}
+    ${supaPartiesAnth({ label: "Ditagihkan / Supplier", nama: sup.nama || "-", sub: ruteUtama })}
+    ${supaDueAnth(`${over ? "Lebih Bayar" : "Sisa Tagihan"} ${rp(Math.abs(gSisa))} (${lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas"})`, `Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Konfirmasi: ${DOC_BRAND.phone}.`)}
 
     <div class="sd-sec">Rincian Tagihan Supplier</div>
     <table class="sd">
@@ -236,8 +238,8 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
 
     ${ketRingkasan ? `<div class="sd-ket"><div class="h">Keterangan</div>${esc(ketRingkasan)}</div>` : ``}
 
-    <div class="sd-note"><b>Catatan:</b> Ringkasan tagihan ke supplier. Sisa = Total Tagihan Supplier &minus; Total Pembayaran. Riwayat pembayaran = transaksi transfer aktual (1 transfer = 1 baris).${refunds.length ? (nKoreksi === refunds.length ? " Pengembalian dana = transfer masuk dari supplier; nominalnya sudah mengurangi pembayaran yang dikembalikan, sehingga Total Pembayaran dan Sisa sudah memperhitungkannya." : nKoreksi > 0 ? " Pengembalian dana = transfer masuk dari supplier; yang berstatus Dikoreksi sudah mengurangi Total Pembayaran, selebihnya hanya informasi." : " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa.") : ""} Konfirmasi: <b>${DOC_BRAND.phone}</b>.</div>
-    <div class="sd-foot"><span>Ringkasan ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
+    ${refunds.length ? `<div class="sd-note"><b>Catatan:</b>${nKoreksi === refunds.length ? " Pengembalian dana = transfer masuk dari supplier; nominalnya sudah mengurangi pembayaran yang dikembalikan, sehingga Total Pembayaran dan Sisa sudah memperhitungkannya." : nKoreksi > 0 ? " Pengembalian dana = transfer masuk dari supplier; yang berstatus Dikoreksi sudah mengurangi Total Pembayaran, selebihnya hanya informasi." : " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa."}</div>` : ""}
+    <div class="sd-foot"><span>${esc(noDoc)} · ${over ? "Lebih Bayar" : "Sisa"} ${rp(Math.abs(gSisa))}</span><span>${DOC_BRAND.tagline}</span></div>
   </div>
   ${opt.forImage ? "" : `<script>
     /* Muat 1 halaman A4: kalau isinya sedikit melebihi satu halaman, tampilan dikecilkan otomatis (paling kecil 65%).
