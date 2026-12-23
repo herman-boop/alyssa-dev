@@ -115,7 +115,6 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   const gBayar = _riwayatLengkap ? payTx.reduce((s, p) => s + (p.amount || 0), 0) : gBayarUnit;
   const gSisa = gHarga - gBayar;          // SISA = Total Tagihan - Total Pembayaran
   const over = gSisa < 0;                 // pembayaran > tagihan -> Lebih Bayar
-  const selisihUnit = _riwayatLengkap ? gBayar - gBayarUnit : 0;  // != 0: alokasi per unit di data tidak sama dengan riwayat; diberi catatan di PDF
   const lunas = gHarga > 0 && gSisa === 0;
   const ketRingkasan = String(sup.ringkasan_catatan || "").trim();  // keterangan resmi di PDF
 
@@ -170,15 +169,10 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     return head + rows + sub;
   }).join("");
 
-  // RIWAYAT: baris utama = ringkas (Rekon Bank / bank / Kompensasi); baris abu-abu = detail (bank, no. referensi, invoice, unit dan nominalnya).
+  // RIWAYAT: baris utama = ringkas (Rekon Bank / bank / Kompensasi); baris abu-abu = label tahap singkat (mis. DP SATU).
   // Sudah urut kronologis menurut Tanggal Transfer (payTx.sort di atas).
-  const invTxt = (p) => { const l = p.invs || []; return l.length ? `Inv ${l.slice(0, 3).map(esc).join(", ")}${l.length > 3 ? ` +${l.length - 3}` : ""}` : ""; };
-  const unitTxt = (p) => {
-    const u = Array.isArray(p.units) ? p.units : [];
-    if (!u.length || p.tipe === "kompensasi" || p.tipe === "biaya_admin") return "";
-    return u.slice(0, 6).map((x) => `${esc(x.nopol)} ${rp(x.amount)}`).join(" · ") + (u.length > 6 ? ` · +${u.length - 6} unit lainnya` : "");
-  };
   const riwayatRows = payTx.map((p) => {
+    // Disederhanakan untuk supplier: baris utama + label tahap singkat (mis. "DP SATU"); tanpa rincian alokasi per unit/invoice.
     let main, sub = [];
     if (p.tipe === "kompensasi") main = "Kompensasi";
     else if (p.tipe === "biaya_admin") main = `Biaya admin bank (${p.n} transaksi)`;
@@ -186,13 +180,9 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
       main = "Rekon Bank";
       if (p.bank) sub.push(esc(p.bank));
       if (p.kembali > 0) sub.push(`transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}`);
-      else if (p.total > p.amount) sub.push(`transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke tagihan ini`);
     } else {
       main = esc(p.bank || "Transfer bank"); if (p.ref) sub.push(esc(p.ref));
-      if (p.alok != null && p.total > p.alok) sub.push(`dari transfer ini ${rp(p.alok)} dialokasikan ke unit/invoice ini, sisanya ke unit lain`);
     }
-    if (p.tipe !== "kompensasi" && p.tipe !== "biaya_admin" && invTxt(p)) sub.push(invTxt(p));
-    if (unitTxt(p)) sub.push(unitTxt(p));
     return { tgl: fDate(p.tanggal), main, sub: sub.join(" · "), status: "Diterima", amount: p.amount };
   });
 
@@ -240,7 +230,6 @@ function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
     </table>
 
     ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
-    ${selisihUnit !== 0 ? `<div class="sd-note" style="margin-top:6px">Catatan: kolom Terbayar per unit berjumlah ${rp(gBayarUnit)}, berbeda ${rp(Math.abs(selisihUnit))} dari Total Pembayaran di atas (dihitung dari Riwayat Pembayaran). Periksa alokasi pembayaran per unit.</div>` : ""}
     ${refundSec}
 
     ${supaRingkasan(ringLines, over ? "Lebih Bayar" : "Sisa", rp(Math.abs(gSisa)), lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas")}
