@@ -98,7 +98,7 @@ export function supaRiwayat(rows, rp, { title = "Riwayat Pembayaran", kosong = "
       <td class="r n" style="width:118px"><b>${rp(x.amount)}</b></td>
     </tr>`).join("") : `<tr><td colspan="4" style="color:#6B7280">${kosong}</td></tr>`;
   return `<div class="sd-sec">${supaEsc(title)}</div>
-    <table class="sd"><thead><tr><th>${supaEsc(kolom)}</th><th>Keterangan / Referensi</th><th>Status</th><th class="r">Nominal</th></tr></thead><tbody>${body}</tbody>${total != null ? `<tfoot><tr class="tot"><td colspan="3">Total Pembayaran</td><td class="r n">${rp(total)}</td></tr></tfoot>` : ""}</table>`;
+    <table class="sd"><thead><tr><th>${supaEsc(kolom)}</th><th>Keterangan / Referensi</th><th>Status</th><th class="r">Nominal</th></tr></thead><tbody>${body}</tbody>${total != null ? `<tfoot><tr class="tot nb"><td colspan="3">Total Pembayaran</td><td class="r n">${rp(total)}</td></tr></tfoot>` : ""}</table>`;
 }
 
 /* Ringkasan akhir di kanan bawah: baris label/nilai + "Sisa" tebal menonjol (tanpa bar biru). */
@@ -108,4 +108,53 @@ export function supaRingkasan(lines, dueLabel, dueValue, statusText) {
     <div class="r due"><span class="k">${supaEsc(dueLabel)}</span><span class="v">${dueValue}</span></div>
     ${statusText ? `<div class="sd-stat">${supaEsc(statusText)}</div>` : ""}
   </div>`;
+}
+
+/* ===== Tata letak "ala invoice Anthropic" (hanya format Perusahaan/Supplier): judul kiri, logo kanan, garis putus-putus.
+   Semua aturan di-scope ke .anth supaya format Driver tidak berubah. ===== */
+export const SUPA_ANTH_CSS = `
+  .anth { --dash: 1px dashed #9CA3AF; }
+  .anth .at-top { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; }
+  .anth .at-title { font-size:27px; font-weight:700; color:#111827; line-height:1.15; letter-spacing:-.2px; }
+  .anth .at-meta { display:grid; grid-template-columns:auto auto; justify-content:start; column-gap:20px; row-gap:3px; margin-top:14px; font-size:12px; }
+  .anth .at-meta .k { color:#6B7280; } .anth .at-meta .v { color:#111827; font-weight:500; }
+  .anth .at-logo { width:58px; height:58px; object-fit:contain; flex-shrink:0; }
+  .anth .at-parties { display:grid; grid-template-columns:1fr 1fr; gap:28px; margin-top:26px; }
+  .anth .at-pt { font-size:12.5px; font-weight:600; color:#111827; }
+  .anth .at-addr { font-size:11.5px; color:#6B7280; line-height:1.6; margin-top:4px; }
+  .anth .at-due { font-size:21px; font-weight:700; color:#111827; margin-top:28px; line-height:1.25; }
+  .anth .at-note1 { font-size:11px; color:#6B7280; margin-top:5px; line-height:1.5; }
+  .anth .sd-sec { margin-top:24px; }
+  /* garis putus-putus: hanya di posisi yang diminta; baris biasa tanpa garis */
+  .anth table.sd th { border-bottom:var(--dash); }
+  .anth table.sd td { border-bottom:none; }
+  .anth table.sd tr.grp td { border-bottom:var(--dash); }
+  .anth table.sd tr.sub td { border-bottom:none; }
+  .anth table.sd tr.tot td { border-top:var(--dash); border-bottom:var(--dash); padding-top:9px; padding-bottom:9px; }
+  .anth table.sd tr.tot.nb td { border-bottom:none; }
+  .anth .sd-sum { width:45%; }
+  .anth .sd-sum .r { border-bottom:none; }
+  .anth .sd-sum .r.due { border-top:var(--dash); margin-top:4px; }
+  .anth .sd-foot { border-top:var(--dash); }
+`;
+
+export function supaHeadAnth(title, metaRows) {
+  return `<div class="at-top">
+    <div><div class="at-title">${supaEsc(title)}</div>
+      <div class="at-meta">${metaRows.map(([k, v]) => `<span class="k">${supaEsc(k)}</span><span class="v">${supaEsc(v)}</span>`).join("")}</div></div>
+    <img class="at-logo" src="/logo.png" alt="Logo">
+  </div>`;
+}
+
+/* Baris kedua, 2 kolom tanpa garis: kiri identitas perusahaan, kanan pihak yang ditagihkan. */
+export function supaPartiesAnth({ label, nama, sub }) {
+  return `<div class="at-parties">
+    <div><div class="at-pt">${supaEsc(DOC_BRAND.name)}</div>
+      <div class="at-addr">${supaEsc(DOC_BRAND.address)}<br>Telp: ${supaEsc(DOC_BRAND.phone)}<br>NPWP: ${supaEsc(DOC_BRAND.npwp)}</div></div>
+    <div><div class="sd-lbl" style="font-weight:400;color:#6B7280">${supaEsc(label)}</div><div class="sd-name">${supaEsc(nama)}</div>${sub ? `<div class="sd-sub">${supaEsc(sub)}</div>` : ""}</div>
+  </div>`;
+}
+
+export function supaDueAnth(text, note) {
+  return `<div class="at-due">${text}</div><div class="at-note1">${note}</div>`;
 }
