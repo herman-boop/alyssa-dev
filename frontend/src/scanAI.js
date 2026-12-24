@@ -39,3 +39,36 @@ export async function sudutKertasAI(file, headers, maxSide = 1024) {
     return null;
   }
 }
+
+/* ── Baca isi dokumen (Scan Berkas): jumlah lembar di foto + jenis / no. dokumen / nopol / tanggal untuk nama berkas otomatis ──
+   Foto diperkecil (sisi panjang <= 1600 px: cukup tajam untuk membaca nomor kecil) dan dikirim ke POST /api/admin/scan/baca-dokumen.
+   Hasil: { lembar: [{ sudut|null, jenis|null, no_dok|null, nopol|null, tanggal|null }], W, H } atau null bila gagal apa pun
+   (belum ada API key, jaringan, HEIC yang tak bisa dibuka browser). Pemanggil harus siap tanpa hasil ini. */
+export async function bacaDokumenAI(file, headers, maxSide = 1600) {
+  try {
+    if (!file || !/^image\//.test(file.type || "")) return null;
+    const bmp = await loadBitmap(file);
+    const W = bmp.width || bmp.naturalWidth, H = bmp.height || bmp.naturalHeight, k = Math.min(1, maxSide / Math.max(W, H));
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+    if (!blob) return null;
+    const fd = new FormData(); fd.append("foto", blob, "dokumen.jpg");
+    const r = await axios.post(`${API}/admin/scan/baca-dokumen`, fd, { headers: { ...(headers || {}), "Content-Type": "multipart/form-data" }, timeout: 55000 });
+    const lembar = r.data && r.data.lembar;
+    if (!Array.isArray(lembar)) return null;
+    return { lembar, W, H };
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Satu foto boleh dipecah jadi beberapa halaman HANYA bila AI menemukan >= 2 lembar dan SEMUA lembarnya punya 4 sudut yang masuk akal
+   (bentuk mirip kertas A4/F4). Satu saja yang ragu -> jangan pecah (lebih aman satu halaman utuh daripada potongan salah).
+   Mengembalikan lembar dengan sudut yang sudah dirapatkan, atau null. */
+export function pisahLembar(baca) {
+  if (!baca || !Array.isArray(baca.lembar) || baca.lembar.length < 2) return null;
+  const { lembar, W, H } = baca;
+  if (!lembar.every((l) => Array.isArray(l.sudut) && l.sudut.length === 4 && rasioMasukAkal(l.sudut, W, H))) return null;
+  return lembar.map((l) => ({ ...l, sudut: kecilkanSudut(l.sudut) }));
+}
