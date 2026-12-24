@@ -101,55 +101,52 @@ const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), pa
 const AKSEN = ["#0cb4e4", "#3c6ccc", "#6c3cb4"];            // warna logo: cyan, biru, ungu
 const NAVY = "#0f2a4a", ABU = "#5b6573", GARIS = "#cfd6df";
 
-/* kartuList: [{kartu, meta:{alamat, cif, rm, entitas:{name, tagline, address}}}] ; ctx: {periode, status, logo(dataURL|null)} */
+/* kartuList: [{kartu, meta:{alamat, cif, rm, entitas:{name, tagline, address}}}] ; ctx: {periode, status, logo(dataURL|null)}
+   A4 PORTRAIT, margin 10 mm. Pil filter interaktif tidak dicetak (diganti teks status). Baris terakhir selalu ikut pindah halaman
+   bersama blok total, jadi halaman terakhir tidak pernah hanya berisi total. */
 export function buatPdf(kartuList, ctx) {
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-  const W = 297, H = 210, M = 12, CW = W - 2 * M;
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const W = 210, H = 297, M = 10, CW = W - 2 * M;
   const fill = (c) => doc.setFillColor(...hex(c)), draw = (c) => doc.setDrawColor(...hex(c)), txt = (c) => doc.setTextColor(...hex(c));
   const font = (b, s) => { doc.setFont("helvetica", b ? "bold" : "normal"); doc.setFontSize(s); };
   const put = (t, x, y, o) => doc.text(String(t), x, y, o);
   const solid = () => doc.setLineDashPattern([], 0), dashed = () => doc.setLineDashPattern([0.9, 0.9], 0);
-
   const strip = () => { const w = W / 3; AKSEN.forEach((c, i) => { fill(c); doc.rect(i * w, 0, w + 0.3, 2.2, "F"); }); };
-  const pill = (x, y, label, aktif, st) => {                 // pil filter status
-    font(true, 8); const w = doc.getTextWidth(label) + 7, c = warnaStatus(st);
-    if (aktif) { fill(c.fill); draw(c.fill); } else { fill("#ffffff"); draw("#9aa5b4"); }
-    solid(); doc.setLineWidth(0.3); doc.roundedRect(x, y - 4.2, w, 6.2, 3, 3, "FD");
-    txt(aktif ? c.teks : NAVY); put(label, x + 3.5, y); return w + 2.5;
-  };
-  const lblPil = (st, r) => (st === "semua" ? `Semua Status (${r.hit.semua})` : st === "belum" ? `Belum Lunas (${r.hit.belum})` : `Lunas (${r.hit.lunas})`);
-  const pillBar = (y, r) => {
-    font(true, 8.5); txt(NAVY); put("Filter Status Pembayaran:", M, y); let x = M + 46;
-    STATUS_URUT.forEach((st) => { x += pill(x, y, lblPil(st, r), r.status === st, st); });
-    font(false, 8); txt(ABU); put(`Status terpilih: ${STATUS_LABEL[r.status]}`, x + 3, y);
-  };
+  const LH = 3.6, BAWAH = H - 12, BARIS_TOTAL = 5.8, TINGGI_TOTAL = 4 * BARIS_TOTAL + 3;
+  const X = { no: M + 1.5, ds: M + 44, total: M + 120, dibayar: M + 142, sisa: M + 165, status: W - M - 1.5 };
 
   kartuList.forEach(({ kartu, meta }, ki) => {
     if (ki > 0) doc.addPage();
     const r = ringkas(kartu, ctx.status), ent = meta.entitas || {};
     let y;
+    const statusTeks = (yy) => {                              // teks status bersih (bukan pil)
+      font(false, 8.5); txt(ABU);
+      const t = `Filter status: Semua (${r.hit.semua})  |  Belum Lunas (${r.hit.belum})  |  Lunas (${r.hit.lunas})   -   Ditampilkan: `;
+      put(t, M, yy); const w = doc.getTextWidth(t); font(true, 8.5); txt(NAVY); put(STATUS_LABEL[r.status], M + w + 1.2, yy);
+    };
     const kepala = (penuh) => {
       strip();
       if (penuh) {
-        font(true, 16); txt(NAVY); put(kartu.nama, M, 14);
-        font(false, 9); txt(ABU); let yy = 19.5;
-        if (meta.alamat) doc.splitTextToSize(meta.alamat, 150).slice(0, 2).forEach((s) => { put(s, M, yy); yy += 4.3; });
-        const idn = [`Periode: ${ctx.periode}`, meta.cif ? `No. CIF: ${meta.cif}` : "", meta.rm ? `RM: ${meta.rm}` : ""].filter(Boolean);
-        txt(NAVY); put(idn.join("  |  "), M, yy); yy += 4.3;
-        if (ctx.logo) { try { doc.addImage(ctx.logo, "PNG", W - M - 82, 6.5, 17, 17); } catch (e) { /* tanpa logo */ } }
-        font(true, 13); txt(NAVY); put(ent.name || "PT. ALYSSA AUTO LOGISTIK", W - M, 13.5, { align: "right" });
-        font(false, 8.5); txt(ABU); put(ent.tagline || "Spesialis Pengiriman Kendaraan", W - M, 18.5, { align: "right" });
-        if (ent.address) { font(false, 7.5); put(String(ent.address).slice(0, 90), W - M, 22.8, { align: "right" }); }
-        y = Math.max(yy, 24) + 4; pillBar(y, r); y += 5.5;
-        const c = warnaStatus(r.status); fill(c.fill); doc.roundedRect(M, y, CW, 8.5, 2, 2, "F");
-        font(true, 11); txt(c.teks); put(judulRingkasan(r.status), W / 2, y + 5.8, { align: "center" }); y += 11.5;
-      } else { font(true, 9); txt(NAVY); put(`${kartu.nama}  -  lanjutan (${STATUS_LABEL[r.status]})`, M, 11); y = 16; }
+        font(true, 15); txt(NAVY);
+        const nm = doc.splitTextToSize(kartu.nama, 112).slice(0, 2); nm.forEach((t, i) => put(t, M, 13 + i * 6));
+        let yy = 13 + (nm.length - 1) * 6 + 5.5;
+        font(false, 8.5); txt(ABU);
+        if (meta.alamat) doc.splitTextToSize(meta.alamat, 112).slice(0, 2).forEach((t) => { put(t, M, yy); yy += 4; });
+        txt(NAVY); doc.splitTextToSize([`Periode: ${ctx.periode}`, meta.cif ? `No. CIF: ${meta.cif}` : "", meta.rm ? `RM: ${meta.rm}` : ""].filter(Boolean).join("  |  "), 112).forEach((t) => { put(t, M, yy); yy += 4; });
+        if (ctx.logo) { try { doc.addImage(ctx.logo, "PNG", W - M - 15, 6, 15, 15); } catch (e) { /* tanpa logo */ } }
+        font(true, 11); txt(NAVY); put(ent.name || "PT. ALYSSA AUTO LOGISTIK", W - M - 17, 11.5, { align: "right" });
+        font(false, 8); txt(ABU); put(ent.tagline || "Spesialis Pengiriman Kendaraan", W - M - 17, 16, { align: "right" });
+        if (ent.address) { font(false, 6.8); doc.splitTextToSize(String(ent.address), 62).slice(0, 2).forEach((t, i) => put(t, W - M - 17, 20 + i * 3.1, { align: "right" })); }
+        y = Math.max(yy, 27) + 1; statusTeks(y); y += 4;
+        const c = warnaStatus(r.status); fill(c.fill); doc.roundedRect(M, y, CW, 8, 2, 2, "F");
+        font(true, 9.5); txt(c.teks); put(judulRingkasan(r.status), W / 2, y + 5.4, { align: "center" }); y += 11;
+      } else { font(true, 9); txt(NAVY); put(`${kartu.nama}  -  lanjutan (${STATUS_LABEL[r.status]})`, M, 11); y = 15; }
     };
     const tabelKecil = (judul, kolom3, baris) => {            // tabel ringkasan: header hitam + 2 kolom angka
-      const cx = [M, M + 150, M + 190]; fill("#000000"); doc.rect(M, y, CW, 6.4, "F");
-      font(true, 9); txt("#ffffff"); put(judul, cx[0] + 2.5, y + 4.4); put("Mata Uang", cx[1] + 20, y + 4.4, { align: "center" }); put(kolom3, W - M - 2.5, y + 4.4, { align: "right" }); y += 6.4;
+      fill("#000000"); doc.rect(M, y, CW, 6.4, "F");
+      font(true, 8.5); txt("#ffffff"); put(judul, M + 2.5, y + 4.4); put("Mata Uang", M + 122, y + 4.4, { align: "center" }); put(kolom3, W - M - 2.5, y + 4.4, { align: "right" }); y += 6.4;
       baris.forEach(([lbl, v, tebal, redup]) => {
-        font(!!tebal, 9); txt(redup ? ABU : NAVY); put(lbl, cx[0] + 2.5, y + 4.3); put("IDR", cx[1] + 20, y + 4.3, { align: "center" }); put(rp(v), W - M - 2.5, y + 4.3, { align: "right" });
+        font(!!tebal, 8.5); txt(redup ? ABU : NAVY); put(lbl, M + 2.5, y + 4.3); put("IDR", M + 122, y + 4.3, { align: "center" }); put(rp(v), W - M - 2.5, y + 4.3, { align: "right" });
         solid(); draw(GARIS); doc.setLineWidth(0.25); doc.rect(M, y, CW, 6.2); y += 6.2;
       });
       y += 3;
@@ -159,48 +156,43 @@ export function buatPdf(kartuList, ctx) {
     tabelKecil("Kategori Pelayanan", "Total Penjualan (DPP + PPN)", br.kat);
     tabelKecil("Status Pembayaran", "Total Nominal", br.byr);
 
-    // ── rincian transaksi (garis putus-putus) ──
-    const X = { tgl: M + 2, no: M + 21, ds: M + 71, total: M + 178, dibayar: M + 210, sisa: M + 242, status: W - M - 2 };
     const headTabel = () => {
-      font(true, 8.5); txt(NAVY); dashed(); draw("#8a94a3"); doc.setLineWidth(0.3); doc.rect(M, y, CW, 7);
-      put("Tanggal", X.tgl, y + 4.8); put("No. Invoice / PO", X.no, y + 4.8); put("Deskripsi / Unit", X.ds, y + 4.8);
-      put("Total (IDR)", X.total, y + 4.8, { align: "right" }); put("Dibayar", X.dibayar, y + 4.8, { align: "right" }); put("Sisa", X.sisa, y + 4.8, { align: "right" }); put("Status", X.status, y + 4.8, { align: "right" }); y += 7;
+      font(true, 8); txt(NAVY); dashed(); draw("#8a94a3"); doc.setLineWidth(0.3); doc.rect(M, y, CW, 6.6);
+      put("No. Invoice / Tanggal / PO", X.no, y + 4.5); put("Deskripsi / Unit", X.ds, y + 4.5);
+      put("Total (IDR)", X.total, y + 4.5, { align: "right" }); put("Dibayar", X.dibayar, y + 4.5, { align: "right" }); put("Sisa", X.sisa, y + 4.5, { align: "right" }); put("Status", X.status, y + 4.5, { align: "right" }); y += 6.6;
     };
-    y += 1; font(true, 10); txt(NAVY); put("RINCIAN TRANSAKSI PENJUALAN (GARIS PUTUS-PUTUS)", M, y); y += 3.5; headTabel();
-    const LH = 3.9, BAWAH = H - 10.5;
+    y += 1; font(true, 9.5); txt(NAVY); put("RINCIAN TRANSAKSI PENJUALAN (GARIS PUTUS-PUTUS)", M, y); y += 3; headTabel();
     if (!r.tampil.length) { font(false, 9); txt(ABU); dashed(); doc.rect(M, y, CW, 9); put("Tidak ada faktur dengan status ini.", W / 2, y + 5.8, { align: "center" }); y += 9; }
-    r.tampil.forEach((d) => {
-      font(false, 8.5);
-      const noL = doc.splitTextToSize(d.no, 48).concat(d.po ? doc.splitTextToSize(`PO: ${d.po}`, 48) : []);
-      const dsL = []; d.units.forEach((u) => doc.splitTextToSize(u.ket + (u.qty > 1 ? ` (x${u.qty})` : ""), 82).forEach((t) => dsL.push(t)));
-      const n = Math.max(noL.length, dsL.length, 1), h = n * LH + 2;
-      if (y + h > BAWAH) { doc.addPage(); kepala(false); headTabel(); }
-      const tY = y + 3.9;
-      font(false, 8.5); txt(NAVY); put(d.tgl, X.tgl, tY);
-      noL.forEach((s, i) => { font(i === 0, 8.5); txt(i === 0 ? NAVY : ABU); put(s, X.no, tY + i * LH); });
-      font(false, 8.5); txt(NAVY); dsL.forEach((s, i) => put(s, X.ds, tY + i * LH));
+    r.tampil.forEach((d, idx) => {
+      font(true, 8); const noL = doc.splitTextToSize(d.no, 40);
+      font(false, 7.6); const subL = doc.splitTextToSize([d.tgl, d.po ? `PO: ${d.po}` : ""].filter(Boolean).join(" - "), 40);
+      font(false, 8); const dsL = []; d.units.forEach((u) => doc.splitTextToSize(u.ket + (u.qty > 1 ? ` (x${u.qty})` : ""), 54).forEach((t) => dsL.push(t)));
+      const n = Math.max(noL.length + subL.length, dsL.length, 1), h = n * LH + 2;
+      const terakhir = idx === r.tampil.length - 1;
+      if (y + h + (terakhir ? TINGGI_TOTAL : 0) > BAWAH) { doc.addPage(); kepala(false); headTabel(); }   // baris terakhir selalu menempel dengan total
+      const tY = y + 3.6;
+      font(true, 8); txt(NAVY); noL.forEach((t, i) => put(t, X.no, tY + i * LH));
+      font(false, 7.6); txt(ABU); subL.forEach((t, i) => put(t, X.no, tY + (noL.length + i) * LH));
+      font(false, 8); txt(NAVY); dsL.forEach((t, i) => put(t, X.ds, tY + i * LH));
       put(rp(d.total), X.total, tY, { align: "right" }); put(rp(d.diterima), X.dibayar, tY, { align: "right" });
-      font(true, 8.5); txt(d.sisa > TOL ? "#b45309" : NAVY); put(rp(Math.max(0, d.sisa)), X.sisa, tY, { align: "right" });
+      font(true, 8); txt(d.sisa > TOL ? "#b45309" : NAVY); put(rp(Math.max(0, d.sisa)), X.sisa, tY, { align: "right" });
       txt(d.status === "lunas" ? "#15803d" : "#b7791f"); put(d.status === "lunas" ? "LUNAS" : "BELUM LUNAS", X.status, tY, { align: "right" });
       dashed(); draw("#9aa5b4"); doc.setLineWidth(0.25); doc.line(M, y + h, W - M, y + h); doc.line(M, y, M, y + h); doc.line(W - M, y, W - M, y + h); y += h;
     });
-    if (y + 4 * 5.8 + 3.2 > BAWAH) { doc.addPage(); kepala(false); }
+    if (y + TINGGI_TOTAL > BAWAH) { doc.addPage(); kepala(false); }                 // pengaman (mis. tidak ada baris)
     y += 3; solid();
-    const y0 = y;
     barisTotal(r).forEach(([lbl, v, tebal], i) => {
-      const last = i === 3; if (last) { const c = warnaStatus(r.status); fill(c.fill); doc.rect(M + 120, y - 0.2, CW - 120, 6, "F"); txt(c.teks); } else txt(NAVY);
-      font(!!tebal || last, last ? 9.5 : 9); put(lbl, M + 198, y + 4.2, { align: "right" }); put(`IDR ${rp(v)}`, W - M - 2.5, y + 4.2, { align: "right" });
-      if (!last) { dashed(); draw("#9aa5b4"); doc.setLineWidth(0.25); doc.line(M + 120, y + 5.6, W - M, y + 5.6); }
-      y += 5.8;
+      const last = i === 3; if (last) { const c = warnaStatus(r.status); fill(c.fill); doc.rect(M + 58, y - 0.2, CW - 58, 6, "F"); txt(c.teks); } else txt(NAVY);
+      font(!!tebal || last, last ? 9 : 8.5); put(lbl, W - M - 52, y + 4.2, { align: "right" }); put(`IDR ${rp(v)}`, W - M - 2.5, y + 4.2, { align: "right" });
+      if (!last) { dashed(); draw("#9aa5b4"); doc.setLineWidth(0.25); doc.line(M + 58, y + 5.6, W - M, y + 5.6); }
+      y += BARIS_TOTAL;
     });
-    font(true, 8.5); txt(NAVY); put("Filter Status Pembayaran:", M, y0 + 3.5);     // pil filter bawah: di kiri blok total (area kosong)
-    let py = y0 + 9.5; STATUS_URUT.forEach((st) => { pill(M, py, lblPil(st, r), r.status === st, st); py += 7; });
   });
-  const total = doc.getNumberOfPages();
-  for (let p = 1; p <= total; p++) {
-    doc.setPage(p); font(false, 7.5); txt(ABU); solid(); draw(GARIS); doc.setLineWidth(0.2); doc.line(M, H - 8.5, W - M, H - 8.5);
-    put(`${(kartuList[0] && kartuList[0].meta.entitas && kartuList[0].meta.entitas.name) || "PT. Alyssa Auto Logistik"}  -  Laporan Penjualan per Pelanggan  -  Status: ${STATUS_LABEL[ctx.status]}`, M, H - 5);
-    put(`Halaman ${p} / ${total}`, W - M, H - 5, { align: "right" });
+  const total = doc.getNumberOfPages(), nm = (kartuList[0] && kartuList[0].meta.entitas && kartuList[0].meta.entitas.name) || "PT. Alyssa Auto Logistik";
+  for (let p = 1; p <= total; p++) {                          // footer: nomor halaman di TENGAH (kanan bawah sering tertutup penanda halaman viewer HP)
+    doc.setPage(p); font(false, 7.2); txt(ABU); solid(); draw(GARIS); doc.setLineWidth(0.2); doc.line(M, H - 9.5, W - M, H - 9.5);
+    put(`${nm}  -  Laporan Penjualan`, M, H - 5.5);
+    font(true, 7.6); put(`Halaman ${p} / ${total}`, W / 2, H - 5.5, { align: "center" });
   }
   return doc;
 }
