@@ -17,11 +17,11 @@ const simpanLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 
 const adalahFoto = (f) => /^image\//.test(f.type || "") && !/heic|heif/i.test(f.type || "");
 const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
-export default function DokumenScanModal({ files, onSave, onClose, headers }) {
+export default function DokumenScanModal({ files, onSave, onClose, headers, gabungAwal }) {
   const [mode, setMode] = useState(bacaMode);
   const [auto, setAuto] = useState(bacaOn);
   const [fmt, setFmt] = useState("pdf");           // bawaan SELALU "pdf" (A4), tidak disimpan di HP; "jpg" hanya pilihan sementara lewat tautan kecil
-  const [gabung, setGabung] = useState(false);     // gabung semua halaman scan jadi 1 PDF
+  const [gabung, setGabung] = useState(!!gabungAwal);     // gabung semua halaman scan jadi 1 PDF
   const [bikin, setBikin] = useState(false);
   const [errPdf, setErrPdf] = useState("");
   // cache hasil per file per mode: { bw: {file,url}, warna: {file,url} | {gagal:true} }
@@ -84,7 +84,7 @@ export default function DokumenScanModal({ files, onSave, onClose, headers }) {
     if (!idx.length) return dasar;
     if (gabung && idx.length > 1) {
       const blob = await buatPdfA4(idx.map((i) => dasar[i]));
-      const nm = namaPdf(item[idx[0]].asli.name).replace(/-scan\.pdf$/, "") + `-${idx.length}hal-scan.pdf`;
+      const nm = namaPdf(item[idx[0]].asli.name).replace(/-scan\.pdf$/, "").replace(/-hal\d+$/, "") + `-${idx.length}hal-scan.pdf`;   // halaman hasil pecahan PDF: buang akhiran -halN
       const out = []; let sudah = false;
       dasar.forEach((f, i) => { if (idx.includes(i)) { if (!sudah) { out.push(new File([blob], nm, { type: "application/pdf" })); sudah = true; } } else out.push(f); });
       return out;

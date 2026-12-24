@@ -15,6 +15,7 @@ import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
 import SupplierPage, { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
 import { cariDobel } from "./rekapDobel";
+import { adalahPdf, perluasPdf } from "./pdfHalaman";
 import RekapSupplierPage from "./RekapSupplierPage";
 import SelisihPage from "@/SelisihPage";
 import ShipMasterPage from "@/ShipMasterPage";
@@ -2770,6 +2771,19 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
   const berkasInputRef = useRef(null);
   const [scanBerkas, setScanBerkas] = useState(null);   // { files } sedang ditinjau
   const [kirimBerkasBusy, setKirimBerkasBusy] = useState(false);
+  const [bacaPdfBusy, setBacaPdfBusy] = useState(false);
+  // Pilihan berkas untuk Scan Berkas: foto langsung ke pratinjau; PDF dipecah per halaman dulu (tiap halaman dipindai seperti foto).
+  const pilihBerkasScan = async (fl) => {
+    if (!fl.length) return;
+    if (!fl.some(adalahPdf)) { setScanBerkas({ files: fl }); return; }
+    setBacaPdfBusy(true);
+    try {
+      const r = await perluasPdf(fl);
+      if (r.gagal.length) alert(`PDF ini tidak bisa dibaca per halaman, disimpan apa adanya (tanpa dirapikan):\n${r.gagal.join("\n")}`);
+      if (r.terpotong.length) alert(r.terpotong.map((t) => `${t.nama}: ${t.total} halaman, yang dipindai ${t.diambil} halaman pertama`).join("\n"));
+      setScanBerkas({ files: r.files, gabungAwal: fl.length === 1 && r.dariPdf === 1 });   // 1 PDF banyak halaman -> hasilnya digabung jadi 1 PDF
+    } finally { setBacaPdfBusy(false); }
+  };
   const kirimBerkas = async (files) => {
     if (!files?.length) return;
     setKirimBerkasBusy(true);
@@ -3912,20 +3926,20 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
           accept="image/*,application/pdf"
           multiple
           style={{ display: "none" }}
-          onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; if (fl.length) setScanBerkas({ files: fl }); }}
+          onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; pilihBerkasScan(fl); }}
         />
         <button
           className="adm-btn adm-btn-sm"
           onClick={(e) => { e.stopPropagation(); berkasInputRef.current?.click(); }}
-          disabled={kirimBerkasBusy}
+          disabled={kirimBerkasBusy || bacaPdfBusy}
           data-testid={`adm-scan-berkas-${order.order_id}`}
           style={{ background: "#CCFBF1", border: "1px solid #2DD4BF", color: "#0F766E" }}
           title="Foto/pilih berkas (BASTK, PO, dll) — dipotong & dirapikan otomatis, warna stempel tetap, lalu masuk ke Berkas pesanan ini"
         >
-          {kirimBerkasBusy ? "Menyimpan…" : "📷 Scan Berkas"}
+          {bacaPdfBusy ? "Membaca PDF…" : kirimBerkasBusy ? "Menyimpan…" : "📷 Scan Berkas"}
         </button>
         {scanBerkas && (
-          <DokumenScanModal headers={headers} files={scanBerkas.files} onClose={() => setScanBerkas(null)}
+          <DokumenScanModal headers={headers} files={scanBerkas.files} gabungAwal={!!scanBerkas.gabungAwal} onClose={() => setScanBerkas(null)}
             onSave={(fs) => { setScanBerkas(null); kirimBerkas(fs); }} />
         )}
       </footer>
