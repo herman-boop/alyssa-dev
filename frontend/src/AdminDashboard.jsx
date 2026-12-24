@@ -3939,7 +3939,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
           {bacaPdfBusy ? "Membaca PDF…" : kirimBerkasBusy ? "Menyimpan…" : "📷 Scan Berkas"}
         </button>
         {scanBerkas && (
-          <DokumenScanModal headers={headers} files={scanBerkas.files} gabungAwal={!!scanBerkas.gabungAwal} onClose={() => setScanBerkas(null)}
+          <DokumenScanModal headers={headers} files={scanBerkas.files} gabungAwal={!!scanBerkas.gabungAwal} konteks={{ nopol: order.nopol || (Array.isArray(order.units) && order.units.length === 1 && order.units[0].nopol) || "" }} onClose={() => setScanBerkas(null)}
             onSave={(fs) => { setScanBerkas(null); kirimBerkas(fs); }} />
         )}
       </footer>
