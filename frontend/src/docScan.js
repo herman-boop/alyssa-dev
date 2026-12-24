@@ -390,6 +390,10 @@ export function bersihkan(img, { tepi = true } = {}) {
   }
   const wl = blurKotak(warna, w, h, 1), mW = new Float32Array(N);              // tepi mask sedikit dilebarkan agar halo stempel ikut
   for (let i = 0; i < N; i++) mW[i] = Math.min(1, Math.max(warna[i], wl[i] * 1.6));
+  // Tutup celah: stempel/watermark pucat terdeteksi putus-putus (JPEG, tinta tipis). Mask diperlebar lewat blur lalu diambang-lembut supaya
+  // seluruh area stempel jadi satu gumpalan; di dalamnya warna asli dipertahankan (bukan dipotong jadi putih/hitam), jadi tidak "pecah".
+  const kb = blurKotak(blurKotak(mW, w, h, 3), w, h, 3), pS = blurKotak(blurKotak(pucat, w, h, 3), w, h, 3), mC = new Float32Array(N);
+  for (let i = 0; i < N; i++) mC[i] = Math.min(1, Math.max(mW[i], ss(0.12, 0.40, kb[i])));
   // iluminasi: rata-rata terbobot piksel kertas saja (tanpa warna, tanpa teks gelap)
   const R = Math.max(12, Math.round(Math.max(w, h) / 14));
   const wt = new Float32Array(N), Lw = new Float32Array(N);
@@ -399,6 +403,13 @@ export function bersihkan(img, { tepi = true } = {}) {
   const num = blurBesar(Lw, w, h, R), den = blurBesar(wt, w, h, R);
   const bg = new Float32Array(N);
   for (let i = 0; i < N; i++) bg[i] = Math.max(60, den[i] > 0.01 ? num[i] / den[i] : (den0[i] > 0.02 ? num0[i] / den0[i] : 240));
+  // warna kertas per kanal (R,G,B) dari piksel kertas yang sama: tinta = selisih terhadap kertas, per kanal (tinta biru menyerap merah/hijau)
+  const bgC = [0, 1, 2].map((c) => {
+    const nn = new Float32Array(N); for (let i = 0; i < N; i++) nn[i] = data[i * 4 + c] * wt[i];
+    const nu = blurBesar(nn, w, h, R), r = new Float32Array(N);
+    for (let i = 0; i < N; i++) r[i] = Math.max(60, den[i] > 0.01 ? nu[i] / den[i] : bg[i]);
+    return r;
+  });
   // levels + kurva-S pada rasio terhadap latar: kertas (rasio ~1) -> 255, teks (rasio kecil) -> 0
   const abu = new Float32Array(N), norm = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -410,15 +421,12 @@ export function bersihkan(img, { tepi = true } = {}) {
   const out = new Uint8ClampedArray(N * 4);
   for (let i = 0; i < N; i++) {
     const g = Math.min(255, Math.max(0, abu[i] + 1.2 * (abu[i] - lembut[i])));   // pertajam teks
-    const m = mW[i], o = i * 4;
+    const m = mC[i], o = i * 4;
     if (m > 0.004) {
-      const sc = 252 / bg[i], gl = norm[i];
-      const pf = pucat[i];                                         // 0..1: seberapa "tinta pucat" piksel ini
+      const K = 1.15 + 1.6 * Math.min(1, pS[i] * 3);                       // tinta pucat dikuatkan sampai ~2,7x; tinta pekat tetap natural
       for (let c = 0; c < 3; c++) {
-        let v = data[o + c] * sc;
-        v = gl * (1 - 0.15 * pf) + (v - gl) * (1.2 + 2.0 * pf);   // saturasi +20% (tinta pucat sampai ~3x) dan sedikit digelapkan supaya biru terlihat jelas
-        v = (v - 128) * 1.08 + 128;                                // kontras +8%
-        out[o + c] = g + (Math.min(255, Math.max(0, v)) - g) * m;
+        const ink = Math.max(0, 1 - data[o + c] / bgC[c][i] - 0.03);       // 0 = kertas (putih murni), noise <3% dibuang
+        out[o + c] = g + (255 * (1 - Math.min(1, ink * K)) - g) * m;
       }
     } else out[o] = out[o + 1] = out[o + 2] = g;
     out[o + 3] = 255;
@@ -426,7 +434,7 @@ export function bersihkan(img, { tepi = true } = {}) {
   if (tepi) {
     const pra = out.slice();
     bersihkanTepi(out, norm, w, h);
-    pulihkanWarnaDalam(out, pra, mW, w, h);
+    pulihkanWarnaDalam(out, pra, mC, w, h);
     buangKayuTepi(out, w, h);                         // garis tipis oranye/cokelat (tepi meja kayu, anti-alias) yang lolos di pita tepi            // logo/stempel yang berdiri sendiri di dalam halaman jangan ikut terhapus; warna yang menempel ke batas foto (sisa meja) tetap dibuang
   }
   return new ImageData(out, w, h);
