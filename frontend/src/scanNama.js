@@ -14,6 +14,19 @@ export const NAMA_JENIS = {
 
 const MAKS_NAMA = 100;
 
+/* Awalan yang sudah menyatakan jenis dokumen di dalam nomornya sendiri (BAST-AAL-0045, INV01..., DO-0012). Bila no. dokumen sudah berawalan
+   jenisnya, kode jenis tidak ditulis lagi: BAST_BAST-AAL-0045 -> BAST-AAL-0045. Awalan harus diikuti BUKAN huruf (angka, '-', atau akhir),
+   supaya DOC-123 tidak dikira berawalan DO. */
+const AWALAN = {
+  BAST: ["BAST"], BASTK: ["BASTK"], DO: ["DO"], INVOICE: ["INVOICE", "INV"], PO: ["PO"], SURAT_JALAN: ["SURATJALAN", "SJ"],
+  CEKLIST: ["CEKLIST"], FAKTUR_PAJAK: ["FAKTURPAJAK", "FP"], KWITANSI: ["KWITANSI", "KW"], POD: ["POD"],
+};
+export function sudahBerawalan(jenis, noDok) {
+  const a = AWALAN[jenis]; if (!a || !noDok) return false;
+  const u = String(noDok).toUpperCase();
+  return a.some((pre) => u.startsWith(pre) && !/[A-Z]/.test(u.charAt(pre.length)));
+}
+
 /* 'b 2751 khh' / 'B-2751-KHH' -> 'B2751KHH'; bukan bentuk nopol -> "" */
 export function bersihNopol(v) {
   const s = String(v == null ? "" : v).toUpperCase().replace(/[\s.-]+/g, "");
@@ -46,7 +59,8 @@ export function namaBerkas(meta, cad = {}) {
   const noDok = bagianAman(m.no_dok);
   const nopol = bersihNopol(m.nopol) || bersihNopol(cad.nopol);
   const tgl = /^\d{4}-\d{2}-\d{2}$/.test(m.tanggal || "") ? m.tanggal : /^\d{4}-\d{2}-\d{2}$/.test(cad.tanggal || "") ? cad.tanggal : hariIni();
-  return [jenis, noDok, nopol, tgl].filter(Boolean).join("_").slice(0, MAKS_NAMA);
+  const awal = sudahBerawalan(m.jenis, noDok) ? [noDok] : [jenis, noDok];
+  return [...awal, nopol, tgl].filter(Boolean).join("_").slice(0, MAKS_NAMA);
 }
 
 /* Beberapa halaman jadi satu PDF: jenis yang berbeda digabung dengan '-' (maks 3), no. dok/nopol/tanggal = yang pertama terbaca. */
@@ -59,7 +73,12 @@ export function namaGabungan(daftarMeta, cad = {}) {
   const nopol = bersihNopol(pertama("nopol")) || bersihNopol(cad.nopol);
   const t = pertama("tanggal");
   const tgl = /^\d{4}-\d{2}-\d{2}$/.test(t || "") ? t : /^\d{4}-\d{2}-\d{2}$/.test(cad.tanggal || "") ? cad.tanggal : hariIni();
-  return [jenis.slice(0, 3).join("-") || "DOKUMEN", noDok, nopol, tgl].filter(Boolean).join("_").slice(0, MAKS_NAMA);
+  // no. dokumen yang sudah berawalan salah satu jenis: jenis itu tidak ditulis lagi, sisanya ikut di belakangnya (BAST-AAL-0045-CEKLIST)
+  const jenisMentah = []; metas.forEach((m) => { if (KODE_JENIS[m.jenis] && !jenisMentah.includes(m.jenis)) jenisMentah.push(m.jenis); });
+  const serap = jenisMentah.find((j) => sudahBerawalan(j, noDok));
+  const lain = jenisMentah.filter((j) => j !== serap).map((j) => KODE_JENIS[j]).slice(0, 3);
+  const awal = serap ? [[noDok, ...lain].join("-")] : [jenis.slice(0, 3).join("-") || "DOKUMEN", noDok];
+  return [...awal, nopol, tgl].filter(Boolean).join("_").slice(0, MAKS_NAMA);
 }
 
 /* Beri akhiran -2, -3 ... pada nama kembar (tanpa membedakan huruf besar/kecil) supaya tidak ada berkas saling timpa.

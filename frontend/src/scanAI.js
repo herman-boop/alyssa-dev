@@ -72,3 +72,28 @@ export function pisahLembar(baca) {
   if (!lembar.every((l) => Array.isArray(l.sudut) && l.sudut.length === 4 && rasioMasukAkal(l.sudut, W, H))) return null;
   return lembar.map((l) => ({ ...l, sudut: kecilkanSudut(l.sudut) }));
 }
+
+/* Pratinjau "Asli" per lembar: potong kotak pembatas sudut lembar dari foto ASLI (tanpa luruskan, tanpa filter) + margin kecil, lalu garisi
+   4 sudut yang terdeteksi tipis supaya mudah dicek (sudut kertas, cap waktu di tepi). Hanya untuk tampilan; yang disimpan tetap foto asli utuh.
+   Mengembalikan Blob URL (pemanggil yang me-revoke) atau null. */
+export async function potongPratinjau(file, quad, { margin = 0.02, maxSide = 900 } = {}) {
+  try {
+    const bmp = await loadBitmap(file);
+    const W = bmp.width || bmp.naturalWidth, H = bmp.height || bmp.naturalHeight;
+    const xs = quad.map((p) => p[0] * W), ys = quad.map((p) => p[1] * H);
+    const mx = margin * W, my = margin * H;
+    const x0 = Math.max(0, Math.floor(Math.min(...xs) - mx)), y0 = Math.max(0, Math.floor(Math.min(...ys) - my));
+    const x1 = Math.min(W, Math.ceil(Math.max(...xs) + mx)), y1 = Math.min(H, Math.ceil(Math.max(...ys) + my));
+    const w = x1 - x0, h = y1 - y0; if (!(w > 8 && h > 8)) return null;
+    const k = Math.min(1, maxSide / Math.max(w, h));
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext("2d"); g.drawImage(bmp, x0, y0, w, h, 0, 0, c.width, c.height);
+    g.strokeStyle = "rgba(255,140,0,0.85)"; g.lineWidth = Math.max(2, c.width / 220); g.beginPath();
+    quad.forEach((p, i) => { const px = (p[0] * W - x0) * k, py = (p[1] * H - y0) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); });
+    g.closePath(); g.stroke();
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.88));
+    return blob ? URL.createObjectURL(blob) : null;
+  } catch (e) {
+    return null;
+  }
+}
