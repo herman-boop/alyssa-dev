@@ -16,7 +16,7 @@ const MAKS_NAMA = 100;
 
 /* 'b 2751 khh' / 'B-2751-KHH' -> 'B2751KHH'; bukan bentuk nopol -> "" */
 export function bersihNopol(v) {
-  const s = String(v == null ? "" : v).toUpperCase().replace(/[\s.\-]+/g, "");
+  const s = String(v == null ? "" : v).toUpperCase().replace(/[\s.-]+/g, "");
   return /^[A-Z]{1,2}\d{1,4}[A-Z]{0,3}$/.test(s) ? s : "";
 }
 
@@ -28,7 +28,8 @@ export function bagianAman(v) {
 /* Nama pengguna yang diketik bebas -> aman jadi nama berkas (tanpa ekstensi): tidak ada / \ : * ? " < > | dan kontrol, spasi -> '_'. */
 export function namaAman(v) {
   const s = String(v == null ? "" : v).trim().replace(/\.(pdf|jpe?g|png|webp|heic|heif)$/i, "")
-    .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, "").replace(/\s+/g, "_").replace(/_{2,}/g, "_").replace(/^[._-]+|[._-]+$/g, "");
+    .split("").filter((ch) => ch.charCodeAt(0) > 31 && ch.charCodeAt(0) !== 127).join("")     // buang karakter kontrol
+    .replace(/[/\\:*?"<>|]+/g, "").replace(/\s+/g, "_").replace(/_{2,}/g, "_").replace(/^[._-]+|[._-]+$/g, "");
   return s.slice(0, MAKS_NAMA);
 }
 

@@ -46,7 +46,8 @@ export default function DokumenScanModal({ files, onSave, onClose, headers, gabu
     const uniq = unikkan(dasar, list.map((x) => (x.foto ? ".pdf" : ekstensiAsli(x.asli))));
     return list.map((x, i) => (x.namaSentuh ? x : { ...x, nama: uniq[i] }));
   };
-  useEffect(() => { setItem((a) => beriNama(a)); }, []);   // eslint-disable-line  nama awal (sebelum hasil baca AI tiba)
+  // nama awal (sebelum hasil baca AI tiba)
+  useEffect(() => { setItem((a) => beriNama(a)); }, []);   // eslint-disable-line
 
   // Tahap 1: baca isi dokumen. Satu foto berisi >= 2 lembar (mis. BAST + Cek List) dipecah jadi halaman terpisah bila AI yakin; kalau ragu/gagal tetap 1 halaman.
   useEffect(() => {
