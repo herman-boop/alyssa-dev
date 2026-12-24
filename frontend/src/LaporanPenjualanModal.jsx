@@ -7,6 +7,7 @@ import { getEntity } from "./docTheme";
 import {
   susunKartu, ringkas, barisRingkasan, barisTotal, judulRingkasan, rp, namaBerkas,
   buatPdf, buatXlsx, warnaStatus, STATUS_LABEL, STATUS_URUT, TOL,
+  susunDaftar, barisTotalDaftar, ketBayar, buatPdfDaftar, buatXlsxDaftar, namaBerkasDaftar, KOLOM_DAFTAR,
 } from "./laporanPenjualan";
 
 const LS_META = "aal_laporan_meta_v1";                       // No. CIF & RM per pelanggan (belum ada di data, diisi di sini)
@@ -112,10 +113,71 @@ function KartuLaporan({ kartu, meta, periode, status, onStatus, onMeta }) {
   );
 }
 
+/* Tampilan "Laporan Daftar Penjualan": satu tabel datar 7 kolom (data sama dengan PDF/Excel). */
+function DaftarPenjualan({ f, periode, pelanggan, entitas, onStatus }) {
+  const tot = barisTotalDaftar(f), c = warnaStatus(f.status);
+  const r = { status: f.status, hit: f.hit };
+  const th = (rata) => ({ textAlign: rata, padding: "7px 8px", fontSize: 12, fontWeight: 800, color: NAVY, borderBottom: "1.5px dashed #8a94a3", whiteSpace: "nowrap" });
+  const td = (rata, ekstra) => ({ textAlign: rata, padding: "7px 8px", fontSize: 12.5, color: NAVY, borderBottom: "1px dashed #b7c0cc", verticalAlign: "top", ...ekstra });
+  return (
+    <div style={{ background: "#fff", color: NAVY, fontFamily: FONT, borderRadius: 4, boxShadow: "0 1px 6px rgba(15,42,74,.18)", marginBottom: 16, overflow: "hidden" }} data-testid="ld-kartu">
+      <div style={{ height: 6, background: AKSEN }} />
+      <div style={{ padding: "16px 20px 18px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ fontSize: 20, fontWeight: 800 }}>LAPORAN DAFTAR PENJUALAN</div>
+            <div style={{ fontSize: 12.5, marginTop: 4 }}>Pelanggan: <b>{pelanggan}</b></div>
+            <div style={{ fontSize: 12.5 }}>Periode: {periode}</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 15, fontWeight: 800 }}>{(entitas && entitas.name) || "PT. ALYSSA AUTO LOGISTIK"}</div>
+            <div style={{ fontSize: 11.5, color: ABU }}>{(entitas && entitas.tagline) || "Spesialis Pengiriman Kendaraan"}</div>
+          </div>
+        </div>
+        <div style={{ marginTop: 12 }}><BarPil r={r} onPick={onStatus} pos="daftar" /></div>
+        <div style={{ margin: "12px 0", background: c.fill, color: c.teks, borderRadius: 8, textAlign: "center", fontWeight: 800, fontSize: 13.5, padding: "9px 10px" }} data-testid="ld-banner">DAFTAR PENJUALAN - {STATUS_LABEL[f.status]}</div>
+        <div style={{ overflowX: "auto", border: "1.5px dashed #8a94a3", borderRadius: 4 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }} data-testid="ld-tabel">
+            <thead><tr>{KOLOM_DAFTAR.map((t, i) => <th key={t} style={th(i >= 3 && i <= 5 ? "right" : i === 6 ? "right" : "left")}>{t}</th>)}</tr></thead>
+            <tbody>
+              {f.grup.length === 0 ? <tr><td colSpan={7} style={td("center", { color: ABU })}>Tidak ada faktur dengan status ini.</td></tr> : null}
+              {f.grup.map((g) => (
+                <React.Fragment key={g.nama}>
+                  {f.multi ? <tr><td colSpan={7} style={td("left", { background: "#eef2f7", fontWeight: 800 })} data-testid="ld-band">{g.nama} ({g.docs.length} dokumen)</td></tr> : null}
+                  {g.docs.map((d) => (
+                    <tr key={d.id || d.no} data-testid="ld-baris">
+                      <td style={td("left", { whiteSpace: "nowrap" })}>{d.tgl}</td>
+                      <td style={td("left", { fontWeight: 700 })}>{d.no}</td>
+                      <td style={td("left", { color: d.bayar && d.bayar.length ? NAVY : ABU })}>{ketBayar(d).map((t, i) => <div key={i}>{t}</div>)}</td>
+                      <td style={td("right", { whiteSpace: "nowrap" })}>{rp(d.total)}</td>
+                      <td style={td("right", { whiteSpace: "nowrap" })}>{rp(d.diterima)}</td>
+                      <td style={td("right", { whiteSpace: "nowrap", fontWeight: 800, color: d.sisa > TOL ? "#b45309" : NAVY })}>{rp(Math.max(0, d.sisa))}</td>
+                      <td style={td("right", { whiteSpace: "nowrap", fontWeight: 800, color: d.status === "lunas" ? "#15803d" : "#b7791f" })}>{d.status === "lunas" ? "LUNAS" : "BELUM LUNAS"}</td>
+                    </tr>))}
+                </React.Fragment>))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ marginTop: 10, marginLeft: "auto", maxWidth: 520 }} data-testid="ld-total">
+          {tot.map(([lbl, v, tebal], i) => {
+            const akhir = i === tot.length - 1;
+            return (
+              <div key={i} data-testid={akhir ? "ld-grand" : undefined} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "7px 12px", fontSize: akhir ? 14.5 : 13.5, fontWeight: tebal || akhir ? 800 : 500, borderBottom: akhir ? "none" : "1px dashed #9aa5b4", background: akhir ? c.fill : "transparent", color: akhir ? c.teks : NAVY }}>
+                <span>{lbl}</span><span style={{ whiteSpace: "nowrap" }}>IDR {rp(v)}</span>
+              </div>);
+          })}
+        </div>
+        <div style={{ marginTop: 16 }}><BarPil r={r} onPick={onStatus} pos="daftar-bawah" /></div>
+      </div>
+    </div>
+  );
+}
+
 export default function LaporanPenjualanModal({ docs, periode, helpers, ambilKontak, onClose }) {
   const kartuAll = useMemo(() => susunKartu(docs, helpers), [docs]);               // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(kartuAll.length === 1 ? kartuAll[0].key : "__semua");
   const [status, setStatus] = useState("semua");
+  const [mode, setMode] = useState("kartu");                    // "kartu" = Laporan per Pelanggan, "daftar" = Laporan Daftar Penjualan
   const [meta, setMeta] = useState(loadMeta);
   const [kontak, setKontak] = useState({});
   const [logo, setLogo] = useState(null);
@@ -139,16 +201,23 @@ export default function LaporanPenjualanModal({ docs, periode, helpers, ambilKon
   const daftar = () => tampil.map((k) => ({ kartu: k, meta: metaOf(k) }));
   const ctx = () => ({ periode, status, logo });
   const nama = (ext) => namaBerkas(tampil.length === 1 ? tampil[0] : { nama: "Semua Pelanggan" }, status, ext);
+  const dft = useMemo(() => susunDaftar(tampil, status), [tampil, status]);          // eslint-disable-line react-hooks/exhaustive-deps
+  const labelPel = tampil.length === 1 ? tampil[0].nama : "Semua Pelanggan";
+  const entDaftar = getEntity((tampil[0] || {}).entityId);
+  const ctxD = () => ({ periode, status, logo, pelanggan: labelPel, entitas: entDaftar });
+  const namaD = (ext) => namaBerkasDaftar(labelPel, status, ext);
+  const bangunPdf = () => (mode === "daftar" ? buatPdfDaftar(dft, ctxD()) : buatPdf(daftar(), ctx()));
+  const namaPdf = () => (mode === "daftar" ? namaD("pdf") : nama("pdf"));
   const jalan = async (fn) => { setErr(""); try { await fn(); } catch (e) { setErr(`Gagal membuat berkas: ${e && e.message ? e.message : e}`); } };
-  const unduhPdf = () => jalan(async () => { buatPdf(daftar(), ctx()).save(nama("pdf")); });
+  const unduhPdf = () => jalan(async () => { bangunPdf().save(namaPdf()); });
   const cetak = () => jalan(async () => {
-    const d = buatPdf(daftar(), ctx()); d.autoPrint();
+    const d = bangunPdf(); d.autoPrint();
     const w = window.open(d.output("bloburl"), "_blank");
-    if (!w) d.save(nama("pdf"));                                                    // popup diblokir: unduh saja
+    if (!w) d.save(namaPdf());                                                      // popup diblokir: unduh saja
   });
   const unduhXlsx = () => jalan(async () => {
-    const blob = await buatXlsx(daftar(), ctx());
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nama("xlsx");
+    const blob = mode === "daftar" ? await buatXlsxDaftar(dft, ctxD()) : await buatXlsx(daftar(), ctx());
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = mode === "daftar" ? namaD("xlsx") : nama("xlsx");
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   });
 
@@ -158,12 +227,17 @@ export default function LaporanPenjualanModal({ docs, periode, helpers, ambilKon
       <div className="adm-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 1100, width: "96vw" }}>
         <div className="adm-modal-head">
           <div>
-            <div className="adm-modal-title">📊 Laporan Penjualan per Pelanggan</div>
+            <div className="adm-modal-title">{mode === "daftar" ? "📋 Laporan Daftar Penjualan" : "📊 Laporan Penjualan per Pelanggan"}</div>
             <div className="adm-modal-sub">{periode} · {kartuAll.reduce((s, k) => s + k.docs.length, 0)} faktur · {kartuAll.length} pelanggan. Ikut filter Entitas, Pelanggan, dan Tanggal yang sedang dipakai.</div>
           </div>
           <button className="adm-modal-close" onClick={onClose} aria-label="Tutup">✕</button>
         </div>
         <div className="adm-modal-body" style={{ background: "#eef2f7", maxHeight: "72vh", overflowY: "auto" }}>
+          <div style={{ marginBottom: 12, display: "flex", gap: 8, flexWrap: "wrap" }} role="tablist">
+            {[["kartu", "📊 Laporan per Pelanggan (kartu)"], ["daftar", "📋 Laporan Daftar Penjualan (tabel)"]].map(([k, lbl]) => (
+              <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} data-testid={`lp-tab-${k}`}
+                style={{ cursor: "pointer", fontFamily: FONT, fontSize: 13, fontWeight: 800, borderRadius: 8, padding: "7px 14px", border: `1.5px solid ${mode === k ? "#3c6ccc" : "#9aa5b4"}`, background: mode === k ? "#3c6ccc" : "#fff", color: mode === k ? "#fff" : NAVY }}>{lbl}</button>))}
+          </div>
           {kartuAll.length > 1 ? (
             <div style={{ marginBottom: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", color: NAVY, fontFamily: FONT, fontSize: 13 }}>
               <b>Pelanggan:</b>
@@ -174,6 +248,7 @@ export default function LaporanPenjualanModal({ docs, periode, helpers, ambilKon
               <span style={{ color: ABU }}>Satu kartu per pelanggan; Excel dibuat satu sheet per pelanggan.</span>
             </div>) : null}
           {totalDok === 0 ? <div style={{ color: NAVY, fontFamily: FONT }}>Tidak ada faktur pada filter ini.</div>
+            : mode === "daftar" ? <DaftarPenjualan f={dft} periode={periode} pelanggan={labelPel} entitas={entDaftar} onStatus={setStatus} />
             : tampil.map((k) => <KartuLaporan key={k.key} kartu={k} meta={metaOf(k)} periode={periode} status={status} onStatus={setStatus} onMeta={(p) => ubahMeta(k, p)} />)}
           {err ? <div style={{ color: "#b91c1c", fontFamily: FONT, fontSize: 13 }} data-testid="lp-err">{err}</div> : null}
         </div>
