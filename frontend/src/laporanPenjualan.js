@@ -98,9 +98,9 @@ export const judulRingkasan = (st) => `RINGKASAN LAPORAN PENJUALAN & STATUS PEMB
 export const namaBerkas = (kartu, st, ext) => `Laporan_Penjualan_${String(kartu.nama).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}_${st === "semua" ? "Semua" : st === "belum" ? "BelumLunas" : "Lunas"}.${ext}`;
 
 /* ───────────────────────── PDF (A4 lanskap, teks vektor, halaman otomatis) ───────────────────────── */
-const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
-const AKSEN = ["#0cb4e4", "#3c6ccc", "#6c3cb4"];            // warna logo: cyan, biru, ungu
-const NAVY = "#0f2a4a", ABU = "#5b6573", GARIS = "#cfd6df";
+export const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+export const AKSEN = ["#0cb4e4", "#3c6ccc", "#6c3cb4"];            // warna logo: cyan, biru, ungu
+export const NAVY = "#0f2a4a", ABU = "#5b6573", GARIS = "#cfd6df";
 
 /* kartuList: [{kartu, meta:{alamat, cif, rm, entitas:{name, tagline, address}}}] ; ctx: {periode, status, logo(dataURL|null)}
    A4 PORTRAIT, margin 10 mm. Pil filter interaktif tidak dicetak (diganti teks status). Baris terakhir selalu ikut pindah halaman
@@ -203,13 +203,13 @@ const bersihKtrl = (s) => { let o = ""; for (const ch of String(s == null ? "" :
 const x = (s) => bersihKtrl(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const kolHuruf = (i) => { let s = ""; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
 // indeks gaya (cellXfs) di styles.xml di bawah
-const S = { def: 0, judul: 1, tebal: 2, th: 3, thR: 4, banner: 5, uang: 6, uangT: 7, wrap: 8, uangPutus: 9, tglPutus: 10, belum: 11, lunas: 12, putus: 13, uangSisa: 14, abu: 15, bannerBelum: 16, bannerLunas: 17, kotak: 18, kotakR: 19, kotakUang: 20, kotakT: 21, kotakUangT: 22 };
+export const S = { def: 0, judul: 1, tebal: 2, th: 3, thR: 4, banner: 5, uang: 6, uangT: 7, wrap: 8, uangPutus: 9, tglPutus: 10, belum: 11, lunas: 12, putus: 13, uangSisa: 14, abu: 15, bannerBelum: 16, bannerLunas: 17, kotak: 18, kotakR: 19, kotakUang: 20, kotakT: 21, kotakUangT: 22, intPutus: 23, intPutusT: 24, intKotak: 25, intKotakT: 26 };
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <fonts count="8"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="14"/><color rgb="FF0F2A4A"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFB7791F"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FF15803D"/><name val="Arial"/></font><font><sz val="9"/><color rgb="FF5B6573"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts>
 <fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF000000"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B6FB3"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5C518"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F9D55"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF3F5F8"/></patternFill></fill></fills>
 <borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="hair"><color rgb="FF8A94A3"/></left><right style="hair"><color rgb="FF8A94A3"/></right><top style="hair"><color rgb="FF8A94A3"/></top><bottom style="hair"><color rgb="FF8A94A3"/></bottom><diagonal/></border><border><left style="thin"><color rgb="FFCFD6DF"/></left><right style="thin"><color rgb="FFCFD6DF"/></right><top style="thin"><color rgb="FFCFD6DF"/></top><bottom style="thin"><color rgb="FFCFD6DF"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="23">
+<cellXfs count="27">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
@@ -233,9 +233,13 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleShe
 <xf numFmtId="4" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>
 <xf numFmtId="0" fontId="2" fillId="6" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
 <xf numFmtId="4" fontId="2" fillId="6" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>
+<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf>
+<xf numFmtId="3" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"><alignment vertical="top"/></xf>
+<xf numFmtId="3" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>
+<xf numFmtId="3" fontId="2" fillId="6" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>
 </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
-class Lembar {
+export class Lembar {
   constructor() { this.baris = {}; this.merge = []; this.lebar = []; this.tinggi = {}; }
   set(r, c, v, s) { (this.baris[r] = this.baris[r] || {})[c] = { v, s: s == null ? S.def : s }; }
   gabung(r1, c1, r2, c2) { this.merge.push(`${kolHuruf(c1)}${r1}:${kolHuruf(c2)}${r2}`); }
@@ -304,7 +308,7 @@ function lembarUnit(kartuList, ctx) {                       // rincian per unit 
 
 const namaSheet = (n, pakai) => { let b = String(n).replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 28) || "Pelanggan", s = b, i = 2; while (pakai.has(s.toLowerCase())) s = `${b.slice(0, 26)} ${i++}`; pakai.add(s.toLowerCase()); return s; };
 
-async function tulisXlsx(sheets) {
+export async function tulisXlsx(sheets) {
   const F = (name, body) => new File([body], name, { type: "application/xml" });
   const n = sheets.length;
   const blob = await buatZip([
@@ -333,7 +337,7 @@ export const KOLOM_DAFTAR = ["Tgl", "No. Inv", "Deskripsi / Tgl Pembayaran", "To
 export function ketBayar(d) {
   const b = d.bayar || [];
   if (!b.length) return ["-"];
-  const mt = (q) => [q.tgl || "tgl ?", q.metode ? `(${q.metode})` : ""].filter(Boolean).join(" ");
+  const mt = (q) => [q.tgl || "-", q.metode ? `(${q.metode})` : ""].filter(Boolean).join(" ");
   if (b.length === 1) return [`${d.status === "lunas" ? "Bayar" : "DP"}: ${mt(b[0])}${d.status === "lunas" ? "" : ` - ${rp(b[0].amount)}`}`];
   return b.map((q, i) => `Bayar ${i + 1}: ${mt(q)} - ${rp(q.amount)}`);
 }

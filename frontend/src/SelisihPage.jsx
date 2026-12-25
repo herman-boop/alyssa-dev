@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { printSelisihA4 } from "./selisihReport";
+import SelisihLaporanModal from "./SelisihLaporanModal";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 const API = `${BACKEND_URL}/api`;
@@ -343,6 +344,7 @@ export default function SelisihPage() {
     return `${BACKEND_URL}${u}`;
   };
 
+  const [laporanOpen, setLaporanOpen] = useState(false);
   const [ringkasanBusy, setRingkasanBusy] = useState(false);
   const downloadRingkasan = async () => {
     if (!selected) return;
@@ -402,6 +404,8 @@ export default function SelisihPage() {
         )}
       </div>
 
+      {selected && laporanOpen && <SelisihLaporanModal pic={selected} onClose={() => setLaporanOpen(false)} />}
+
       {selected && (
         <div style={{ background: "#161b22", border: "1px solid #21262d", borderRadius: 12, padding: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
@@ -411,6 +415,9 @@ export default function SelisihPage() {
               <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                 <button style={{ ...BTN, fontSize: 11, padding: "6px 12px" }} onClick={() => printSelisihA4(selected)} data-testid="sel-a4-print">
                   🖨️ Cetak A4
+                </button>
+                <button style={{ ...BTN, background: "#2f81f7", color: "#fff", fontSize: 11, padding: "6px 12px" }} onClick={() => setLaporanOpen(true)} data-testid="sel-laporan-open">
+                  📊 Laporan (PDF / Excel)
                 </button>
                 <button style={{ ...BTN_GHOST, fontSize: 11, padding: "6px 12px" }} onClick={downloadRingkasan} disabled={ringkasanBusy} data-testid="sel-ringkasan-download">
                   {ringkasanBusy ? "⏳ Membuat..." : "📄 Download Ringkasan"}
