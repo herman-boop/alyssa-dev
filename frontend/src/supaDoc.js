@@ -158,3 +158,96 @@ export function supaPartiesAnth({ label, nama, sub }) {
 export function supaDueAnth(text, note) {
   return `<div class="at-due">${text}</div><div class="at-note1">${note}</div>`;
 }
+
+/* ===== Tata letak "Ringkasan Supplier" (lembar rekap putih bersih, banner seksi tipis, garis putus-putus). Semua aturan di-scope ke .rs. ===== */
+export const SUPA_RS_CSS = `
+  @page { size:A4 portrait; margin:10mm; @bottom-right { content:"Halaman " counter(page) " dari " counter(pages); font-size:8px; color:#6B7280; font-family:Inter,Arial,sans-serif; } }
+  .rs { --navy:#0f2a5c; --dash:1px dashed #94A3B8; font-weight:500; }
+  .rs.frame { border:1px solid #CBD5E1; border-radius:4px; }
+  .rs .rs-hd { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; }
+  .rs .rs-title { font-size:15.5px; font-weight:800; color:#0b1f44; line-height:1.25; letter-spacing:.1px; }
+  .rs .rs-inf { font-size:10.5px; color:#374151; margin-top:4px; line-height:1.5; }
+  .rs .rs-inf b { color:#111827; font-weight:700; } .rs .rs-inf .m { color:#6B7280; }
+  .rs .nw { white-space:nowrap; }
+  .rs .rs-filt { font-size:9.5px; color:#4B5563; margin-top:7px; }
+  .rs .rs-filt b { color:#0b1f44; font-weight:800; }
+  .rs .rs-hr { display:flex; align-items:center; gap:10px; flex-shrink:0; text-align:right; }
+  .rs .rs-pt { font-size:12px; font-weight:800; color:#0b1f44; line-height:1.2; }
+  .rs .rs-tag { font-size:9px; color:#4B5563; margin-top:2px; }
+  .rs .rs-logo { width:74px; height:74px; object-fit:contain; flex-shrink:0; }
+  .rs .rs-banner { margin:14px 0 6px; background:var(--navy); color:#fff; text-align:center; font-size:10.5px; font-weight:800; letter-spacing:.4px; padding:5px 8px; border-radius:2px; text-transform:uppercase; }
+  .rs table.sd.fx { table-layout:fixed; }
+  .rs table.sd th { background:#E8EDF5; color:#0b1f44; font-size:9px; font-weight:800; padding:6px 4px; border:none; border-bottom:1.5px solid var(--navy); white-space:normal; text-align:center; line-height:1.25; }
+  .rs table.sd th.l { text-align:left; }
+  .rs table.sd td { padding:5px 4px; font-size:9.5px; border-bottom:var(--dash); vertical-align:top; line-height:1.35; overflow-wrap:anywhere; }
+  .rs table.sd td.r, .rs table.sd th.r { text-align:right; padding-right:4px; white-space:nowrap; }
+  .rs table.sd td.c, .rs table.sd th.c { text-align:center; }
+  .rs table.sd td b { font-weight:700; }
+  .rs table.sd .g { font-size:8.5px; color:#6B7280; margin-top:1px; }
+  .rs table.sd tr.grp td { padding:8px 4px 4px; font-size:10.5px; font-weight:800; color:#0b1f44; background:#EEF2F8; border-bottom:var(--dash); }
+  .rs table.sd tr.grp .gu { float:right; font-weight:500; color:#4B5563; }
+  .rs table.sd tr.sub td { font-weight:700; background:#F8FAFC; }
+  .rs table.sd tr.add td { padding-top:0; font-size:8.5px; color:#6B7280; }
+  .rs table.sd tr.tot td { border-top:1.5px solid var(--navy); border-bottom:none; font-weight:800; font-size:10px; padding:8px 4px; }
+  .rs table.sd tr.tot td.lb { text-align:right; letter-spacing:.2px; }
+  .rs .st { font-weight:800; font-size:8.5px; letter-spacing:.2px; }
+  .rs .st.ok { color:#15803D; } .rs .st.no { color:#B45309; }
+  .rs .rs-rekap { width:62%; margin:10px 0 0 auto; break-inside:avoid; page-break-inside:avoid; }
+  .rs .rs-rekap .r { display:grid; grid-template-columns:1fr 34px 118px; column-gap:10px; align-items:baseline; padding:4px 0; font-size:10px; font-weight:700; border-bottom:var(--dash); }
+  .rs .rs-rekap .r .k { text-align:left; } .rs .rs-rekap .r .c { text-align:center; color:#6B7280; font-weight:500; } .rs .rs-rekap .r .v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .rs .rs-rekap .r.big { border-bottom:none; border-top:1.5px solid var(--navy); padding-top:6px; font-size:11px; font-weight:800; }
+  .rs .rs-fin { margin-top:16px; break-inside:avoid; page-break-inside:avoid; }
+  .rs .rs-fin .ex .r { display:flex; justify-content:space-between; gap:12px; padding:4px 0; border-bottom:var(--dash); font-size:10.5px; }
+  .rs .rs-fin .ex .r .k { color:#4B5563; } .rs .rs-fin .ex .r .v { font-weight:700; white-space:nowrap; }
+  .rs .rs-fin .bar { background:var(--navy); color:#fff; border-radius:4px; padding:8px 14px; text-align:center; font-size:13px; font-weight:800; margin-top:8px; }
+  .rs .rs-fin .ln { margin-top:6px; text-align:center; font-size:10px; color:#374151; }
+  .rs .rs-fin .ln b { font-weight:700; color:#111827; }
+  .rs .sd-foot { border-top:var(--dash); margin-top:18px; font-size:8.5px; }
+  .rs.hemat table.sd td { padding:3px 4px; font-size:9px; } .rs.hemat .rs-banner { margin:8px 0 4px; }
+`;
+
+/* Header: kiri judul + info Supplier / Periode / No. Dokumen + baris filter; kanan identitas perusahaan + logo. */
+export function supaHeadRs(title, { supplier, rute, periode, noDoc, tglCetak, filter, tampil }) {
+  return `<div class="rs-hd">
+    <div>
+      <div class="rs-title">${supaEsc(title)}</div>
+      <div class="rs-inf">Supplier: <b>${supaEsc(supplier)}</b></div>
+      <div class="rs-inf"><span class="nw">Periode: <b>${supaEsc(periode)}</b></span> <span class="m">&nbsp;|&nbsp;</span> <span class="nw">Tanggal Cetak: <b>${supaEsc(tglCetak)}</b></span></div>
+      <div class="rs-inf"><span class="nw">No. Dokumen: <b>${supaEsc(noDoc)}</b></span></div>${rute ? `
+      <div class="rs-inf m">Rute utama: ${supaEsc(rute)}</div>` : ""}
+      <div class="rs-filt">Filter status: ${supaEsc(filter)} &nbsp;&gt;&gt;&nbsp; Ditampilkan: <b>${supaEsc(tampil)}</b></div>
+    </div>
+    <div class="rs-hr"><div><div class="rs-pt">${supaEsc(DOC_BRAND.name)}</div><div class="rs-tag">${supaEsc(DOC_BRAND.tagline)}</div></div><img class="rs-logo" src="/logo.png" alt="Logo"></div>
+  </div>`;
+}
+
+export function supaBannerRs(teks) { return `<div class="rs-banner">${supaEsc(teks)}</div>`; }
+
+/* Blok rekap rata kanan: label | IDR | angka (angka sejajar, tidak menempel). rows: [label, valueTeks, {big, color}] */
+export function supaRekapRs(rows) {
+  return `<div class="rs-rekap">${rows.map(([k, v, o = {}]) => `<div class="r${o.big ? " big" : ""}"><span class="k">${supaEsc(k)}</span><span class="c">IDR</span><span class="v"${o.color ? ` style="color:${o.color}"` : ""}>${v}</span></div>`).join("")}</div>`;
+}
+
+/* Riwayat Pembayaran: No | Tanggal Transfer | Keterangan / Referensi | Status | Nominal (Rp) + baris TOTAL PEMBAYARAN. */
+export function supaRiwayatRs(rows, rp, { total = null, title = "Riwayat Pembayaran ke Supplier" } = {}) {
+  const body = rows.length ? rows.map((x, i) => `<tr>
+      <td class="c">${i + 1}</td>
+      <td class="c">${x.tgl || "-"}</td>
+      <td>${x.main || "-"}${x.sub ? `<div class="g">${x.sub}</div>` : ""}</td>
+      <td class="c"><span class="st ok">${supaEsc(String(x.status || "Diterima").toUpperCase())}</span></td>
+      <td class="r n"><b>${rp(x.amount)}</b></td>
+    </tr>`).join("") : `<tr><td colspan="5" style="color:#6B7280">Belum ada pembayaran.</td></tr>`;
+  return `${supaBannerRs(title)}
+    <table class="sd fx"><colgroup><col style="width:6%"><col style="width:15%"><col style="width:47%"><col style="width:12%"><col style="width:20%"></colgroup>
+    <thead><tr><th>No</th><th>Tanggal Transfer</th><th class="l">Keterangan / Referensi</th><th>Status</th><th class="r">Nominal (Rp)</th></tr></thead>
+    <tbody>${body}${total != null ? `<tr class="tot"><td class="lb" colspan="4">TOTAL PEMBAYARAN</td><td class="r n">${rp(total)}</td></tr>` : ""}</tbody></table>`;
+}
+
+/* Ringkasan akhir (tidak terpotong antar halaman): baris tambahan opsional, bar navy "sisa", dan satu baris rekap. */
+export function supaFootRs({ extraLines = [], barText, ringkasHtml }) {
+  return `<div class="rs-fin">
+    ${extraLines.length ? `<div class="ex">${extraLines.map(([k, v]) => `<div class="r"><span class="k">${supaEsc(k)}</span><span class="v">${v}</span></div>`).join("")}</div>` : ""}
+    <div class="bar">${supaEsc(barText)}</div>
+    <div class="ln">${ringkasHtml}</div>
+  </div>`;
+}
