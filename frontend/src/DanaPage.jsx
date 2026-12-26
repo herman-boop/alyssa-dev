@@ -20,6 +20,7 @@ export default function DanaPage() {
   const [busy, setBusy] = useState(false);
   const [fi, setFi] = useState({ account_id: "", investor: "", amount: "", tanggal: "", catatan: "", jenis: "pinjaman", rate: "4", file: null });
   const [loans, setLoans] = useState([]);
+  const [sarOpen, setSarOpen] = useState(false);
   const [kontak, setKontak] = useState([]);       // nama dari menu Pelanggan & Kontak (saran saat mengetik nama investor)
   const [pa, setPa] = useState(null);           // aksi pinjaman { id, mode: "imbal"|"notice"|"lunasi", periode, account_id, tanggal, password }
   const [fp, setFp] = useState({ from_id: "", to_id: "", amount: "", keperluan: "", tanggal: "" });
@@ -50,6 +51,11 @@ export default function DanaPage() {
     kontak.forEach(tambah);
     return out;
   }, [data.investor, loans, kontak]);
+  const saranCocok = useMemo(() => {
+    const q = String(fi.investor || "").trim().toUpperCase();
+    if (!q) return [];
+    return saranNama.filter((n) => n.toUpperCase().includes(q) && n.toUpperCase() !== q).slice(0, 6);
+  }, [saranNama, fi.investor]);
 
   const run = async (fn, ok) => {
     setBusy(true); setMsg({ t: "", err: false });
@@ -124,8 +130,19 @@ export default function DanaPage() {
         <div style={{ fontWeight: 800, marginBottom: 8 }}>1. Dana Investor Masuk</div>
         <div style={grid}>
           <div><label style={lbl}>Masuk ke rekening</label><select style={inp} value={fi.account_id} onChange={(e) => setFi({ ...fi, account_id: e.target.value })}><option value="">Pilih…</option>{optRek}</select></div>
-          <div><label style={lbl}>Nama investor</label><input style={inp} list="dana-saran-nama" autoComplete="off" value={fi.investor} onChange={(e) => setFi({ ...fi, investor: e.target.value })} placeholder="ketik, nama yang pernah ada muncul" />
-            <datalist id="dana-saran-nama">{saranNama.map((n) => <option key={n} value={n} />)}</datalist></div>
+          <div style={{ position: "relative" }}><label style={lbl}>Nama investor</label>
+            <input style={inp} autoComplete="off" value={fi.investor} placeholder="ketik, nama yang pernah ada muncul" data-testid="dana-investor-nama"
+              onFocus={() => setSarOpen(true)} onBlur={() => setTimeout(() => setSarOpen(false), 200)}
+              onChange={(e) => { setFi({ ...fi, investor: e.target.value }); setSarOpen(true); }} />
+            {sarOpen && saranCocok.length ? (
+              <div style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 20, marginTop: 2, background: "#0d1117", border: "1px solid #58a6ff", borderRadius: 8, overflow: "hidden" }} data-testid="dana-saran-nama">
+                {saranCocok.map((n) => (
+                  <div key={n} role="button" tabIndex={0} style={{ padding: "10px 12px", fontSize: 14, cursor: "pointer", borderBottom: "1px solid #21262d" }}
+                    onMouseDown={(e) => { e.preventDefault(); setFi((f) => ({ ...f, investor: n })); setSarOpen(false); }}
+                    onTouchStart={(e) => { e.preventDefault(); setFi((f) => ({ ...f, investor: n })); setSarOpen(false); }}>{n}</div>
+                ))}
+              </div>
+            ) : null}</div>
           <div><label style={lbl}>Nominal (Rp)</label><input style={inp} inputMode="numeric" value={fi.amount} onChange={(e) => setFi({ ...fi, amount: e.target.value })} placeholder="300000000" /></div>
           <div><label style={lbl}>Tanggal</label><input style={inp} type="date" value={fi.tanggal} onChange={(e) => setFi({ ...fi, tanggal: e.target.value })} /></div>
           <div><label style={lbl}>Jenis dana</label><select style={inp} value={fi.jenis} onChange={(e) => setFi({ ...fi, jenis: e.target.value })}><option value="pinjaman">Pinjaman (imbal hasil bulanan, pokok dikembalikan)</option><option value="modal">Modal / penyertaan</option></select></div>
