@@ -268,7 +268,7 @@ export default function BASTKPage() {
             </thead>
             <tbody>
               <tr><th>Nama</th><td>{customer.penyerah_nama || "—"}</td><td>{customer.penerima_nama || "—"}</td></tr>
-              <tr><th>No. HP</th><td>{customer.penyerah_hp || "—"}</td><td>{customer.penerima_hp || "—"}</td></tr>
+              {/* No. HP sengaja TIDAK ditampilkan di dokumen BASTK (cegah pelanggan dilobi langsung). Datanya tetap tersimpan untuk admin. */}
               <tr><th>Alamat</th><td className="bk-wrap">{customer.penyerah_alamat || "—"}</td><td className="bk-wrap">{customer.penerima_alamat || "—"}</td></tr>
             </tbody>
           </table>
