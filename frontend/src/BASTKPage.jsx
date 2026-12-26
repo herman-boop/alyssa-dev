@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef, Fragment } from "react";
 import axios from "axios";
 import { QRCodeSVG } from "qrcode.react";
 import "@/App.css";
@@ -85,6 +85,8 @@ export default function BASTKPage() {
   const [vehicleType, setVehicleType] = useState("");
   const [activeCode, setActiveCode] = useState("RSK");
   const [marks, setMarks] = useState([]);
+  const [selMark, setSelMark] = useState(null);   // tanda yang sedang dipilih (muncul tombol ✕ hapus)
+  const dragRef = useRef(null);
   const [customer, setCustomer] = useState({ nama: "", hp: "", alamat: "", pic: "", warna: "", tahun: "", km: "", kondisi: "Bekas" });
   const [sigDriver, setSigDriver] = useState("");
   const [sigCustomer, setSigCustomer] = useState("");
@@ -126,12 +128,35 @@ export default function BASTKPage() {
 
   const addMark = (e) => {
     if (!sketchAreaRef.current) return;
+    if (selMark) { setSelMark(null); return; }   // tap kosong saat ada tanda terpilih = batal pilih, bukan menambah tanda
     const rect = sketchAreaRef.current.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2,6), code: activeCode, x, y, note: "" }]);
   };
-  const removeMark = (id) => setMarks((prev) => prev.filter((m) => m.id !== id));
+  const removeMark = (id) => { setMarks((prev) => prev.filter((m) => m.id !== id)); setSelMark(null); };
+  // Geser tanda dengan jari / mouse (pointer events). Tap tanpa geser = pilih tanda (muncul ✕ hapus).
+  const markDown = (e, m) => {
+    e.stopPropagation();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) { /* abaikan */ }
+    dragRef.current = { id: m.id, sx: e.clientX, sy: e.clientY, moved: false };
+  };
+  const markMove = (e) => {
+    const d = dragRef.current;
+    if (!d || !sketchAreaRef.current) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+    d.moved = true;
+    const rect = sketchAreaRef.current.getBoundingClientRect();
+    const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+    setMarks((prev) => prev.map((m) => (m.id === d.id ? { ...m, x, y } : m)));
+  };
+  const markUp = (e, m) => {
+    e.stopPropagation();
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (d && !d.moved) setSelMark((cur) => (cur === m.id ? null : m.id));
+  };
 
   const saveBASTK = async () => {
     if (!tripId) return;
@@ -311,17 +336,32 @@ export default function BASTKPage() {
             {marks.map((m) => {
               const code = DAMAGE_CODES.find((c) => c.code === m.code) || DAMAGE_CODES[0];
               return (
-                <button
-                  key={m.id}
-                  type="button"
-                  className="bk-mark"
-                  style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: "#fff", borderColor: code.color }}
-                  onClick={(e) => { e.stopPropagation(); removeMark(m.id); }}
-                  title={`${code.code} (klik untuk hapus)`}
-                  data-testid={`bk-mark-${m.id}`}
-                >
-                  {m.code}
-                </button>
+                <Fragment key={m.id}>
+                  <button
+                    type="button"
+                    className={`bk-mark${selMark === m.id ? " sel" : ""}`}
+                    style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: "#fff", borderColor: code.color }}
+                    onPointerDown={(e) => markDown(e, m)}
+                    onPointerMove={markMove}
+                    onPointerUp={(e) => markUp(e, m)}
+                    onPointerCancel={() => { dragRef.current = null; }}
+                    onClick={(e) => e.stopPropagation()}
+                    title={`${code.label} (geser untuk memindah, tap untuk pilih)`}
+                    data-testid={`bk-mark-${m.id}`}
+                  >
+                    {m.code}
+                  </button>
+                  {selMark === m.id && (
+                    <button
+                      type="button"
+                      className="bk-mark-del no-print"
+                      style={{ left: `${m.x}%`, top: `${m.y}%` }}
+                      onClick={(e) => { e.stopPropagation(); removeMark(m.id); }}
+                      title="Hapus tanda"
+                      data-testid={`bk-mark-del-${m.id}`}
+                    >✕</button>
+                  )}
+                </Fragment>
               );
             })}
           </div>
@@ -458,7 +498,7 @@ export default function BASTKPage() {
         </section>
 
         <section className="bk-edit-card">
-          <div className="bk-edit-head">Kode Kerusakan Aktif (tap sketsa untuk menandai)</div>
+          <div className="bk-edit-head">Kode Kerusakan Aktif (tap sketsa untuk menandai, geser tanda dengan jari untuk memindah)</div>
           <div className="bk-code-grid" data-testid="bk-code-grid">
             {DAMAGE_CODES.map((c) => (
               <button
@@ -473,7 +513,7 @@ export default function BASTKPage() {
               </button>
             ))}
           </div>
-          <div className="bk-hint">Tap di area sketsa untuk menandai. Tap tanda untuk hapus.</div>
+          <div className="bk-hint">Tap di area sketsa untuk menandai. Geser tanda dengan jari untuk memindah. Tap tanda lalu ✕ untuk hapus.</div>
         </section>
 
         <section className="bk-edit-card">
