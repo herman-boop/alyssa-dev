@@ -5,6 +5,7 @@ import "@/App.css";
 import "@/Driver.css";
 import "@/BASTK.css";
 import { VEHICLE_TYPE_LIST, VehicleSketch, DAMAGE_CODES, getVehicleSketchRatio } from "@/VehicleSketches";
+import BastkDriverView from "@/BastkDriverView";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -151,6 +152,12 @@ export default function BASTKPage() {
     const fase = driverMode.tahap || (asalSudahTTD ? "tujuan" : "asal");
     setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2,6), code: activeCode, x, y, note: "", ...(fase === "tujuan" ? { fase } : {}) }]);
   };
+  const faseBaru = () => driverMode.tahap || (asalSudahTTD ? "tujuan" : "asal");
+  const addMarkAt = (code, x, y) => {
+    const fase = faseBaru();
+    setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), code, x, y, note: "", ...(fase === "tujuan" ? { fase } : {}) }]);
+  };
+  const moveMarkTo = (id, x, y) => setMarks((prev) => prev.map((m) => (m.id === id ? { ...m, x, y } : m)));
   const removeMark = (id) => { setMarks((prev) => prev.filter((m) => m.id !== id)); setSelMark(null); };
   // Geser tanda dengan jari / mouse (pointer events). Tap tanpa geser = pilih tanda (muncul ✕ hapus).
   const markDown = (e, m) => {
@@ -199,10 +206,15 @@ export default function BASTKPage() {
   // Serah terima digital: simpan checklist + TTD, lalu server merender PDF BASTK dan melampirkannya
   // otomatis sebagai BASTK trip ini (setara foto kertas). BASTK tetap dipegang driver; tidak ada salinan ke pelanggan.
   const finalizeDigital = async () => {
+    const ke = (testid) => { const el = document.querySelector(`[data-testid="${testid}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); };
     if (!sigCustomer) {
       showToast("Minta pelanggan tanda tangan di kotak \"Menerima / Customer\" dulu", "err");
-      const el = document.querySelector('[data-testid="sig-canvas-menerima-/-customer"]');
-      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      ke("sig-canvas-menerima-/-customer");
+      return;
+    }
+    if (!sigDriver) {
+      showToast("Driver juga tanda tangan di kotak \"Driver / Ekspedisi\" dulu", "err");
+      ke("sig-canvas-driver-/-ekspedisi");
       return;
     }
     setFinalizing(true);
@@ -218,6 +230,11 @@ export default function BASTKPage() {
   };
   // Tahap asal / transit: simpan checklist awal + TTD penyerah SAJA (belum serah terima akhir). Driver tujuan melanjutkan dari BASTK yang sama.
   const simpanAwal = async () => {
+    if (driverMode.tahap === "asal") {
+      const ke = (testid) => { const el = document.querySelector(`[data-testid="${testid}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+      if (!sigPenyerah) { showToast("Minta pelanggan yang menyerahkan tanda tangan dulu", "err"); ke("sig-canvas-menyerahkan-/-customer"); return; }
+      if (!sigDriver) { showToast("Driver juga tanda tangan dulu", "err"); ke("sig-canvas-driver-/-ekspedisi"); return; }
+    }
     setFinalizing(true);
     try {
       const ok = await saveBASTK();
@@ -278,8 +295,22 @@ export default function BASTKPage() {
   const hpAsal = _hpOk(customer.penyerah_hp);
   const hpTujuan = _hpOk(customer.penerima_hp);
 
+  if (driverMode.on) {
+    return (
+      <BastkDriverView
+        data={data} tahap={driverMode.tahap} SignaturePad={SignaturePad}
+        vehicleType={vehicleType} setVehicleType={setVehicleType} customerNama={customer.penerima_nama || customer.nama}
+        marks={marks} addMarkAt={addMarkAt} moveMarkTo={moveMarkTo} removeMark={removeMark}
+        catatan={catatan} setCatatan={setCatatan}
+        sigPenyerah={sigPenyerah} setSigPenyerah={setSigPenyerah} sigCustomer={sigCustomer} setSigCustomer={setSigCustomer} sigDriver={sigDriver} setSigDriver={setSigDriver}
+        asalSudahTTD={asalSudahTTD} saving={saving} finalizing={finalizing} finalDone={finalDone} doneMode={doneMode}
+        onSimpanAwal={simpanAwal} onFinalize={finalizeDigital} onKembali={kembaliKeDriver} toast={toast}
+      />
+    );
+  }
+
   return (
-    <div className={`bk-root${driverMode.on ? " bk-driver-mode" : ""}`} data-testid="bk-root">
+    <div className="bk-root" data-testid="bk-root">
       {/* Toolbar atas (di luar print area) */}
       <div className="bk-toolbar">
         <div className="bk-toolbar-brand">
@@ -627,57 +658,6 @@ export default function BASTKPage() {
           </div>
         </section>
       </div>
-
-      {driverMode.on && !finalDone && (
-        <div className="bk-driver-bar no-print" data-testid="bk-driver-bar">
-          {asalSudahTTD && driverMode.tahap !== "asal" && (
-            <div className="bk-driver-note" data-testid="bk-asal-note">Checklist dan TTD dari asal sudah tersimpan. Tambahkan hanya kerusakan <b>baru</b> yang ditemukan saat tiba (ditandai garis putus-putus).</div>
-          )}
-          <div className="bk-driver-steps">
-            <span className="bk-driver-step ok">1 · Checklist{marks.length ? ` (${marks.length} tanda)` : " (tanpa kerusakan)"}</span>
-            {driverMode.tahap === "asal" ? (
-              <span className={`bk-driver-step ${sigPenyerah ? "ok" : "todo"}`}>2 · TTD penyerah {sigPenyerah ? "✓" : "belum"}</span>
-            ) : (
-              <span className={`bk-driver-step ${sigCustomer ? "ok" : "todo"}`}>2 · TTD penerima {sigCustomer ? "✓" : "belum"}</span>
-            )}
-          </div>
-          {driverMode.tahap === "asal" ? (
-            <button type="button" className="bk-driver-go" onClick={simpanAwal} disabled={finalizing || saving} data-testid="bk-simpan-awal">
-              {finalizing ? "Menyimpan…" : "💾 Simpan Checklist Awal"}
-            </button>
-          ) : (
-            <>
-              <button type="button" className="bk-driver-go" onClick={finalizeDigital} disabled={finalizing || saving} data-testid="bk-finalize">
-                {finalizing ? "Menyimpan…" : "✅ Selesai — Simpan Serah Terima"}
-              </button>
-              {!driverMode.tahap && (
-                <button type="button" className="bk-driver-alt" onClick={simpanAwal} disabled={finalizing || saving} data-testid="bk-simpan-awal">
-                  Belum serah terima? Simpan checklist awal saja
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {driverMode.on && finalDone && (
-        <div className="bk-driver-done no-print" data-testid="bk-driver-done">
-          <div className="bk-driver-done-card">
-            <div className="bk-driver-done-ico">✓</div>
-            {doneMode === "awal" ? (
-              <>
-                <div className="bk-driver-done-ttl">Checklist awal tersimpan</div>
-                <div className="bk-driver-done-txt">Checklist dan TTD asal tersimpan di BASTK trip ini. Driver tujuan akan melanjutkan dari BASTK yang sama, jadi tidak perlu dibuat ulang.</div>
-              </>
-            ) : (
-              <>
-                <div className="bk-driver-done-ttl">Serah terima tersimpan</div>
-                <div className="bk-driver-done-txt">BASTK digital sudah otomatis terlampir di trip ini. Tidak perlu foto kertas BASTK lagi. Lanjutkan dengan upload Resi.</div>
-              </>
-            )}
-            <button type="button" className="bk-driver-go" onClick={kembaliKeDriver} data-testid="bk-back-driver">Kembali ke aplikasi driver</button>
-          </div>
-        </div>
-      )}
 
       {toast && <div className={`drv-toast ${toast.type === "err" ? "drv-toast-err" : "drv-toast-ok"}`} data-testid="toast">{toast.msg}</div>}
     </div>
