@@ -3358,6 +3358,29 @@ function DokumenScreen({ visible, onBack, trip, bastkList, resi, handoverDone, u
           <div style={{ flex: 1, height: 4, borderRadius: 999, background: resi ? "#22C55E" : (bastkDone ? "#2563EB" : "#1E293B") }} />
         </div>
 
+        {/* ── BASTK DIGITAL: checklist kerusakan + TTD pelanggan di HP ini (tanpa kertas) ── */}
+        {!bastkDone && trip.trip_id && (
+          <div style={{ background: "linear-gradient(160deg,#0F2A1C,#131A2C)", border: "1px solid #166534", borderRadius: 20, padding: 24, marginBottom: 20 }} data-testid="dokumen-bastk-digital">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+              <Sparkles size={16} color="#4ADE80" />
+              <span style={{ fontSize: 12, fontWeight: 700, color: "#4ADE80", textTransform: "uppercase", letterSpacing: 0.5 }}>Serah Terima Digital</span>
+            </div>
+            <div style={{ fontSize: 17, fontWeight: 800, color: "#fff", marginBottom: 6 }}>Isi BASTK Digital</div>
+            <div style={{ fontSize: 14, color: "#94A3B8", marginBottom: 18, lineHeight: 1.6 }}>
+              1) Tandai kondisi kendaraan (baret, penyok, dll) di sketsa.<br />
+              2) Pelanggan tanda tangan langsung di HP ini.<br />
+              3) Simpan. BASTK otomatis terlampir, <b style={{ color: "#fff" }}>tidak perlu cetak atau foto kertas</b>.
+            </div>
+            <button
+              onClick={() => { window.location.href = `/bastk/${encodeURIComponent(trip.trip_id)}?driver=1&back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`; }}
+              data-testid="btn-bastk-digital"
+              style={{ width: "100%", padding: 18, borderRadius: 18, border: "none", background: "#16A34A", color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer" }}>
+              ✍️ Mulai Checklist &amp; TTD Pelanggan
+            </button>
+            <div style={{ fontSize: 12, color: "#64748B", marginTop: 12, textAlign: "center" }}>Atau pakai cara lama: scan kertas BASTK di bawah.</div>
+          </div>
+        )}
+
         {/* ── STEP 1: SCAN BASTK ── */}
         {!bastkDone && (
           <div style={{ background: "#131A2C", border: "1px solid #1E293B", borderRadius: 20, padding: 24, marginBottom: 20 }} data-testid="dokumen-step-bastk">
