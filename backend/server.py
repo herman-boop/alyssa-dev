@@ -3310,10 +3310,10 @@ async def convert_order_to_trip(
             "kondisi": (order.get("kondisi") or "Bekas")[:20],
             # Penyerah (lokasi jemput / asal) & Penerima (lokasi antar / tujuan)
             "penyerah_nama":   (order.get("pickup_pic") or order.get("customer_nama") or "")[:120],
-            "penyerah_hp":     (order.get("pickup_hp") or order.get("customer_hp") or "")[:30],
+            "penyerah_hp":     (order.get("pickup_hp") or "")[:30],   # hanya HP dari tab Asal; HP pemesan (tab terakhir) tidak ikut ke BASTK
             "penyerah_alamat": (order.get("asal_alamat") or "")[:300],
             "penerima_nama":   (order.get("delivery_pic") or order.get("customer_nama") or "")[:120],
-            "penerima_hp":     (order.get("delivery_hp") or order.get("customer_hp") or "")[:30],
+            "penerima_hp":     (order.get("delivery_hp") or "")[:30],   # hanya HP dari tab Tujuan
             "penerima_alamat": (order.get("tujuan_alamat") or "")[:300],
         },
         "vehicle_type": order.get("vehicle_type", ""),
@@ -4419,15 +4419,9 @@ async def admin_patch_order(order_id: str, payload: OrderPatchBody):
                         cd[k] = new_cn
             if "customer_hp" in upd:
                 new_hp = upd["customer_hp"]
-                auto_hp = {(order.get("customer_hp") or "").strip(),
-                           (cd.get("hp") or "").strip(),
-                           (cust.get("hp") or "").strip()} - {""}
                 cd["hp"] = new_hp
                 cust["hp"] = new_hp
-                for k in ("penyerah_hp", "penerima_hp"):
-                    cur = (cd.get(k) or "").strip()
-                    if not cur or cur in auto_hp:
-                        cd[k] = new_hp
+                # HP pemesan (tab terakhir) TIDAK disalin ke penyerah_hp/penerima_hp: yang tampil di BASTK hanya HP tab Asal/Tujuan.
             await db.trips.update_one(
                 {"trip_id": tid},
                 {"$set": {"customer_data": cd, "customer": cust, "updated_at": upd["updated_at"]}},

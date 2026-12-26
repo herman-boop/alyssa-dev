@@ -199,6 +199,11 @@ export default function BASTKPage() {
   })();
   const trackUrl = `${window.location.origin}/?track=${encodeURIComponent(data.trip_id || "")}`;
 
+  // HP yang boleh tampil di dokumen: hanya dari tab Asal/Tujuan; nomor yang sama dengan HP pemesan (tab terakhir) dianggap salinan otomatis dan disembunyikan.
+  const _hpOk = (v) => { const x = String(v || "").trim(); return x && x !== String(customer.hp || "").trim() ? x : ""; };
+  const hpAsal = _hpOk(customer.penyerah_hp);
+  const hpTujuan = _hpOk(customer.penerima_hp);
+
   return (
     <div className="bk-root" data-testid="bk-root">
       {/* Toolbar atas (di luar print area) */}
@@ -268,7 +273,9 @@ export default function BASTKPage() {
             </thead>
             <tbody>
               <tr><th>Nama</th><td>{customer.penyerah_nama || "—"}</td><td>{customer.penerima_nama || "—"}</td></tr>
-              {/* No. HP sengaja TIDAK ditampilkan di dokumen BASTK (cegah pelanggan dilobi langsung). Datanya tetap tersimpan untuk admin. */}
+              {/* No. HP: hanya yang diisi di tab Asal (Menyerahkan) / Tujuan (Menerima), dan hanya kalau ada. HP pemesan (tab terakhir) tidak ikut dicetak
+                  (cegah pelanggan dilobi langsung). Data lama yang terlanjur menyalin HP pemesan juga disembunyikan. */}
+              {(hpAsal || hpTujuan) && <tr><th>No. HP</th><td>{hpAsal || "—"}</td><td>{hpTujuan || "—"}</td></tr>}
               <tr><th>Alamat</th><td className="bk-wrap">{customer.penyerah_alamat || "—"}</td><td className="bk-wrap">{customer.penerima_alamat || "—"}</td></tr>
             </tbody>
           </table>
