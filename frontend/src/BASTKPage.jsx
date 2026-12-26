@@ -5,6 +5,7 @@ import "@/App.css";
 import "@/Driver.css";
 import "@/BASTK.css";
 import { VEHICLE_TYPE_LIST, VehicleSketch, DAMAGE_CODES, getVehicleSketchRatio } from "@/VehicleSketches";
+import BastkDriverView from "@/BastkDriverView";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -13,6 +14,15 @@ function pad(n) { return String(n).padStart(2, "0"); }
 function fmtDateID(iso) {
   if (!iso) return "—";
   try { const d = new Date(iso); return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`; } catch { return "—"; }
+}
+
+// Mode serah terima digital (dibuka dari aplikasi driver): ?driver=1&back=<alamat aplikasi driver>
+function readDriverMode() {
+  const q = new URL(window.location.href).searchParams;
+  let back = q.get("back") || "";
+  try { if (!back) throw new Error("kosong"); const b = new URL(back, window.location.origin); back = b.origin === window.location.origin ? b.pathname + b.search + b.hash : ""; } catch (_) { back = ""; }
+  const tahap = ["asal", "tujuan"].includes(q.get("tahap")) ? q.get("tahap") : "";
+  return { on: q.get("driver") === "1", back, tahap };
 }
 
 function readBastkId() {
@@ -85,6 +95,11 @@ export default function BASTKPage() {
   const [vehicleType, setVehicleType] = useState("");
   const [activeCode, setActiveCode] = useState("RSK");
   const [marks, setMarks] = useState([]);
+  const driverMode = useMemo(readDriverMode, []);
+  const [finalizing, setFinalizing] = useState(false);
+  const [finalDone, setFinalDone] = useState(false);
+  const [asalSudahTTD, setAsalSudahTTD] = useState(false);   // TTD penyerah (asal) sudah tersimpan di server sebelum sesi ini
+  const [doneMode, setDoneMode] = useState("akhir");
   const [selMark, setSelMark] = useState(null);   // tanda yang sedang dipilih (muncul tombol ✕ hapus)
   const dragRef = useRef(null);
   const [customer, setCustomer] = useState({ nama: "", hp: "", alamat: "", pic: "", warna: "", tahun: "", km: "", kondisi: "Bekas" });
@@ -120,6 +135,7 @@ export default function BASTKPage() {
         setSigDriver(sigs.driver || "");
         setSigCustomer(sigs.customer || "");
         setSigPenyerah(sigs.penyerah || "");
+        setAsalSudahTTD(!!sigs.penyerah);
         setCatatan(r.data.bastk_catatan || "");
       } catch (e) { setError("Data trip tidak ditemukan."); }
       finally { setLoading(false); }
@@ -132,8 +148,16 @@ export default function BASTKPage() {
     const rect = sketchAreaRef.current.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
-    setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2,6), code: activeCode, x, y, note: "" }]);
+    // fase: kondisi awal (asal) vs kerusakan baru ditemukan saat tiba (tujuan). Pilihan dari link driver, atau otomatis: kalau TTD asal sudah tersimpan berarti ini tahap tujuan.
+    const fase = driverMode.tahap || (asalSudahTTD ? "tujuan" : "asal");
+    setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2,6), code: activeCode, x, y, note: "", ...(fase === "tujuan" ? { fase } : {}) }]);
   };
+  const faseBaru = () => driverMode.tahap || (asalSudahTTD ? "tujuan" : "asal");
+  const addMarkAt = (code, x, y) => {
+    const fase = faseBaru();
+    setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), code, x, y, note: "", ...(fase === "tujuan" ? { fase } : {}) }]);
+  };
+  const moveMarkTo = (id, x, y) => setMarks((prev) => prev.map((m) => (m.id === id ? { ...m, x, y } : m)));
   const removeMark = (id) => { setMarks((prev) => prev.filter((m) => m.id !== id)); setSelMark(null); };
   // Geser tanda dengan jari / mouse (pointer events). Tap tanpa geser = pilih tanda (muncul ✕ hapus).
   const markDown = (e, m) => {
@@ -172,10 +196,52 @@ export default function BASTKPage() {
       const r = await axios.post(`${API}/trips/${tripId}/bastk`, body);
       setData(r.data);
       showToast("BASTK tersimpan");
+      return true;
     } catch (e) {
       showToast("Gagal simpan BASTK", "err");
+      return false;
     } finally { setSaving(false); }
   };
+
+  // Serah terima digital: simpan checklist + TTD, lalu server merender PDF BASTK dan melampirkannya
+  // otomatis sebagai BASTK trip ini (setara foto kertas). BASTK tetap dipegang driver; tidak ada salinan ke pelanggan.
+  const finalizeDigital = async () => {
+    const ke = (testid) => { const el = document.querySelector(`[data-testid="${testid}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+    if (!sigCustomer) {
+      showToast("Minta pelanggan tanda tangan di kotak \"Menerima / Customer\" dulu", "err");
+      ke("sig-canvas-menerima-/-customer");
+      return;
+    }
+    if (!sigDriver) {
+      showToast("Driver juga tanda tangan di kotak \"Driver / Ekspedisi\" dulu", "err");
+      ke("sig-canvas-driver-/-ekspedisi");
+      return;
+    }
+    setFinalizing(true);
+    try {
+      const ok = await saveBASTK();
+      if (!ok) return;
+      await axios.post(`${API}/trips/${tripId}/bastk/finalize`);
+      setFinalDone(true);
+    } catch (e) {
+      const d = e && e.response && e.response.data && e.response.data.detail;
+      showToast(typeof d === "string" ? d : "Gagal menyelesaikan serah terima, coba lagi.", "err");
+    } finally { setFinalizing(false); }
+  };
+  // Tahap asal / transit: simpan checklist awal + TTD penyerah SAJA (belum serah terima akhir). Driver tujuan melanjutkan dari BASTK yang sama.
+  const simpanAwal = async () => {
+    if (driverMode.tahap === "asal") {
+      const ke = (testid) => { const el = document.querySelector(`[data-testid="${testid}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+      if (!sigPenyerah) { showToast("Minta pelanggan yang menyerahkan tanda tangan dulu", "err"); ke("sig-canvas-menyerahkan-/-customer"); return; }
+      if (!sigDriver) { showToast("Driver juga tanda tangan dulu", "err"); ke("sig-canvas-driver-/-ekspedisi"); return; }
+    }
+    setFinalizing(true);
+    try {
+      const ok = await saveBASTK();
+      if (ok) { setDoneMode("awal"); setFinalDone(true); }
+    } finally { setFinalizing(false); }
+  };
+  const kembaliKeDriver = () => { if (driverMode.back) window.location.href = driverMode.back; else window.history.back(); };
 
   // PDF di-generate di BACKEND (Chromium headless via Playwright merender
   // halaman ini apa adanya, lalu page.pdf()) — BUKAN window.print() + dialog
@@ -228,6 +294,20 @@ export default function BASTKPage() {
   const _hpOk = (v) => { const x = String(v || "").trim(); return x && x !== String(customer.hp || "").trim() ? x : ""; };
   const hpAsal = _hpOk(customer.penyerah_hp);
   const hpTujuan = _hpOk(customer.penerima_hp);
+
+  if (driverMode.on) {
+    return (
+      <BastkDriverView
+        data={data} tahap={driverMode.tahap} SignaturePad={SignaturePad}
+        vehicleType={vehicleType} setVehicleType={setVehicleType} customerNama={customer.penerima_nama || customer.nama}
+        marks={marks} addMarkAt={addMarkAt} moveMarkTo={moveMarkTo} removeMark={removeMark}
+        catatan={catatan} setCatatan={setCatatan}
+        sigPenyerah={sigPenyerah} setSigPenyerah={setSigPenyerah} sigCustomer={sigCustomer} setSigCustomer={setSigCustomer} sigDriver={sigDriver} setSigDriver={setSigDriver}
+        asalSudahTTD={asalSudahTTD} saving={saving} finalizing={finalizing} finalDone={finalDone} doneMode={doneMode}
+        onSimpanAwal={simpanAwal} onFinalize={finalizeDigital} onKembali={kembaliKeDriver} toast={toast}
+      />
+    );
+  }
 
   return (
     <div className="bk-root" data-testid="bk-root">
@@ -339,7 +419,7 @@ export default function BASTKPage() {
                 <Fragment key={m.id}>
                   <button
                     type="button"
-                    className={`bk-mark${selMark === m.id ? " sel" : ""}`}
+                    className={`bk-mark${selMark === m.id ? " sel" : ""}${m.fase === "tujuan" ? " baru" : ""}`}
                     style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: "#fff", borderColor: code.color }}
                     onPointerDown={(e) => markDown(e, m)}
                     onPointerMove={markMove}
@@ -365,6 +445,9 @@ export default function BASTKPage() {
               );
             })}
           </div>
+          {marks.some((m) => m.fase === "tujuan") && (
+            <div className="bk-fase-legend" data-testid="bk-fase-legend">Lingkaran putus-putus = kerusakan baru yang ditemukan saat tiba. Tanda polos = kondisi awal di asal.</div>
+          )}
           {marks.length > 0 && (
             <div className="bk-marks-summary">
               {DAMAGE_CODES.map((c) => {

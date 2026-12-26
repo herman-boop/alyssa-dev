@@ -5,6 +5,7 @@ import LaporanPenjualanModal from "./LaporanPenjualanModal";
 import RekonMenempel from "./RekonMenempel";
 import LegSupplierFields from "./LegSupplierFields";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Trip360LegBastk from "./Trip360LegBastk";
 import { createPortal } from "react-dom";
 import axios from "axios";
 import AisArmadaPanel from "./AisArmadaPanel";
@@ -8924,7 +8925,7 @@ function Trip360Modal({ order, headers, onClose, onEditLegs, onPrintSuratJalan, 
             <Trip360Overview order={order} detail={detail} legs={legs} albumCount={albumCount} checkpoints={checkpoints} docReady={docReady} activeLeg={activeLeg} activeLegIdx={activeLegIdx} holder={holder} holderRole={holderRole} finance={finance} setTab={setTab} onEditLegs={onEditLegs} onOpenInvoice={onOpenInvoice} />
           )}
           {phase === "ready" && tab === "routeleg" && (
-            <Trip360RouteLeg legs={legs} album={album} checkpoints={checkpoints} bastk={bastk} activeLegIdx={activeLegIdx} onEditLegs={onEditLegs} />
+            <Trip360RouteLeg legs={legs} album={album} checkpoints={checkpoints} bastk={bastk} detail={detail} tripId={order.trip_id} apiBase={API} activeLegIdx={activeLegIdx} onEditLegs={onEditLegs} />
           )}
           {phase === "ready" && tab === "keuangan" && (
             <Trip360Keuangan order={order} legs={legs} headers={headers} finance={finance} onFinance={setFinance} onOpenInvoice={onOpenInvoice} />
@@ -9087,7 +9088,7 @@ function Trip360Overview({ order, detail, legs, albumCount, checkpoints, docRead
 }
 
 /* ── Route Leg (dengan Pemegang Unit) ── */
-function Trip360RouteLeg({ legs, album, checkpoints, bastk, activeLegIdx, onEditLegs }) {
+function Trip360RouteLeg({ legs, album, checkpoints, bastk, detail, tripId, apiBase, activeLegIdx, onEditLegs }) {
   if (legs.length === 0) return <T360_Empty text="Belum ada rute leg" sub="Rute belum disusun untuk trip ini." actionLabel="✎ Kelola Leg" onAction={onEditLegs} />;
   return (
     <>
@@ -9128,6 +9129,7 @@ function Trip360RouteLeg({ legs, album, checkpoints, bastk, activeLegIdx, onEdit
                   <span className="t360-count">{T360_ICONS.pin} Checkpoint ({i === 0 ? checkpoints.length : 0})</span>
                   <span className="t360-count">{T360_ICONS.doc} Dokumen ({i === legs.length - 1 ? bastk.length : 0})</span>
                 </div>
+                <Trip360LegBastk legIdx={i} legsCount={legs.length} detail={detail} bastk={bastk} tripId={tripId} apiBase={apiBase} />
                 {l.catatan && <div style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 10, fontStyle: "italic" }}>“{l.catatan}”</div>}
               </div>
             </div>

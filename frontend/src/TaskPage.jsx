@@ -521,6 +521,29 @@ export default function TaskPage() {
         {/* ── TAB DOKUMEN / SCAN ── */}
         {(tab === "dokumen" || tab === "scan") && (
           <>
+            {task.bastk_trip_id && (
+              <Section C={C} title="BASTK Digital (tanpa kertas)">
+                <div style={{ fontSize: 13, color: C.mute, lineHeight: 1.6, marginBottom: 10 }}>
+                  {task.bastk_tahap === "asal"
+                    ? "Tandai kondisi kendaraan di asal, pelanggan tanda tangan di HP ini. Hasilnya otomatis dilanjutkan oleh driver tujuan."
+                    : task.bastk_tahap === "tujuan"
+                      ? "Checklist dan TTD dari asal sudah ada. Tandai hanya kerusakan baru saat tiba, lalu penerima tanda tangan di HP ini."
+                      : "Tandai kondisi kendaraan, pelanggan tanda tangan di HP ini. Tidak perlu cetak atau foto kertas."}
+                </div>
+                <button
+                  data-testid="btn-bastk-digital"
+                  onClick={() => { window.location.href = `/bastk/${encodeURIComponent(task.bastk_trip_id)}?driver=1${task.bastk_tahap ? `&tahap=${task.bastk_tahap}` : ""}&back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`; }}
+                  style={{ width: "100%", padding: 14, borderRadius: 12, border: "none", background: "#16A34A", color: "#fff", fontSize: 15, fontWeight: 800, cursor: "pointer" }}>
+                  ✍️ {task.bastk_tahap === "asal" ? "Isi Checklist Awal & TTD" : task.bastk_tahap === "tujuan" ? "Lanjutkan BASTK & TTD Penerima" : "Isi BASTK Digital"}
+                </button>
+                {task.bastk_tahap === "tujuan" && (
+                  <a href={`${API}/trips/${encodeURIComponent(task.bastk_trip_id)}/bastk/pdf`} target="_blank" rel="noreferrer" data-testid="link-bastk-pdf"
+                    style={{ display: "block", textAlign: "center", marginTop: 8, fontSize: 12.5, fontWeight: 700, color: C.mute, textDecoration: "underline" }}>
+                    Tidak bisa tanda tangan di HP? Unduh PDF BASTK untuk dicetak (TTD asal sudah ada)
+                  </a>
+                )}
+              </Section>
+            )}
             <Section C={C} title="Upload / Scan Dokumen">
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {(task.allowed_document_types || []).map((dt) => (

@@ -2168,13 +2168,16 @@ async def upsert_bastk(trip_id: str, payload: BASTKBody):
                 x = float(m.get("x", 0)); y = float(m.get("y", 0))
             except Exception:
                 continue
-            clean.append({
+            mk = {
                 "id": m.get("id") or str(uuid.uuid4()),
                 "code": code,
                 "x": max(0.0, min(100.0, x)),  # percentage
                 "y": max(0.0, min(100.0, y)),
                 "note": (m.get("note") or "").strip()[:120],
-            })
+            }
+            if m.get("fase") == "tujuan":   # kerusakan baru ditemukan saat tiba; tanpa fase = kondisi awal (asal)
+                mk["fase"] = "tujuan"
+            clean.append(mk)
         update["damage_marks"] = clean
     if payload.customer_data is not None:
         # only whitelisted keys
@@ -2643,8 +2646,7 @@ async def admin_trip_ais(trip_id: str):
     return {"kapal_legs": kapal_legs, "ship_ais": await ais.position_for_legs(db, legs)}
 
 
-@api_router.get("/trips/{trip_id}/bastk/pdf")
-async def bastk_pdf(trip_id: str):
+async def _render_bastk_pdf(trip_id: str) -> bytes:
     """Generate BASTK sebagai PDF vector asli (backend-rendered), pengganti
     window.print() + dialog print bawaan Android yang hasilnya tidak
     konsisten antar device. Chromium headless me-render halaman BASTK yang
@@ -2703,11 +2705,47 @@ async def bastk_pdf(trip_id: str):
     finally:
         await page.close()
 
+    return pdf_bytes
+
+
+@api_router.get("/trips/{trip_id}/bastk/pdf")
+async def bastk_pdf(trip_id: str):
+    pdf_bytes = await _render_bastk_pdf(trip_id)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="BASTK-{trip_id}.pdf"'},
     )
+
+
+@api_router.post("/trips/{trip_id}/bastk/finalize")
+async def bastk_finalize(trip_id: str):
+    """Serah terima DIGITAL: setelah checklist kerusakan diisi dan PELANGGAN (Menerima) tanda tangan
+    di HP driver, BASTK dirender jadi PDF dan otomatis dilampirkan ke handover.bastk, setara foto
+    BASTK kertas (driver tidak perlu memfoto kertas lagi). Resi tetap wajib diupload terpisah.
+    Idempoten: memfinalkan ulang menggantikan lampiran digital sebelumnya (source="digital"),
+    lembar foto kertas tidak disentuh."""
+    trip = await db.trips.find_one({"trip_id": trip_id})
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    sigs = trip.get("signatures") or {}
+    if not str(sigs.get("customer") or "").startswith("data:image"):
+        raise HTTPException(400, "Tanda tangan pelanggan (Menerima) belum ada. Minta pelanggan tanda tangan dulu.")
+    lama = (trip.get("handover") or {}).get("bastk") or []
+    kertas = [b for b in lama if b.get("source") != "digital"]
+    if len(kertas) >= 6:
+        raise HTTPException(400, "Maks 6 lembar BASTK")
+    pdf_bytes = await _render_bastk_pdf(trip_id)
+    url = _store_bytes(trip_id, "handover/bastk", pdf_bytes, ".pdf", "application/pdf")
+    now = datetime.now(timezone.utc).isoformat()
+    entry = {"id": str(uuid.uuid4()), "url": url, "ts": now, "source": "digital"}
+    await db.trips.update_one(
+        {"trip_id": trip_id},
+        {"$set": {"handover.bastk": kertas + [entry], "bastk_digital_ts": now, "updated_at": now}},
+    )
+    await _maybe_notify_handover_complete(trip_id)
+    doc = await db.trips.find_one({"trip_id": trip_id})
+    return trip_doc_to_public(doc)
 
 
 @api_router.get("/odoo/ping")
@@ -4754,6 +4792,10 @@ def _leg_task_public_view(t: dict) -> dict:
         "token": t.get("token"),
         "tipe_tugas": t.get("tipe_tugas", DEFAULT_TIPE_TUGAS),
         "role_label": cfg["label"],
+        # BASTK digital: hanya peran driver yang butuh; trip_id dipakai untuk membuka BASTK trip yang SAMA
+        # dengan driver asal/tujuan lain (checklist + TTD asal otomatis terbawa ke driver tujuan).
+        "bastk_trip_id": (t.get("trip_id") or None) if t.get("tipe_tugas") in ("driver_asal", "driver_tujuan", "driver_full") else None,
+        "bastk_tahap": {"driver_asal": "asal", "driver_tujuan": "tujuan"}.get(t.get("tipe_tugas"), ""),
         "jenis": t.get("jenis", ""),
         "tipe_petugas": t.get("tipe_petugas", ""),
         "petugas_nama": t.get("petugas_nama", ""),

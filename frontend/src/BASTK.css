@@ -493,6 +493,7 @@
 }
 .bk-mark::after { content: ""; position: absolute; inset: -11px; }   /* area sentuh jari ±41px walau ikonnya kecil */
 .bk-mark:active { cursor: grabbing; }
+.bk-mark.baru { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #111827; border-style: dashed; }
 .bk-mark.sel { outline: 2px solid #0F6CBD; outline-offset: 2px; z-index: 3; }
 .bk-mark-del {
   position: absolute;
@@ -750,3 +751,50 @@
     font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
   }
 }
+
+/* ── Serah terima digital (mode driver) ── */
+.bk-driver-mode { padding-bottom: 210px; }
+.bk-driver-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(10,14,26,.96); border-top: 1px solid #1E293B; backdrop-filter: blur(10px);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.bk-driver-steps { display: flex; gap: 8px; flex-wrap: wrap; }
+.bk-driver-step { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid; }
+.bk-driver-step.ok { color: #86EFAC; border-color: #166534; background: rgba(22,101,52,.25); }
+.bk-driver-step.todo { color: #FCD34D; border-color: #92400E; background: rgba(146,64,14,.25); }
+.bk-driver-go {
+  width: 100%; padding: 16px; border: none; border-radius: 14px; cursor: pointer;
+  background: #16A34A; color: #fff; font-size: 16px; font-weight: 800;
+}
+.bk-driver-go:disabled { opacity: .6; cursor: default; }
+.bk-driver-done { position: fixed; inset: 0; z-index: 80; background: rgba(10,14,26,.94); display: grid; place-items: center; padding: 20px; }
+.bk-driver-done-card { width: 100%; max-width: 420px; background: #131A2C; border: 1px solid #1E293B; border-radius: 22px; padding: 28px 22px; text-align: center; color: #F1F5F9; }
+.bk-driver-done-ico { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%; background: #16A34A; color: #fff; font-size: 34px; font-weight: 800; display: grid; place-items: center; }
+.bk-driver-done-ttl { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
+.bk-driver-done-txt { font-size: 14px; color: #94A3B8; line-height: 1.6; margin-bottom: 20px; }
+.bk-fase-legend { padding: 4px 12px; font-size: 10px; color: #5F7494; font-style: italic; }
+.bk-driver-note { font-size: 12px; color: #FCD34D; background: rgba(146,64,14,.25); border: 1px solid #92400E; border-radius: 10px; padding: 8px 10px; line-height: 1.5; }
+.bk-driver-alt { width: 100%; padding: 10px; border: 1px solid #334155; border-radius: 12px; background: transparent; color: #94A3B8; font-size: 13px; font-weight: 700; cursor: pointer; }
+
+/* ── Tampilan HP driver: tarik ikon kerusakan ke sketsa ── */
+.bkd-wrap { max-width: 560px; margin: 0 auto; padding: 14px 14px 0; display: flex; flex-direction: column; gap: 14px; }
+.bkd-head { display: flex; align-items: center; gap: 12px; }
+.bkd-back { width: 40px; height: 40px; border-radius: 12px; border: 1px solid #1E293B; background: #131A2C; color: #E2E8F0; font-size: 18px; cursor: pointer; flex-shrink: 0; }
+.bkd-ttl { font-size: 18px; font-weight: 800; color: #fff; }
+.bkd-sub { font-size: 12.5px; color: #94A3B8; font-weight: 600; margin-top: 2px; }
+.bkd-hint { font-size: 12.5px; color: #94A3B8; line-height: 1.55; margin: 6px 0; }
+.bkd-hint-on { color: #FCD34D; }
+.bkd-pal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 10px; }
+.bkd-ico { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border: 1.5px solid; border-radius: 14px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.bkd-ico.on { box-shadow: 0 0 0 3px rgba(96,165,250,.8); }
+.bkd-ico-dot { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; border: 2px solid #fff; }
+.bkd-ico-lbl { font-size: 12px; font-weight: 800; }
+.bkd-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1.5px solid #c7ccd6; background: #f8f9fb; touch-action: pan-x pan-y; }
+.bkd-sketch { width: max(220%, 760px); border-bottom: none; cursor: default; }
+.bkd-count { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bkd-ok { font-size: 12.5px; color: #86EFAC; font-weight: 700; }
+.bkd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.bkd-chip { padding: 7px 10px; border-radius: 999px; border: 1px solid #334155; background: #131A2C; color: #CBD5E1; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bkd-ghost { position: fixed; z-index: 90; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 3px solid #fff; color: #fff; font-size: 13px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0,0,0,.5); pointer-events: none; }
