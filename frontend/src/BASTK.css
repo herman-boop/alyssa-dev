@@ -473,21 +473,37 @@
 .bk-mark {
   position: absolute;
   transform: translate(-50%, -50%);
-  min-width: 28px;
-  height: 24px;
-  padding: 0 6px;
+  width: 19px;
+  height: 19px;
+  min-width: 0;
+  padding: 0;
   border-radius: 999px;
-  border: 2px solid #fff;
+  border: 1.5px solid #fff;
   font-weight: 800;
-  font-size: 11px;
-  cursor: pointer;
+  font-size: 8.5px;
+  line-height: 1;
+  cursor: grab;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(0,0,0,.25);
-  letter-spacing: 0.4px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  letter-spacing: 0;
+  touch-action: none;          /* geser tanda tidak menggulung halaman */
+  user-select: none; -webkit-user-select: none;
 }
-.bk-mark:hover { transform: translate(-50%, -50%) scale(1.05); }
+.bk-mark::after { content: ""; position: absolute; inset: -11px; }   /* area sentuh jari ±41px walau ikonnya kecil */
+.bk-mark:active { cursor: grabbing; }
+.bk-mark.sel { outline: 2px solid #0F6CBD; outline-offset: 2px; z-index: 3; }
+.bk-mark-del {
+  position: absolute;
+  transform: translate(8px, -26px);
+  width: 22px; height: 22px; padding: 0;
+  border-radius: 999px; border: 1.5px solid #fff;
+  background: #111827; color: #fff; font-size: 11px; font-weight: 800; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; z-index: 4;
+}
+@media print { .no-print { display: none !important; } .bk-mark.sel { outline: none; } }
 .bk-marks-summary {
   display: flex;
   flex-wrap: wrap;
