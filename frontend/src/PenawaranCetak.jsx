@@ -64,7 +64,7 @@ function routeFinalMetode(e) {
 export { routeFinalHarga, routeFinalMetode, routeAdds };
 
 // Membangun HTML penawaran. forImage=true → tanpa dialog cetak & lebar kontainer tetap (dirender jadi gambar).
-async function buildPenawaran(rows, meta, forImage) {
+export async function buildPenawaran(rows, meta, forImage) {
   const { nama_pt, ttdNama, ttdJabatan, stempel, tanggal, insVal, insRate, withPpn, taxIncl, withPph, catatan } = meta || {};
   const classic = (meta && meta.template) === "classic";   // template Corporate Classic
   const corp = classic || (meta && meta.template) === "corporate";   // keluarga Corporate (Signature & Classic)
@@ -74,10 +74,13 @@ async function buildPenawaran(rows, meta, forImage) {
   const now = new Date();
   // Tanggal penawaran: pakai input manual kalau ada (yyyy-mm-dd), fallback hari ini.
   const tglPakai = tanggal ? `${tanggal}T00:00:00` : now.toISOString();
+  const tglAkhir = (() => { const d = new Date(tglPakai); d.setDate(d.getDate() + 7); return d.toISOString(); })();
   const noDoc = (meta && meta.noDoc) || await nextDocNo("penawaran", "PH"); // nomor auto-increment (cetak ulang dari histori memakai nomor yang sama)
   // Mode: "draft" = Opsi Harga (alternatif per rute, TANPA total gabungan) ·
   //       "final" = Resmi (1 opsi terpilih per rute → baru total dihitung).
   const isDraft = (meta && meta.mode) === "draft";
+  // Penawaran OPSI memakai desain modern bersih (gaya Microsoft 365, aksen biru/teal logo). Penawaran Resmi tetap mengikuti template pilihan.
+  const m365 = isDraft;
   // Subtotal (hanya FINAL) = jumlah HARGA FINAL tiap rute (opsi terpilih / simple).
   // Tidak pernah menjumlahkan antar-opsi.
   const subtotal = isDraft ? 0 : (rows || []).reduce((s, e) => s + routeFinalHarga(e) * routeQty(e), 0);
@@ -117,14 +120,24 @@ async function buildPenawaran(rows, meta, forImage) {
   const fitScript = `<script>
     function aalFit(){ try { var c = document.querySelector('.pdf-container'); if (!c) return; c.style.zoom = '1';
       var pv = document.querySelector('.pv-bar'), pd = pv ? pv.style.display : ''; if (pv) pv.style.display = 'none';
-      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '194mm'; c.style.margin = '0';
+      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '${m365 ? 186 : 194}mm'; c.style.margin = '0';
       var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (pv) pv.style.display = pd;
-      var z = (281 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+      var z = (${m365 ? 273 : 281} * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
     window.addEventListener('beforeprint', aalFit);
   <\/script>`;
   // Keterangan umum tampil sebagai poin (satu baris = satu poin). Penanda ketikan manual (-, •, *, 1.) dibuang karena sudah diberi bullet.
   const ketItems = String(catatan || "").split(/\n+/).map((x) => x.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/, "").trim()).filter(Boolean);
   const hasBreakdown = ppnOn || pph > 0 || premi > 0;
+  const mKet = (() => {
+    const ada = (re) => ketItems.some((x) => re.test(x));
+    const out = [];
+    if (isDraft && !draftIns && !ada(/asuransi/i)) out.push("Harga belum termasuk asuransi");
+    ketItems.forEach((x) => out.push(esc(x)));
+    if (!ada(/7\s*\(?tujuh\)?\s*hari|berlaku\s*7/i)) out.push("Penawaran berlaku 7 (tujuh) hari sejak tanggal penawaran");
+    if (!ada(/berubah/i)) out.push("Harga dapat berubah sewaktu-waktu mengikuti kondisi operasional");
+    if (!ada(/konfirmasi|0818\s*631\s*135/i)) out.push(`Untuk konfirmasi / pemesanan hubungi: <b style="white-space:nowrap">${esc(DOC_BRAND.phone)}</b>`);
+    return out;
+  })();
   // ── Kolom TEMPLATE LAMA (menyamping): No | Rute | Moda | Tipe Kendaraan | [Unit] | [Premi] | Harga | [Jumlah] ──
   const showQty = hasQty && !isDraft;
   const ncols = 5 + (showQty ? 2 : 0) + (perRow ? 1 : 0) + (draftIns ? 2 : 0);
@@ -135,7 +148,7 @@ async function buildPenawaran(rows, meta, forImage) {
   const padat = ncols >= 8;                 // kasus terpadat (Unit + Premi + Jumlah): font 13px, kolom angka lebih ramping
   const fs = padat ? 13 : 14;
   // Lebar kolom (px, table-layout fixed): Rute = sisa. Kolom angka cukup lebar supaya "Rp 20.000.000" tidak meluber.
-  const colW = draftIns ? [34, null, 92, 98, 108, 124, 112] : [34, null, padat ? 88 : 112, padat ? 84 : 116].concat(showQty ? [40] : [], [padat ? 108 : 132], perRow ? [padat ? 132 : 170] : [], showQty ? [padat ? 112 : 134] : []);
+  const colW = (m365 && !draftIns) ? [34, null, 126, 150, 132] : (m365 && draftIns) ? [34, null, 108, 104, 98, 114, 124] : draftIns ? [34, null, 92, 98, 108, 124, 112] : [34, null, padat ? 88 : 112, padat ? 84 : 116].concat(showQty ? [40] : [], [padat ? 108 : 132], perRow ? [padat ? 132 : 170] : [], showQty ? [padat ? 112 : 134] : []);
   const colgroup = `<colgroup>${colW.map((w) => (w ? `<col style="width:${w}px">` : "<col>")).join("")}</colgroup>`;
   // Tiap rute = 1 <tbody> supaya 1 rute tidak pecah antar-halaman & tetap 1 item.
   const body = (rows || []).map((e, i) => {
@@ -297,13 +310,71 @@ async function buildPenawaran(rows, meta, forImage) {
     body.tpl-corp .ph-grand { background:var(--navy); padding-right:22px; }
     body.tpl-corp .ph-grand .v { color:#fff; padding:0 0 0 16px; border-left:3px solid var(--gold); line-height:1.4; }
     body.tpl-corp .ph-pay-box { background:var(--lb); }
+${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Putih, navy + biru/teal logo; tanpa emas. ── */
+    body.tpl-m365 { --navy:#0F2A5C; --acc:#0F6CBD; --gold:#0F6CBD; --lb:#EEF4FB; --ln:#DCE5EF; --ink:#18212F; --mut:#566273; font-family:'Inter','Segoe UI',-apple-system,Helvetica,Arial,sans-serif; }
+    body.tpl-m365 .m-head { display:grid; grid-template-columns:1.1fr 1fr; align-items:stretch; }
+    body.tpl-m365 .m-brand { display:flex; gap:14px; align-items:center; padding-right:18px; }
+    body.tpl-m365 .m-brand img { width:72px; height:72px; object-fit:contain; flex-shrink:0; }
+    body.tpl-m365 .m-pt { font-size:23px; font-weight:800; color:var(--navy); line-height:1.15; letter-spacing:.2px; }
+    body.tpl-m365 .m-tag { font-size:14.5px; font-weight:600; color:var(--acc); margin-top:3px; }
+    body.tpl-m365 .m-addr { font-size:12px; font-weight:500; color:var(--mut); line-height:1.6; margin-top:12px; }
+    body.tpl-m365 .m-doc { padding-left:22px; border-left:1.5px solid var(--ln); }
+    body.tpl-m365 .m-doc-title { font-size:21px; font-weight:800; color:var(--navy); letter-spacing:.2px; line-height:1.2; margin-bottom:8px; }
+    body.tpl-m365 .m-doc-line { font-size:13.5px; font-weight:500; color:var(--ink); line-height:1.7; }
+    body.tpl-m365 .m-doc-line b { font-weight:700; }
+    body.tpl-m365 .m-rule { height:3px; border-radius:3px; background:linear-gradient(90deg,#0F8B9B,#0F6CBD 55%,#5B3FBF); margin:16px 0 18px; }
+    body.tpl-m365 .m-to { background:var(--lb); border-radius:8px; padding:14px 18px; margin-bottom:18px; text-align:left; }
+    body.tpl-m365 .m-to-k { font-size:12.5px; font-weight:500; color:var(--mut); }
+    body.tpl-m365 .m-to-n { font-size:20px; font-weight:800; color:var(--navy); margin-top:3px; line-height:1.25; }
+    body.tpl-m365 .m-sec { background:var(--lb); border-left:4px solid var(--acc); border-radius:3px; padding:9px 14px; font-size:15px; font-weight:800; color:var(--navy); letter-spacing:.2px; margin:0 0 10px; text-transform:uppercase; }
+    body.tpl-m365 table.ph { border:1px solid var(--ln); border-radius:6px; }
+    body.tpl-m365 table.ph th { background:var(--navy); color:#fff; font-size:13px; font-weight:700; padding:11px 10px; border:none; letter-spacing:.1px; }
+    body.tpl-m365 table.ph td { padding:11px 10px; border-right:none; border-bottom:1px solid var(--ln); overflow-wrap:break-word; }
+    body.tpl-m365 table.ph th:last-child, body.tpl-m365 table.ph td:last-child { padding-right:16px; }
+    body.tpl-m365 table.ph tr.ph-main td { border-bottom:none; padding-bottom:4px; }
+    body.tpl-m365 table.ph tbody.ph-route tr:last-child td { border-bottom:1px solid var(--ln); padding-bottom:10px; }
+    body.tpl-m365 table.ph tbody:last-of-type tr:last-child td { border-bottom:none; }
+    body.tpl-m365 table.ph .ph-note { font-style:normal; font-size:12px; color:var(--mut); font-weight:500; margin-top:3px; }
+    body.tpl-m365 table.ph .ph-sub-k { color:var(--ink); padding-left:14px !important; }
+    body.tpl-m365 table.ph .ph-sub-v { color:var(--navy); font-size:${fs + 1}px; }
+    body.tpl-m365 table.ph .ph-opt-hint { font-style:normal; color:var(--mut); font-size:12px; font-weight:600; }
+    body.tpl-m365 .ph-draft-note { background:#F3F8FD; border:1px solid var(--ln); border-left:4px solid var(--acc); border-radius:3px; padding:10px 14px; margin:14px 0 4px; font-size:13px; line-height:1.55; break-inside:avoid; page-break-inside:avoid; }
+    body.tpl-m365 .m-info { break-after:avoid; page-break-after:avoid; display:grid; grid-template-columns:0.92fr 1.08fr; gap:0; margin:18px 0 6px; border:1px solid var(--ln); border-radius:8px; overflow:hidden; background:#F8FAFD; break-inside:avoid; page-break-inside:avoid; }
+    body.tpl-m365 .m-bank { display:flex; align-items:center; gap:14px; padding:16px 18px; border-right:1px solid var(--ln); }
+    body.tpl-m365 .m-bank .bdg { font-weight:900; font-style:italic; font-size:27px; color:#1565C0; padding-right:14px; border-right:2px solid var(--acc); line-height:1.1; flex-shrink:0; }
+    body.tpl-m365 .m-bank .num { font-size:21px; font-weight:800; letter-spacing:.4px; color:var(--ink); }
+    body.tpl-m365 .m-bank .nm { font-size:12.5px; font-weight:500; color:var(--mut); margin-top:3px; line-height:1.4; }
+    body.tpl-m365 .m-ket { padding:14px 18px; font-size:12.5px; font-weight:500; color:var(--ink); line-height:1.45; }
+    body.tpl-m365 .m-ket b { font-weight:800; color:var(--navy); }
+    body.tpl-m365 .m-ket ul { margin:4px 0 0; padding-left:17px; } body.tpl-m365 .m-ket li { margin:0 0 3px; }
+    body.tpl-m365 .ph-sign-row { margin-top:16px; }
+    body.tpl-m365 .ph-sign-cell { width:250px; }
+    body.tpl-m365 .ph-sign-stamp { height:84px; margin:4px 0; }
+    body.tpl-m365 .ph-sign-stamp img { max-height:84px; max-width:210px; }
+    body.tpl-m365 .ph-foot { border-top:1px solid var(--ln); font-size:11.5px; color:var(--mut); margin-top:14px; }
+` : ""}
     /* Halaman PDF dibuat sempit (lebar mengikuti jumlah kolom) → saat dibuka/di-screenshot di HP teksnya besar, bukan mengecil ke lebar A4. */
-    @page { size: A4 portrait; margin: 8mm; }
+    @page { size: A4 portrait; margin: ${m365 ? 12 : 8}mm; }
     @media print { .pdf-container { padding: 0; max-width: none; } }
     ${forImage ? `body { width: ${contW}px; } .pdf-container { width: ${contW}px; max-width: none; margin: 0; padding: 24px; }` : ""}
-  </style></head><body class="${corp ? "tpl-corp" : "tpl-std"}${classic ? " tpl-classic" : ""}">
+  </style></head><body class="${corp ? "tpl-corp" : "tpl-std"}${classic ? " tpl-classic" : ""}${m365 ? " tpl-m365" : ""}">
   ${preview ? `<div class="pv-bar"><span>Preview — ${noDoc}</span><button onclick="try{window.opener&&window.opener.__aalPnwArsip&&window.opener.__aalPnwArsip('${noDoc}')}catch(e){};try{aalFit()}catch(e){};window.print()">🖨️ Cetak / Simpan PDF</button></div>` : ""}
   <div class="pdf-container">
+    ${m365 ? `<div class="m-head">
+      <div>
+        <div class="m-brand"><img src="/logo.png" alt="Logo"><div><div class="m-pt">${DOC_BRAND.name}</div><div class="m-tag">${DOC_BRAND.tagline}</div></div></div>
+        <div class="m-addr">${esc(DOC_BRAND.address)}<br>Telp: ${esc(DOC_BRAND.phone)} &nbsp;|&nbsp; NPWP: ${esc(DOC_BRAND.npwp)}</div>
+      </div>
+      <div class="m-doc">
+        <div class="m-doc-title">PENAWARAN HARGA (OPSI)</div>
+        <div class="m-doc-line">No. Penawaran: <b>${esc(noDoc)}</b></div>
+        <div class="m-doc-line">Tanggal: <b>${fmtTgl(tglPakai)}</b></div>
+        <div class="m-doc-line">Masa Berlaku: <b>7 Hari (Hingga ${fmtTgl(tglAkhir)})</b></div>
+      </div>
+    </div>
+    <div class="m-rule"></div>
+    <div class="m-to"><div class="m-to-k">Kepada Yth.</div><div class="m-to-n">${esc(nama_pt || "-")}</div></div>
+    <div class="m-sec">I. Opsi Harga — Pilih Salah Satu Metode</div>` : `
     <div class="ph-head">
       <img src="/logo.png" alt="Logo">
       <div class="sep"></div>
@@ -320,6 +391,7 @@ async function buildPenawaran(rows, meta, forImage) {
     </div>
     ${isDraft || classic ? "" : `<div class="ph-total"><span class="lbl">Total Nilai Penawaran</span><span class="val">${fRp(grandTotal)}</span></div>`}
     ${corp && !isDraft ? "" : `<div class="ph-sec">${isDraft ? "Opsi Harga — Pilih Salah Satu Metode" : "Rincian Penawaran"}</div>`}
+    `}
     <table class="ph">
       ${colgroup}
       <thead><tr>
@@ -328,7 +400,7 @@ async function buildPenawaran(rows, meta, forImage) {
       ${body}
     </table>
     ${isDraft ? `
-    <div class="ph-draft-note">Ini penawaran <b>opsi harga</b>. Setiap rute menampilkan beberapa alternatif metode — silakan pilih <b>salah satu</b> per rute. Total &amp; pajak dihitung pada penawaran resmi setelah metode dipilih.</div>
+    <div class="ph-draft-note">${m365 ? "<b>Catatan Opsi:</b> Ini merupakan penawaran opsi harga." : "Ini penawaran <b>opsi harga</b>."} Setiap rute menampilkan beberapa alternatif metode — silakan pilih <b>salah satu</b> per rute. Total &amp; pajak dihitung pada penawaran resmi setelah metode dipilih.</div>
     ` : `
     ${corp ? "" : `<div class="ph-sec">Ringkasan Biaya</div>`}
     <div class="ph-sum">
@@ -339,6 +411,10 @@ async function buildPenawaran(rows, meta, forImage) {
     </div>
     <div class="ph-grand"><span class="k">Grand Total</span><span class="v">${fRp(grandTotal)}</span></div>
     `}
+    ${m365 ? `<div class="m-info">
+      <div class="m-bank"><div class="bdg">${DOC_BRAND.bank.name}</div><div><div class="num">${DOC_BRAND.bank.norek}</div><div class="nm">Cabang ${DOC_BRAND.bank.cabang}<br>a.n. ${DOC_BRAND.bank.an}</div></div></div>
+      <div class="m-ket"><b>Keterangan:</b><ul>${mKet.map((x) => `<li>${x}</li>`).join("")}</ul></div>
+    </div>` : `
     <div class="ph-pay-box">
       <div class="ph-pay-badge">${DOC_BRAND.bank.name}</div>
       <div>
@@ -349,7 +425,7 @@ async function buildPenawaran(rows, meta, forImage) {
     ${ketItems.length ? `<div class="ph-ket"><b>Keterangan:</b><ul>${ketItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
     <div class="ph-valid">
       <b class="cat">Catatan:</b> Harga di atas berlaku 7 (tujuh) hari sejak tanggal penawaran &amp; dapat berubah sewaktu-waktu mengikuti kondisi operasional. Untuk konfirmasi hubungi <b>0818 631 135</b>.
-    </div>
+    </div>`}
     <div class="ph-sign-row">
       <div class="ph-sign-cell">
         <div class="ph-sign-lbl">Hormat Kami,</div>
