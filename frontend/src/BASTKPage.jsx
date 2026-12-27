@@ -22,7 +22,11 @@ function readDriverMode() {
   let back = q.get("back") || "";
   try { if (!back) throw new Error("kosong"); const b = new URL(back, window.location.origin); back = b.origin === window.location.origin ? b.pathname + b.search + b.hash : ""; } catch (_) { back = ""; }
   const tahap = ["asal", "tujuan"].includes(q.get("tahap")) ? q.get("tahap") : "";
-  return { on: q.get("driver") === "1", back, tahap };
+  // HP layar sentuh otomatis memakai tampilan driver (link lama tanpa ?driver=1 tetap benar).
+  // ?doc=1 memaksa dokumen penuh. Render PDF backend (Chromium desktop, pointer halus) tidak terpengaruh.
+  let hpSentuh = false;
+  try { hpSentuh = window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 820; } catch (_) { /* abaikan */ }
+  return { on: q.get("driver") === "1" || (hpSentuh && q.get("doc") !== "1"), back, tahap };
 }
 
 function readBastkId() {
@@ -305,6 +309,7 @@ export default function BASTKPage() {
         sigPenyerah={sigPenyerah} setSigPenyerah={setSigPenyerah} sigCustomer={sigCustomer} setSigCustomer={setSigCustomer} sigDriver={sigDriver} setSigDriver={setSigDriver}
         asalSudahTTD={asalSudahTTD} saving={saving} finalizing={finalizing} finalDone={finalDone} doneMode={doneMode}
         onSimpanAwal={simpanAwal} onFinalize={finalizeDigital} onKembali={kembaliKeDriver} toast={toast}
+        onLihatDokumen={() => { const u = new URL(window.location.href); u.searchParams.set("doc", "1"); u.searchParams.delete("driver"); window.location.href = u.toString(); }}
       />
     );
   }
