@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import axios from "axios";
 import { DOC_ENTITIES } from "./docTheme";
+import { buatPdfProject, buatXlsxProject, namaBerkasProject } from "./projectLaporan";
 
 /* Project: nilai kontrak + semua biaya → margin. Berdiri sendiri (koleksi `projects`),
    tidak mengubah Laba Rugi / Kas & Bank / supplier. */
@@ -121,6 +122,11 @@ export default function ProjectPage() {
   const [jml, setJml] = useState("1");             // jumlah unit yang ditambah sekaligus
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ t: "", err: false });
+  const [logo, setLogo] = useState(null);         // logo untuk kop PDF
+  useEffect(() => {
+    fetch(`${process.env.PUBLIC_URL || ""}/logo.png`).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("logo"))))
+      .then((b) => new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); })).then(setLogo).catch(() => setLogo(null));
+  }, []);
 
   const load = useCallback(async () => {
     try { const r = await axios.get(`${API}/admin/projects`, { headers }); setItems(r.data.items || []); }
@@ -186,6 +192,37 @@ export default function ProjectPage() {
     catch (e) { setMsg({ t: e?.response?.data?.detail || "Gagal menghapus", err: true }); }
     setBusy(false);
   };
+
+  /* ───────── Laporan: PDF / Cetak / Excel (data yang sedang tampil; tidak mengubah data) ───────── */
+  const siapLaporan = (mode) => {
+    if (mode === "detail") return { items: [{ p: f, h: hitung(f) }], ctx: { mode, logo, sub: [f.nama || "Project baru"] } };
+    const st = filter ? (STATUS.find((x) => x[0] === filter) || [])[1] : "Semua status";
+    return { items: tampil.map((p) => ({ p, h: hitung(p) })), ctx: { mode, logo, sub: [`Filter status: ${st}`, `Jumlah project: ${tampil.length}`] } };
+  };
+  const laporan = async (mode, aksi) => {
+    setMsg({ t: "", err: false });
+    try {
+      const { items: its, ctx } = siapLaporan(mode);
+      if (aksi === "xlsx") {
+        const blob = await buatXlsxProject(its, ctx);
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = namaBerkasProject(its, mode, "xlsx");
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        return;
+      }
+      const d = buatPdfProject(its, ctx);
+      if (aksi === "pdf") { d.save(namaBerkasProject(its, mode, "pdf")); return; }
+      d.autoPrint();
+      const w = window.open(d.output("bloburl"), "_blank");
+      if (!w) d.save(namaBerkasProject(its, mode, "pdf"));                       // popup diblokir: unduh saja
+    } catch (e) { setMsg({ t: `Gagal membuat berkas: ${e && e.message ? e.message : e}`, err: true }); }
+  };
+  const TombolLaporan = ({ mode, ada }) => (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid={`prj-lap-${mode}`}>
+      <button disabled={!ada} style={{ ...btn(true, "#e0a526"), padding: "10px 14px", opacity: ada ? 1 : 0.5 }} onClick={() => laporan(mode, "pdf")} data-testid={`prj-pdf-${mode}`}>⬇️ Unduh PDF</button>
+      <button disabled={!ada} style={{ ...btn(false), padding: "10px 14px", opacity: ada ? 1 : 0.5 }} onClick={() => laporan(mode, "cetak")} data-testid={`prj-cetak-${mode}`}>🖨️ Cetak</button>
+      <button disabled={!ada} style={{ ...btn(false), padding: "10px 14px", opacity: ada ? 1 : 0.5 }} onClick={() => laporan(mode, "xlsx")} data-testid={`prj-xlsx-${mode}`}>📗 Ekspor Excel (.xlsx)</button>
+    </div>
+  );
 
   const Banner = msg.t ? <div style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 8, background: msg.err ? "#3a1518" : "#10291a", color: msg.err ? C.red : C.green, fontSize: 14 }} data-testid="prj-msg">{msg.t}</div> : null;
 
@@ -315,6 +352,8 @@ export default function ProjectPage() {
         </div>
 
         <div style={{ marginBottom: 14 }}><label style={lbl}>Catatan</label><textarea style={{ ...inp, minHeight: 70 }} value={f.catatan} onChange={(e) => set("catatan", e.target.value)} /></div>
+        <div style={{ marginBottom: 14 }}><TombolLaporan mode="detail" ada={!!f.nama} />
+          <div style={{ fontSize: 11, color: C.mute, marginTop: 4 }}>Laporan memakai angka yang sedang tampil di form ini (tidak perlu disimpan dulu). Excel (.xlsx) terbuka di Microsoft 365.</div></div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button disabled={busy} onClick={simpan} style={{ ...btn(true, C.green), padding: "12px 22px", fontSize: 15 }} data-testid="prj-simpan">💾 Simpan</button>
           {f.id ? <button disabled={busy} onClick={hapus} style={{ ...btn(false), color: C.red, borderColor: C.red }} data-testid="prj-hapus">Hapus project</button> : null}
@@ -332,6 +371,8 @@ export default function ProjectPage() {
         <button style={btn(!filter)} onClick={() => setFilter("")}>Semua</button>
         {STATUS.map(([k, l]) => <button key={k} style={btn(filter === k, ST_COLOR[k])} onClick={() => setFilter(k)}>{l}</button>)}
       </div>
+      <div style={{ marginBottom: 12 }}><TombolLaporan mode="daftar" ada={tampil.length > 0} />
+        <div style={{ fontSize: 11, color: C.mute, marginTop: 4 }}>PDF, Cetak, dan Excel memakai filter status yang sedang aktif: <b>{filter ? (STATUS.find((x) => x[0] === filter) || [])[1] : "Semua"}</b>. Excel berisi satu sheet rincian per project dan terbuka di Microsoft 365.</div></div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10, marginBottom: 14 }} data-testid="prj-total">
         {[["Nilai kontrak", total.nilai, C.ink], ["Total biaya", total.biaya, C.ink], [total.margin < 0 ? "Rugi" : "Margin", total.margin, total.margin < 0 ? C.red : C.green]].map(([l, v, c]) => (
           <div key={l} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
