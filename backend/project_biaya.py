@@ -43,6 +43,11 @@ JENIS_BIAYA = {
 }
 
 STATUS = ("berjalan", "selesai", "batal")
+# Status yang ikut dihitung ke Laba Rugi (Batal tidak).
+STATUS_LABA_RUGI = ("berjalan", "selesai")
+# Mirror identifier entitas (sama dengan expenses.py / docTheme.js). Kosong = belum diisi
+# (Laba Rugi menaruhnya di "Belum diisi", tidak menebak PT/CV).
+ENTITIES = ("pt-alyssa", "cv-alyssa-trans")
 
 
 def _int(v):
@@ -189,6 +194,7 @@ def normalisasi(payload, lama=None):
         "kategori": kategori,
         "status": status,
         "tanggal": tgl,
+        "entity_id": (_s(p.get("entity_id"), 40) if _s(p.get("entity_id"), 40) in ENTITIES else ""),
         "asal": _s(p.get("asal"), 100),
         "tujuan": _s(p.get("tujuan"), 100),
         "catatan": _s(p.get("catatan"), 600),

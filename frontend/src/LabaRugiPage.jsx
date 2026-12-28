@@ -79,6 +79,12 @@ export default function LabaRugiPage() {
           <Row label="= Laba Kotor" val={g.laba_kotor} bold color={g.laba_kotor >= 0 ? C.green : C.red} />
           <Row label="− Biaya / Beban (operasional)" val={g.biaya} indent />
           <Row label="= Laba Bersih (operasional)" val={g.laba_bersih} bold color={g.laba_bersih >= 0 ? C.green : C.red} />
+          {data.project?.jumlah > 0 && (
+            <div style={{ marginTop: 10, fontSize: 12, color: C.mute, lineHeight: 1.5 }} data-testid="lr-project">
+              Sudah termasuk <b style={{ color: C.ink }}>{data.project.jumlah} project</b> (menu Project, status Berjalan + Selesai):
+              pendapatan {fRp(data.project.pendapatan)} · HPP {fRp(data.project.hpp)} · margin <b style={{ color: data.project.margin >= 0 ? C.green : C.red }}>{fRp(data.project.margin)}</b>.
+            </div>
+          )}
         </div>
       )}
 
