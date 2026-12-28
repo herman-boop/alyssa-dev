@@ -1332,29 +1332,6 @@
 @media (max-width:560px){ .adm-cartbar{ flex-direction:column; gap:10px; width:calc(100vw - 24px); } .adm-cartbar-info{ white-space:normal; text-align:center; } }
 
 /* ── Histori Dokumen: arsip Invoice & Jadwal yang dicetak ── */
-.adm-dochist{ display:flex; flex-direction:column; gap:14px; }
-.adm-dochist-filters{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-.adm-dochist-chip{ background:var(--bg-3); border:1px solid var(--line); color:var(--text-mute); font-size:12.5px; padding:6px 14px; border-radius:999px; cursor:pointer; transition:all .12s; }
-.adm-dochist-chip:hover{ color:var(--text); border-color:var(--accent); }
-.adm-dochist-chip.active{ background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-.adm-dochist-list{ display:flex; flex-direction:column; gap:10px; }
-.adm-dochist-row{ display:flex; align-items:center; gap:10px; background:var(--bg-2); border:1px solid var(--line); border-radius:11px; padding:10px 12px; }
-.adm-dochist-badge{ flex-shrink:0; font-size:10.5px; font-weight:700; padding:4px 10px; border-radius:6px; letter-spacing:.3px; text-transform:uppercase; white-space:nowrap; }
-.adm-dochist-main{ flex:1 1 260px; min-width:200px; }
-.adm-dochist-no{ font-size:13.5px; font-weight:700; color:var(--text); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.adm-dochist-sub{ font-size:12px; color:var(--text); opacity:.85; margin-top:2px; white-space:normal; word-break:break-word; }
-.adm-dochist-when{ flex-shrink:0; font-size:11px; color:var(--text-mute); white-space:nowrap; }
-.adm-dochist-actions{ flex-shrink:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; max-width:250px; }
-.adm-dochist-btn{ font-size:11px !important; padding:4px 8px !important; line-height:1.2; }
-.adm-dochist-del{ background:rgba(224,107,107,.14) !important; color:#e88 !important; border:1px solid rgba(224,107,107,.3) !important; }
-.adm-dochist-del:hover{ background:rgba(224,107,107,.24) !important; }
-.adm-dochist-empty{ text-align:center; color:var(--text-mute); padding:56px 20px; font-size:14px; line-height:1.6; }
-@media (max-width:640px){
-  .adm-dochist-row{ flex-wrap:wrap; gap:8px 12px; }
-  .adm-dochist-when{ order:3; width:100%; }
-  .adm-dochist-actions{ order:4; width:100%; }
-  .adm-dochist-btn{ flex:1; }
-}
 
 /* ═══ MOBILE (≤640px): modal fullscreen + tombol aksi 48px. Desktop tetap. ═══ */
 @media (max-width: 640px) {
