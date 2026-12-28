@@ -123,7 +123,7 @@ export function HistRow({ kind, badge, no, dobel, nama, status, waktu, isi, chil
         <div className="hd-line">
           <span className="hd-badge">{badge}</span>
           <span className="hd-no">{no || "Tanpa nomor"}</span>
-          {dobel > 1 ? <span className="hd-dobel" title="Nomor ini tersimpan lebih dari sekali" data-testid="dochist-dobel"><AlertTriangle size={12} aria-hidden="true" />dobel ×{dobel}</span> : null}
+          {dobel > 1 ? <span className="hd-dobel" title="Nomor ini tersimpan lebih dari sekali untuk pelanggan yang sama" data-testid="dochist-dobel"><AlertTriangle size={12} aria-hidden="true" />dobel ×{dobel}</span> : null}
         </div>
         {status ? <span className="hd-status" data-tone={status.tone} data-testid="dochist-paystatus">{status.teks}</span> : null}
       </div>

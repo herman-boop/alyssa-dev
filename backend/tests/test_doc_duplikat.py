@@ -76,3 +76,42 @@ def test_label_nama_histori_ikut_rapi_tanpa_ubah_isi_dokumen():
     assert d0["customer"] == "PT TRANSKON JAYA TBK"                     # label daftar rapi
     assert d0["meta"]["customer_nama"] == "PT.TRANSKON JAYA,TBK"        # isi dokumen cetak tidak diubah
     assert d0["lines"][0]["harga"] == 9000000
+
+
+def test_nomor_sama_beda_pelanggan_bukan_dobel():
+    """Kejadian nyata: INV01_28122026_2026 dipakai dua pelanggan. Nomor dihitung per pelanggan, jadi ini wajar."""
+    db = DB()
+    mk = lambda i, cust, t: {"id": i, "jenis": "invoice", "no_dokumen": "INV01_28122026_2026", "created_at": t, "customer": cust, "lines": [], "payments": []}
+    db.c["doc_history"] = Coll([mk("A", "BYD BIPO JATINEGARA", "2026-12-28T16"), mk("B", "MARIA PRASKA SAPUTRI", "2026-12-28T13")])
+    assert run(dd.list_dups(db)) == []
+    for keep in (None, "A"):
+        try:
+            run(dd.bereskan(db, "INV01_28122026_2026", keep_id=keep, dry_run=False))
+            assert False
+        except LookupError:
+            pass
+    assert len(db.c["doc_history"].docs) == 2
+
+
+def test_dobel_hanya_menyentuh_pelanggan_yang_sama():
+    db = DB()
+    mk = lambda i, cust, t: {"id": i, "jenis": "invoice", "no_dokumen": "INV01", "created_at": t, "customer": cust, "lines": [], "payments": []}
+    db.c["doc_history"] = Coll([mk("A1", "PT. Maju Jaya", "1"), mk("A2", "MAJU JAYA", "2"), mk("B1", "BUDI", "3"), mk("B2", "Budi", "4"), mk("C", "SITI", "5")])
+    g = run(dd.list_dups(db))
+    assert {tuple(sorted(i["id"] for i in x["items"])) for x in g} == {("A1", "A2"), ("B1", "B2")}
+    assert len({x["key"] for x in g}) == 2
+    try:
+        run(dd.bereskan(db, "INV01"))            # dua kelompok, tanpa pilihan: ditolak
+        assert False
+    except ValueError:
+        pass
+    assert run(dd.bereskan(db, "INV01", keep_id="A2", dry_run=False))["dihapus"] == 1
+    assert {d["id"] for d in db.c["doc_history"].docs} == {"A2", "B1", "B2", "C"}
+
+
+def test_kunci_pelanggan_sama_dengan_aturan_nomor_faktur():
+    os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
+    os.environ.setdefault("DB_NAME", "test_dup")
+    import server
+    for a, b in [("PT. Maju Jaya", "MAJU JAYA"), ("CV KAHE GROUP", "Kahe  Group"), ("PT A", "PT B"), ("", "X")]:
+        assert (dd.kunci_pelanggan(a) == dd.kunci_pelanggan(b)) == (server._norm_pelanggan(a) == server._norm_pelanggan(b))
