@@ -11140,7 +11140,28 @@ async def _laba_rugi(date_from=None, date_to=None, entity_id=None):
             continue
         bucket(e)["biaya"] += int(ex.get("nominal") or 0)
 
+    # Project (dikerjakan di luar pesanan aplikasi, jadi tidak tumpang tindih dengan trip/job di atas):
+    # pendapatan = DPP, HPP = seluruh biaya project. Status Berjalan + Selesai; Batal dan yang dihapus tidak.
+    proj = {"jumlah": 0, "pendapatan": 0, "hpp": 0}
+    async for pr in db[project_biaya.COLL].find(
+            {"voided": {"$ne": True}, "status": {"$in": list(project_biaya.STATUS_LABA_RUGI)}}, {"_id": 0}):
+        e = pr.get("entity_id") or ""
+        if not pnl.entity_match(e, want, valid):
+            continue
+        if not pnl.in_period(pr.get("tanggal"), date_from, date_to):
+            continue
+        hp = project_biaya.hitung(pr)
+        if hp["dpp"] <= 0 and hp["total_biaya"] <= 0:
+            continue
+        bucket(e)["pendapatan"] += hp["dpp"]
+        bucket(e)["hpp"] += hp["total_biaya"]
+        proj["jumlah"] += 1
+        proj["pendapatan"] += hp["dpp"]
+        proj["hpp"] += hp["total_biaya"]
+    proj["margin"] = proj["pendapatan"] - proj["hpp"]
+
     res = pnl.compute_pnl(agg)
+    res["project"] = proj          # sudah TERMASUK di pendapatan/HPP di atas; hanya untuk keterangan
     res["periode"] = {"dari": date_from or "", "sampai": date_to or ""}
     res["filter_entity"] = want
     return res

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import axios from "axios";
+import { DOC_ENTITIES } from "./docTheme";
 
 /* Project: nilai kontrak + semua biaya → margin. Berdiri sendiri (koleksi `projects`),
    tidak mengubah Laba Rugi / Kas & Bank / supplier. */
@@ -30,7 +31,7 @@ const inp = { width: "100%", boxSizing: "border-box", background: "#070b12", col
 const lbl = { display: "block", fontSize: 12, color: C.mute, marginBottom: 4 };
 const btn = (on, c = C.gold) => ({ background: on ? c : "#111827", color: on ? "#0b0f17" : C.ink, border: `1px solid ${on ? c : C.line}`, borderRadius: 999, padding: "9px 14px", fontSize: 14, fontWeight: 700, cursor: "pointer" });
 
-const kosong = () => ({ id: "", nama: "", pelanggan: "", kategori: "alat_berat", status: "berjalan", tanggal: todayStr(), asal: "", tujuan: "", catatan: "", nilai_kontrak: "", biaya: [], unit: [], ppn: false, ppn_termasuk: true, pph23: false });
+const kosong = () => ({ id: "", nama: "", pelanggan: "", kategori: "alat_berat", status: "berjalan", tanggal: todayStr(), entity_id: "", asal: "", tujuan: "", catatan: "", nilai_kontrak: "", biaya: [], unit: [], ppn: false, ppn_termasuk: true, pph23: false });
 
 /* Rumus sama dengan backend (project_biaya.py) dan invoice: PPN 1,1% opsi, PPh 23 = 2% dari DPP. */
 const sumBiaya = (rows) => (rows || []).reduce((a, b) => a + num(b.amount), 0);
@@ -222,6 +223,11 @@ export default function ProjectPage() {
             <div><label style={lbl}>Tanggal</label><input style={inp} type="date" value={f.tanggal} onChange={(e) => set("tanggal", e.target.value)} /></div>
             <div><label style={lbl}>Status</label>
               <select style={inp} value={f.status} onChange={(e) => set("status", e.target.value)}>{STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+            <div><label style={lbl}>PT / CV (untuk Laba Rugi)</label>
+              <select style={inp} value={f.entity_id || ""} onChange={(e) => set("entity_id", e.target.value)} data-testid="prj-entity">
+                <option value="">Belum diisi</option>
+                {Object.entries(DOC_ENTITIES).map(([id, e]) => <option key={id} value={id}>{e.footerName || id}</option>)}
+              </select></div>
             <div><label style={lbl}>Asal</label><input style={inp} value={f.asal} onChange={(e) => set("asal", e.target.value)} /></div>
             <div><label style={lbl}>Tujuan</label><input style={inp} value={f.tujuan} onChange={(e) => set("tujuan", e.target.value)} /></div>
           </div>
@@ -229,6 +235,7 @@ export default function ProjectPage() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {KATEGORI.map((k) => <button key={k.key} style={btn(f.kategori === k.key)} onClick={() => gantiKategori(k.key)} data-testid={`prj-kat-${k.key}`}>{k.ic} {k.label}</button>)}
             </div></div>
+          <div style={{ marginTop: 10, fontSize: 12, color: C.mute }} data-testid="prj-info-lr">Project berstatus <b>Berjalan</b> atau <b>Selesai</b> otomatis masuk <b>Laba Rugi</b> (pendapatan = DPP, HPP = seluruh biaya) sesuai PT/CV dan tanggal di atas. <b>Batal</b> tidak dihitung.</div>
           {f.unit.length === 0 ? (
             <div style={{ marginTop: 12 }}><label style={lbl}>Nilai kontrak / tagihan ke pelanggan (Rp) — atau isi per unit di bawah</label>
               <input style={{ ...inp, fontSize: 18, fontWeight: 800 }} inputMode="numeric" value={ribu(f.nilai_kontrak)} onChange={(e) => set("nilai_kontrak", e.target.value)} placeholder="0" data-testid="prj-nilai" /></div>

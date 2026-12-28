@@ -1,4 +1,5 @@
 """Project: nilai kontrak, biaya per jenis, margin; soft delete; hak akses keuangan."""
+import asyncio
 import os
 import sys
 
@@ -128,3 +129,59 @@ def test_supplier_per_biaya_dan_rincian():
     assert h["per_supplier"] == {"PT SABAH": 20_000_000, "PT LOWBED JAYA": 24_000_000, "": 3_000_000}
     # supplier tanpa nominal tetap disimpan (baris belum lengkap tidak hilang diam-diam)
     assert pb.bersihkan_biaya("alat_berat", [{"jenis": "kapal", "supplier": "PT SABAH"}])[0]["supplier"] == "PT SABAH"
+
+
+# ───────────── Project masuk Laba Rugi global ─────────────
+def _lr(client, **params):
+    r = client.get("/api/admin/reports/laba-rugi", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _buat(client, **kw):
+    r = client.post("/api/admin/projects", json=kw)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_laba_rugi_tanpa_project_tetap_nol(client):
+    d = _lr(client)
+    assert d["grand_total"]["pendapatan"] == 0 and d["project"] == {"jumlah": 0, "pendapatan": 0, "hpp": 0, "margin": 0}
+
+
+def test_project_masuk_laba_rugi(client):
+    # A: PT, Selesai. 9 unit x 20 jt sudah termasuk PPN -> DPP 178.041.543; HPP 108 jt + 20 jt = 128 jt
+    _buat(client, **_grup9(entity_id="pt-alyssa", status="selesai", tanggal="2026-12-10", ppn=True))
+    # B: CV, Berjalan, tanpa pajak: 50 jt, biaya 30 jt
+    _buat(client, nama="B", entity_id="cv-alyssa-trans", status="berjalan", tanggal="2026-12-11",
+          nilai_kontrak=50_000_000, biaya=[{"jenis": "kapal", "amount": 30_000_000}])
+    # C: Batal -> tidak dihitung ; D: dihapus -> tidak dihitung ; E: di luar periode
+    _buat(client, nama="C", entity_id="pt-alyssa", status="batal", tanggal="2026-12-12", nilai_kontrak=999_000_000)
+    dhapus = _buat(client, nama="D", entity_id="pt-alyssa", status="selesai", tanggal="2026-12-12", nilai_kontrak=777_000_000)
+    client.delete(f"/api/admin/projects/{dhapus['id']}")
+    _buat(client, nama="E", entity_id="pt-alyssa", status="selesai", tanggal="2026-11-01", nilai_kontrak=10_000_000)
+    # Biaya operasional yang sudah ada di Laba Rugi tidak boleh berubah
+    asyncio.run(server.db["expenses"].insert_one({"status": "active", "entity_id": "pt-alyssa", "tanggal": "2026-12-12", "nominal": 5_000_000}))
+
+    d = _lr(client, date_from="2026-12-01", date_to="2026-12-31")
+    g = d["grand_total"]
+    assert g["pendapatan"] == 178_041_543 + 50_000_000
+    assert g["hpp"] == 128_000_000 + 30_000_000
+    assert g["biaya"] == 5_000_000
+    assert g["laba_bersih"] == (178_041_543 + 50_000_000) - (128_000_000 + 30_000_000) - 5_000_000
+    assert d["per_entity"]["pt-alyssa"]["pendapatan"] == 178_041_543 and d["per_entity"]["cv-alyssa-trans"]["pendapatan"] == 50_000_000
+    assert d["project"] == {"jumlah": 2, "pendapatan": 228_041_543, "hpp": 158_000_000, "margin": 70_041_543}
+
+    # filter entitas: PT saja
+    pt = _lr(client, date_from="2026-12-01", date_to="2026-12-31", entity_id="pt-alyssa")
+    assert pt["grand_total"]["pendapatan"] == 178_041_543 and pt["project"]["jumlah"] == 1
+    # tanpa periode, E (November) ikut
+    semua = _lr(client)
+    assert semua["project"]["jumlah"] == 3 and semua["grand_total"]["pendapatan"] == 178_041_543 + 50_000_000 + 10_000_000
+
+
+def test_project_tanpa_entitas_masuk_belum_diisi(client):
+    _buat(client, nama="F", status="selesai", tanggal="2026-12-01", nilai_kontrak=10, biaya=[{"jenis": "kapal", "amount": 4}])
+    d = _lr(client)
+    assert d["per_entity"]["none"]["pendapatan"] == 10 and d["per_entity"]["none"]["hpp"] == 4
+    assert _buat(client, nama="G", entity_id="pt-salah")["entity_id"] == ""     # entitas tak dikenal tidak ditebak
