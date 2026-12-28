@@ -12,9 +12,9 @@ const INS_RATE_OPTIONS = [
   { value: "0.15", label: "0,15% — Standar (default)" },
   { value: "0.135", label: "0,135% — Diskon / Khusus" },
 ];
-// Template tampilan penawaran. "standar" = desain navy-gold yang sudah berjalan (tidak diubah).
+// Template tampilan penawaran. "standar" = desain bawaan.
 export const PENAWARAN_TEMPLATES = [
-  { value: "standar", label: "Standar (navy · gold · light blue)" },
+  { value: "standar", label: "Standar (navy, biru muda)" },
   { value: "corporate", label: "Corporate Signature (minimalis, abu-abu muda)" },
   { value: "classic", label: "Corporate Classic (judul besar, tanpa kotak total)" },
 ];
@@ -221,17 +221,22 @@ export async function buildPenawaran(rows, meta, forImage) {
     body { font-family: 'Inter', 'SF Pro Text', -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; color: #212121; background: #ffffff; font-variant-numeric: tabular-nums; }
     /* Kartu mobile: lebar maksimal 650px supaya padat & besar saat dilihat di HP. */
     .pdf-container { width: 100%; max-width: ${Math.round((pageMm - 10) * 3.78)}px; margin: 0 auto; padding: 24px; background: #ffffff; }
-    :root { --navy:#0F2A5C; --gold:#0F7C8F; --lb:#EEF4FB; --ink:#1B2433; --mut:#4A5568; --ln:#DCE6F2; }
-    .ph-head { display:flex; align-items:center; gap:16px; padding-bottom:16px; border-bottom:2px solid var(--gold); margin-bottom:16px; }
-    .ph-head img { width:66px; height:66px; object-fit:contain; flex-shrink:0; }
-    .ph-head .sep { width:2px; align-self:stretch; background:var(--gold); margin:4px 0; }
-    .ph-pt { font-size:26px; font-weight:800; color:var(--navy); line-height:1.15; letter-spacing:.2px; }
-    .ph-tag { font-size:16px; font-weight:700; color:var(--gold); margin-top:4px; }
-    .ph-title { font-size:30px; font-weight:800; color:var(--navy); letter-spacing:.3px; margin:0 0 8px; }
-    .ph-info { margin-bottom:16px; }
-    .ph-line { display:grid; grid-template-columns:200px 22px 1fr; align-items:start; padding:5px 4px; font-size:15px; color:var(--ink); }
-    .ph-line .c { font-weight:500; }
-    .ph-line .v { font-weight:700; text-align:right; }
+    :root { --navy:#0F2A5C; --gold:#0F7C8F; --acc:#0F6CBD; --lb:#EEF4FB; --ink:#1B2433; --mut:#4A5568; --ln:#DCE6F2; }
+    /* header 2 kolom, sama untuk penawaran Opsi dan Resmi */
+    .m-head { display:grid; grid-template-columns:1.1fr 1fr; align-items:stretch; }
+    .m-brand { display:flex; gap:14px; align-items:center; padding-right:18px; }
+    .m-brand img { width:72px; height:72px; object-fit:contain; flex-shrink:0; }
+    .m-pt { font-size:23px; font-weight:800; color:var(--navy); line-height:1.15; letter-spacing:.2px; }
+    .m-tag { font-size:14.5px; font-weight:600; color:var(--acc); margin-top:3px; }
+    .m-addr { font-size:12px; font-weight:500; color:var(--mut); line-height:1.6; margin-top:12px; }
+    .m-doc { padding-left:22px; border-left:1.5px solid var(--ln); }
+    .m-doc-title { font-size:21px; font-weight:800; color:var(--navy); letter-spacing:.2px; line-height:1.2; margin-bottom:8px; }
+    .m-doc-line { font-size:13.5px; font-weight:500; color:var(--ink); line-height:1.7; }
+    .m-doc-line b { font-weight:700; }
+    .m-rule { height:3px; border-radius:3px; background:linear-gradient(90deg,#0F8B9B,#0F6CBD 55%,#5B3FBF); margin:16px 0 18px; }
+    .m-to { background:var(--lb); border-radius:8px; padding:14px 18px; margin-bottom:18px; text-align:left; }
+    .m-to-k { font-size:12.5px; font-weight:500; color:var(--mut); }
+    .m-to-n { font-size:20px; font-weight:800; color:var(--navy); margin-top:3px; line-height:1.25; }
     .ph-total { display:flex; justify-content:space-between; align-items:center; border-radius:5px; padding:0 0 0 20px; margin:6px 0 20px; min-height:62px; overflow:hidden;
       background:var(--lb); }
     .ph-total .lbl { font-size:18px; font-weight:800; color:var(--navy); }
@@ -241,7 +246,7 @@ export async function buildPenawaran(rows, meta, forImage) {
     table.ph thead { display:table-header-group; }        /* header diulang tiap halaman */
     table.ph th, table.ph td { padding:12px 8px; border-bottom:1px solid var(--ln); border-right:1px solid var(--ln); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
     table.ph th:last-child, table.ph td:last-child { border-right:none; }
-    table.ph th { vertical-align:middle; overflow-wrap:normal; background:var(--lb); color:var(--navy); font-weight:800; font-size:14px; border-bottom:1px solid var(--ln); border-right:none; }
+    table.ph th { vertical-align:middle; overflow-wrap:normal; background:var(--navy); color:#fff; font-weight:700; font-size:13.5px; border-bottom:1px solid var(--ln); border-right:none; }
     table.ph td { font-size:${fs}px; font-weight:500; color:var(--ink); line-height:1.35; }
     table.ph th.c, table.ph td.c { padding-left:4px; padding-right:4px; white-space:nowrap; }
     table.ph td b { font-weight:700; }
@@ -289,43 +294,24 @@ export async function buildPenawaran(rows, meta, forImage) {
     .ph-sign-name { margin-top:2px; font-weight:500; }
     .ph-sign-jab { font-size:13px; font-weight:500; color:var(--mut); margin-top:2px; }
     .ph-foot { display:flex; justify-content:space-between; gap:8px; padding-top:8px; margin-top:12px; border-top:2px solid var(--gold); font-size:12px; font-weight:500; color:var(--mut); }
-    /* ── Corporate Classic: judul besar, tanpa kotak Total Nilai, kotak BCA tanpa latar, gold lebih hangat ── */
+    /* ── Corporate Classic: judul besar, tanpa kotak Total Nilai, kotak BCA tanpa latar ── */
     body.tpl-classic { --gold:#0F6CBD; }
-    body.tpl-classic .ph-title { margin:6px 0 10px; }
-    body.tpl-classic .ph-info { margin-top:6px; margin-bottom:34px; }
     body.tpl-corp.tpl-classic .ph-pay-box { background:transparent; padding:10px 4px; margin:20px 0 12px; }
     body.tpl-classic .ph-pay-badge { font-size:30px; }
     .pv-bar { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 14px; background:#0F2A5C; color:#fff; font-size:13px; font-weight:600; }
     .pv-bar button { font:inherit; font-weight:800; padding:7px 14px; border:none; border-radius:8px; background:#fff; color:#0F2A5C; cursor:pointer; }
     @media print { .pv-bar { display:none; } }
-    /* ── Template Corporate Signature: putih, navy, abu-abu sangat muda; gold hanya garis tipis & tagline. Tanpa gradasi. ── */
+    /* ── Template Corporate Signature: putih, navy, abu-abu sangat muda; Tanpa gradasi. ── */
     body.tpl-corp { --lb:#F3F5F8; --ln:#E3E7ED; }
-    body.tpl-corp .ph-head img { filter:none; }
-    body.tpl-corp .ph-info { margin-top:22px; margin-bottom:12px; }
     body.tpl-corp .ph-total { background:var(--lb); padding-left:20px; margin:8px 0 22px; }
     body.tpl-corp .ph-total .val { color:var(--navy); padding:12px 22px; }
     body.tpl-corp table.ph { border-color:var(--ln); }
-    body.tpl-corp table.ph th { background:var(--lb); }
     body.tpl-corp .ph-sum { margin-top:18px; }
     body.tpl-corp .ph-grand { background:var(--navy); padding-right:22px; }
     body.tpl-corp .ph-grand .v { color:#fff; padding:0 0 0 16px; border-left:3px solid var(--gold); line-height:1.4; }
     body.tpl-corp .ph-pay-box { background:var(--lb); }
 ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Putih, navy + biru/teal logo; tanpa emas. ── */
     body.tpl-m365 { --navy:#0F2A5C; --acc:#0F6CBD; --gold:#0F6CBD; --lb:#EEF4FB; --ln:#DCE5EF; --ink:#18212F; --mut:#566273; font-family:'Inter','Segoe UI',-apple-system,Helvetica,Arial,sans-serif; }
-    body.tpl-m365 .m-head { display:grid; grid-template-columns:1.1fr 1fr; align-items:stretch; }
-    body.tpl-m365 .m-brand { display:flex; gap:14px; align-items:center; padding-right:18px; }
-    body.tpl-m365 .m-brand img { width:72px; height:72px; object-fit:contain; flex-shrink:0; }
-    body.tpl-m365 .m-pt { font-size:23px; font-weight:800; color:var(--navy); line-height:1.15; letter-spacing:.2px; }
-    body.tpl-m365 .m-tag { font-size:14.5px; font-weight:600; color:var(--acc); margin-top:3px; }
-    body.tpl-m365 .m-addr { font-size:12px; font-weight:500; color:var(--mut); line-height:1.6; margin-top:12px; }
-    body.tpl-m365 .m-doc { padding-left:22px; border-left:1.5px solid var(--ln); }
-    body.tpl-m365 .m-doc-title { font-size:21px; font-weight:800; color:var(--navy); letter-spacing:.2px; line-height:1.2; margin-bottom:8px; }
-    body.tpl-m365 .m-doc-line { font-size:13.5px; font-weight:500; color:var(--ink); line-height:1.7; }
-    body.tpl-m365 .m-doc-line b { font-weight:700; }
-    body.tpl-m365 .m-rule { height:3px; border-radius:3px; background:linear-gradient(90deg,#0F8B9B,#0F6CBD 55%,#5B3FBF); margin:16px 0 18px; }
-    body.tpl-m365 .m-to { background:var(--lb); border-radius:8px; padding:14px 18px; margin-bottom:18px; text-align:left; }
-    body.tpl-m365 .m-to-k { font-size:12.5px; font-weight:500; color:var(--mut); }
-    body.tpl-m365 .m-to-n { font-size:20px; font-weight:800; color:var(--navy); margin-top:3px; line-height:1.25; }
     body.tpl-m365 .m-sec { background:var(--lb); border-radius:3px; padding:9px 14px; font-size:15px; font-weight:800; color:var(--navy); letter-spacing:.2px; margin:0 0 10px; text-transform:uppercase; }
     body.tpl-m365 table.ph { border:1px solid var(--ln); border-radius:6px; }
     body.tpl-m365 table.ph th { background:var(--navy); color:#fff; font-size:13px; font-weight:700; padding:11px 10px; border:none; letter-spacing:.1px; }
@@ -360,13 +346,13 @@ ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Puti
   </style></head><body class="${corp ? "tpl-corp" : "tpl-std"}${classic ? " tpl-classic" : ""}${m365 ? " tpl-m365" : ""}">
   ${preview ? `<div class="pv-bar"><span>Preview — ${noDoc}</span><button onclick="try{window.opener&&window.opener.__aalPnwArsip&&window.opener.__aalPnwArsip('${noDoc}')}catch(e){};try{aalFit()}catch(e){};window.print()">🖨️ Cetak / Simpan PDF</button></div>` : ""}
   <div class="pdf-container">
-    ${m365 ? `<div class="m-head">
+    <div class="m-head">
       <div>
         <div class="m-brand"><img src="/logo.png" alt="Logo"><div><div class="m-pt">${DOC_BRAND.name}</div><div class="m-tag">${DOC_BRAND.tagline}</div></div></div>
         <div class="m-addr">${esc(DOC_BRAND.address)}<br>Telp: ${esc(DOC_BRAND.phone)} &nbsp;|&nbsp; NPWP: ${esc(DOC_BRAND.npwp)}</div>
       </div>
       <div class="m-doc">
-        <div class="m-doc-title">PENAWARAN HARGA (OPSI)</div>
+        <div class="m-doc-title">PENAWARAN HARGA${isDraft ? " (OPSI)" : ""}</div>
         <div class="m-doc-line">No. Penawaran: <b>${esc(noDoc)}</b></div>
         <div class="m-doc-line">Tanggal: <b>${fmtTgl(tglPakai)}</b></div>
         <div class="m-doc-line">Masa Berlaku: <b>7 Hari (Hingga ${fmtTgl(tglAkhir)})</b></div>
@@ -374,24 +360,9 @@ ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Puti
     </div>
     <div class="m-rule"></div>
     <div class="m-to"><div class="m-to-k">Kepada Yth.</div><div class="m-to-n">${esc(nama_pt || "-")}</div></div>
-    <div class="m-sec">I. Opsi Harga — Pilih Salah Satu Metode</div>` : `
-    <div class="ph-head">
-      <img src="/logo.png" alt="Logo">
-      <div class="sep"></div>
-      <div>
-        <div class="ph-pt">${DOC_BRAND.name}</div>
-        <div class="ph-tag">${DOC_BRAND.tagline}</div>
-      </div>
-    </div>
-    ${corp && !classic && !isDraft ? "" : `<div class="ph-title">${isDraft ? "PENAWARAN HARGA (OPSI)" : "PENAWARAN HARGA"}</div>`}
-    <div class="ph-info">
-      <div class="ph-line"><span>Kepada Yth.</span><span class="c">:</span><span class="v">${esc(nama_pt || "-")}</span></div>
-      <div class="ph-line"><span>Periode Penawaran</span><span class="c">:</span><span class="v">${fmtTgl(tglPakai)} (Berlaku 7 Hari)</span></div>
-      <div class="ph-line"><span>No. Penawaran</span><span class="c">:</span><span class="v">${noDoc}</span></div>
-    </div>
-    ${isDraft || classic ? "" : `<div class="ph-total"><span class="lbl">Total Nilai Penawaran</span><span class="val">${fRp(grandTotal)}</span></div>`}
-    ${corp && !isDraft ? "" : `<div class="ph-sec">${isDraft ? "Opsi Harga — Pilih Salah Satu Metode" : "Rincian Penawaran"}</div>`}
-    `}
+    ${isDraft ? `<div class="m-sec">I. Opsi Harga — Pilih Salah Satu Metode</div>` : `
+    ${classic ? "" : `<div class="ph-total"><span class="lbl">Total Nilai Penawaran</span><span class="val">${fRp(grandTotal)}</span></div>`}
+    ${corp ? "" : `<div class="ph-sec">Rincian Penawaran</div>`}`}
     <table class="ph">
       ${colgroup}
       <thead><tr>
