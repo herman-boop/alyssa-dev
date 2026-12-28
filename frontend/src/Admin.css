@@ -67,6 +67,20 @@
   --mono:       "SF Mono","SFMono-Regular",ui-monospace,"Courier New",monospace;
 }
 
+/* Kerangka admin (.adm-shell) memakai token dari design-system.css, yang tidak punya nama-nama di bawah ini. Tanpa ini
+   gradien tombol emas/biru/hijau batal (teks hitam di atas gelap) dan judul tabel jatuh ke warna gelap.
+   Sengaja HANYA token yang hilang, supaya warna lain di semua halaman tidak ikut berubah. */
+.adm-shell {
+  --text-3:  var(--text-mute);   /* ikut tema */
+  --gold-l:  #D4A847;
+  --gold-xl: #EFC060;
+  --gold-bd: #3A2508;
+  --blue-d:  #2563EB;
+  --green-d: #16A34A;
+  --red-d:   #DC2626;
+  --mono:    "SF Mono","SFMono-Regular",ui-monospace,"Courier New",monospace;
+}
+
 /* ── Light mode ── */
 [data-theme="light"] .adm-root,
 [data-theme="light"] .adm-pin-wrap,
@@ -626,6 +640,7 @@
   white-space: nowrap;
   transition: transform .1s, box-shadow .15s, opacity .15s, background .15s, border-color .15s;
   letter-spacing: 0.1px;
+  color: var(--text);
 }
 .adm-btn:active:not(:disabled) { transform: scale(.97); }
 .adm-btn:disabled { opacity: .4; cursor: not-allowed; }
