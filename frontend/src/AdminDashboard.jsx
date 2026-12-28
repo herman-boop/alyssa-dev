@@ -1697,7 +1697,7 @@ function Sidebar({ activeTab, setActiveTab, open, onNavigate, role }) {
               {grp.title ? (
                 <div
                   data-testid={cat ? `adm-group-${cat.key}` : undefined}
-                  style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 10, fontWeight: 800, letterSpacing: 0.6, color: cat ? cat.main : "#495267", textTransform: "uppercase", margin: "18px 10px 8px" }}
+                  style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 10, fontWeight: 800, letterSpacing: 0.6, color: cat ? cat.main : "#93a1b8", textTransform: "uppercase", margin: "18px 10px 8px" }}
                 >
                   {cat ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: cat.main, boxShadow: `0 0 8px ${cat.main}99`, flexShrink: 0 }} /> : null}
                   {grp.title}

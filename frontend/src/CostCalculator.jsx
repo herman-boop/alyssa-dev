@@ -809,7 +809,7 @@ export default function CostCalculator() {
             <span style={{ fontSize: 10, color: grp.color, whiteSpace: "nowrap" }}>{grp.label}:</span>
             {[1, 2, 3, 4, 5, 6].map((n) => (
               <span key={n} style={{ display: "inline-flex", flexDirection: "column", alignItems: "center" }}>
-                {grp.key === "e" && <span style={{ fontSize: 9, color: "#484f58", whiteSpace: "nowrap" }}>{TIERS[n - 1]}</span>}
+                {grp.key === "e" && <span style={{ fontSize: 9, color: "#9aa5b4", whiteSpace: "nowrap" }}>{TIERS[n - 1]}</span>}
                 <input type="number" value={M[grp.key + n]} onChange={(e) => setMargin(grp.key + n, e.target.value)}
                   style={{ width: 38, background: "#161b22", border: "1px solid #30363d", borderRadius: 4, padding: "3px 4px", color: "#e6edf3", fontSize: 11, textAlign: "center", outline: "none" }} />
               </span>

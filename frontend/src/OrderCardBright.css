@@ -4,6 +4,7 @@
    Untuk kembali ke tampilan gelap: hapus class "adm-order-bright" dari <article> OrderCard. */
 
 .adm-order-bright {
+  color: #050B1A;
   /* token yang dipakai Admin.css (kolom isian, pill, tombol, footer) ditimpa jadi palet cerah */
   --bg: #F8FAFC;
   --bg-2: #FFFFFF;
