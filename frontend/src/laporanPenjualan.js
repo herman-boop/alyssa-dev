@@ -308,7 +308,7 @@ function lembarUnit(kartuList, ctx) {                       // rincian per unit 
 
 const namaSheet = (n, pakai) => { let b = String(n).replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 28) || "Pelanggan", s = b, i = 2; while (pakai.has(s.toLowerCase())) s = `${b.slice(0, 26)} ${i++}`; pakai.add(s.toLowerCase()); return s; };
 
-export async function tulisXlsx(sheets) {
+export async function tulisXlsx(sheets, gaya = STYLES) {
   const F = (name, body) => new File([body], name, { type: "application/xml" });
   const n = sheets.length;
   const blob = await buatZip([
@@ -316,7 +316,7 @@ export async function tulisXlsx(sheets) {
     F("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
     F("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sh, i) => `<sheet name="${x(sh.nama)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`),
     F("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
-    F("xl/styles.xml", STYLES),
+    F("xl/styles.xml", gaya),
     ...sheets.map((sh, i) => F(`xl/worksheets/sheet${i + 1}.xml`, sh.xml)),
   ]);
   return new Blob([blob], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });

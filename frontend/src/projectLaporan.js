@@ -1,21 +1,20 @@
-/* Laporan Project: PDF (A4 portrait, teks vektor), Cetak, dan Excel (.xlsx, terbuka di Microsoft 365 / Excel).
-   Murni baca data project yang sedang tampil; tidak mengubah data apa pun. Memakai mesin yang sama dengan Laporan Penjualan
-   (jsPDF + penulis xlsx tanpa pustaka tambahan), jadi gaya dan kop-nya seragam.
+/* Laporan Project: PDF (A4, teks vektor), Cetak, dan Excel (.xlsx). Murni baca data; tidak mengubah apa pun.
    Input: item = { p: project (angka boleh string), h: hasil hitung() dari ProjectPage }.
-     • laporan DAFTAR  : ringkasan semua project yang sedang difilter (+ satu sheet rincian per project di Excel)
-     • laporan DETAIL  : satu project lengkap (info, pajak, unit, biaya per supplier, margin) */
+   mode "daftar"  : semua project pada filter aktif (internal)
+   mode "detail"  : satu project; ctx.versi menentukan isinya:
+     "internal" = perhitungan margin, biaya per supplier, unit, pajak, catatan
+     "klien"    = HANYA lingkup dan tagihan. Biaya, supplier, margin, status, dan catatan tidak boleh ikut. */
 import { jsPDF } from "jspdf";
-import { Lembar, S, tulisXlsx, hex, AKSEN, NAVY, ABU, GARIS } from "./laporanPenjualan";
+import { Lembar, tulisXlsx, hex } from "./laporanPenjualan";
 import { getEntity } from "./docTheme";
 
 const num = (v) => { const s = String(v ?? "").replace(/[^\d]/g, ""); return s ? parseInt(s, 10) : 0; };
 const fmt = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "-" : "") + Math.abs(v).toLocaleString("id-ID"); };
-const rpT = (n) => `${(Number(n) || 0) < 0 ? "- " : ""}Rp ${fmt(Math.abs(Number(n) || 0))}`;
 const pctT = (p) => (p == null ? "" : `${String(p).replace(".", ",")}%`);
 const tgl = (iso) => { const q = String(iso || "").split("-"); return q.length === 3 ? `${q[2]}/${q[1]}/${q[0]}` : ""; };
 const JENIS = { kapal: "Biaya Kapal", self_loader: "Self Loader", lowbed: "Lowbed", dolly: "Dolly", self_drive: "Self Drive", towing: "Towing Car", car_carrier: "Car Carrier", lain: "Lain-lain" };
 const KAT = { alat_berat: "Alat Berat", kendaraan: "Pengiriman Kendaraan" };
-const STAT = { berjalan: "BERJALAN", selesai: "SELESAI", batal: "BATAL" };
+const STAT = { berjalan: "Berjalan", selesai: "Selesai", batal: "Batal" };
 const namaBiaya = (b) => b.label || JENIS[b.jenis] || "Lain-lain";
 /* h.total (hasil hitung ProjectPage) = TOTAL TAGIHAN; total biaya = HPP unit + biaya bersama */
 export const biayaTot = (h) => (h.hppUnit || 0) + (h.hppBersama || 0);
@@ -30,168 +29,186 @@ export function barisBiaya(p) {
   (p.unit || []).forEach((u, i) => (u.biaya || []).forEach((b) => { if (num(b.amount) > 0) rows.push({ unit: u.nama || `Unit ${i + 1}`, nama: namaBiaya(b), supplier: (b.supplier || "").trim(), ket: b.keterangan || "", amount: num(b.amount) }); }));
   return rows;
 }
+/* biaya dikelompokkan per supplier (terbesar dulu): satu tabel untuk rincian biaya sekaligus rincian bayar */
 export function perSupplier(p) {
-  const m = {}; barisBiaya(p).forEach((r) => { m[r.supplier] = (m[r.supplier] || 0) + r.amount; });
-  return Object.entries(m).sort((a, b) => b[1] - a[1]);
+  const m = new Map();
+  barisBiaya(p).forEach((r) => { const g = m.get(r.supplier) || { nama: r.supplier || "Supplier belum diisi", total: 0, rows: [] }; g.total += r.amount; g.rows.push(r); m.set(r.supplier, g); });
+  return [...m.values()].sort((a, b) => b.total - a.total);
 }
 export function totalDaftar(items) {
   return items.reduce((a, { h }) => ({ kontrak: a.kontrak + h.sub, dpp: a.dpp + h.dpp, ppn: a.ppn + h.ppn, pph23: a.pph23 + h.pph23, biaya: a.biaya + biayaTot(h), margin: a.margin + h.margin }),
     { kontrak: 0, dpp: 0, ppn: 0, pph23: 0, biaya: 0, margin: 0 });
 }
-export const baris = (h, p) => [
-  ["Tagihan", h.sub, false],
-  ...(p.ppn ? [["DPP (tanpa PPN)", h.dpp, false], ["PPN 1,1%", h.ppn, false], ["Total tagihan ke pelanggan", h.total, true]] : []),
-  ...(p.pph23 ? [["Potongan PPh 23 (2% dari DPP)", -h.pph23, false], ["Diterima setelah PPh 23", h.diterima, true]] : []),
-  ...((p.unit || []).length ? [["HPP seluruh unit", h.hppUnit, false], ["Biaya bersama grup", h.hppBersama, false]] : [["Total biaya", h.hppBersama, false]]),
+/* tagihan dan pajak; tidak memuat biaya, jadi aman untuk versi klien */
+export const barisTagihan = (h, p) => [
+  ...(p.ppn ? [["Tagihan sebelum PPN (DPP)", h.dpp], ["PPN 1,1%", h.ppn]] : []),
+  ["Total tagihan", h.total, true],
+  ...(p.pph23 ? [["Potongan PPh 23 (2% dari DPP)", -h.pph23], ["Dibayarkan setelah PPh 23", h.diterima, true]] : []),
 ];
-export const namaBerkasProject = (items, mode, ext) => `Laporan_Project_${mode === "detail" && items[0] ? bersih(items[0].p.nama) : "Daftar"}.${ext}`;
+const klien = (ctx) => ctx.mode === "detail" && ctx.versi === "klien";
+const judulDok = (ctx) => (ctx.mode === "daftar" ? "Daftar project" : klien(ctx) ? "Rincian tagihan project" : "Laporan project (internal)");
+export const namaBerkasProject = (items, ctx, ext) => (ctx.mode === "daftar" ? `Daftar_Project.${ext}`
+  : `${klien(ctx) ? "Rincian_Tagihan" : "Laporan_Internal"}_${bersih(items[0].p.nama)}.${ext}`);
+const infoProject = (p, k) => [["Pelanggan", p.pelanggan], ["Rute", rute(p)], ["Tanggal", tgl(p.tanggal)], k ? ["Jenis", KAT[p.kategori]] : ["Status", STAT[p.status]]].map(([l, v]) => [l, v || "-"]);
+const namaUnit = (u, i) => [u.nama || `Unit ${i + 1}`, u.keterangan].filter(Boolean).join(", ");
+const dppUnit = (p, u) => (p.ppn && p.ppn_termasuk !== false ? Math.round(num(u.harga) / 1.011) : num(u.harga));
+const hppUnit = (u) => (u.biaya || []).reduce((a, b) => a + num(b.amount), 0);
+const labelHarga = (p) => (!p.ppn ? "Harga" : p.ppn_termasuk !== false ? "Harga termasuk PPN" : "Harga sebelum PPN");
+
+/* font PDF: IBM Plex Sans (lisensi OFL, public/fonts). Gagal dimuat = Helvetica bawaan. */
+export async function muatFontLaporan() {
+  const ambil = async (n) => {
+    const r = await fetch(`${process.env.PUBLIC_URL || ""}/fonts/IBMPlexSans-${n}.ttf`);
+    const u = new Uint8Array(await r.arrayBuffer());
+    if (!r.ok || u[0] !== 0 || u[1] !== 1) throw new Error("font");              // server SPA bisa membalas index.html
+    let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192));
+    return btoa(s);
+  };
+  const [n, b] = await Promise.all([ambil("Regular"), ambil("SemiBold")]);
+  return { n, b };
+}
 
 /* ═══════════════════════════ PDF ═══════════════════════════ */
+const INK = "#14243a", MUTE = "#525d6b", LINE = "#c5ccd6", MERAH = "#b42318";
+const amanPdf = (s) => String(s == null ? "" : s).replace(/[→⇒➔]/g, "-").replace(/[^\n\x20-\x7e\u00a0-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026]/g, "");
+
 export function buatPdfProject(items, ctx) {
-  const mode = ctx.mode, E = ent(items), doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const W = 210, H = 297, M = 10, CW = W - 2 * M, BAWAH = H - 13, LH = 3.7;
-  const fill = (c) => doc.setFillColor(...hex(c)), draw = (c) => doc.setDrawColor(...hex(c)), txt = (c) => doc.setTextColor(...hex(c));
-  const font = (b, s) => { doc.setFont("helvetica", b ? "bold" : "normal"); doc.setFontSize(s); };
-  const put = (t, x, y, o) => doc.text(String(t), x, y, o);
-  const solid = () => doc.setLineDashPattern([], 0), dashed = () => doc.setLineDashPattern([0.9, 0.9], 0);
-  const strip = () => { const w = W / 3; AKSEN.forEach((c, i) => { fill(c); doc.rect(i * w, 0, w + 0.3, 2.2, "F"); }); };
-  const judul = mode === "detail" ? "LAPORAN PROJECT" : "LAPORAN DAFTAR PROJECT";
+  const K = klien(ctx), E = ent(items), doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+  let fam = "helvetica";
+  if (ctx.font) {
+    try {
+      doc.addFileToVFS("PlexR.ttf", ctx.font.n); doc.addFont("PlexR.ttf", "Plex", "normal");
+      doc.addFileToVFS("PlexB.ttf", ctx.font.b); doc.addFont("PlexB.ttf", "Plex", "bold"); fam = "Plex";
+    } catch (e) { fam = "helvetica"; }
+  }
+  const W = 210, H = 297, M = 18, R = W - M, CW = W - 2 * M, BAWAH = H - 20, LH = 4.3;
   let y;
-  const kepala = (penuh) => {
-    strip();
-    if (!penuh) { font(true, 9); txt(NAVY); put(`${judul} - lanjutan`, M, 11); y = 15; return; }
-    font(true, 15); txt(NAVY); put(judul, M, 13);
-    let yy = 18.5; font(false, 8.5); txt(NAVY);
-    ctx.sub.forEach((t) => { doc.splitTextToSize(t, 112).slice(0, 2).forEach((u) => { put(u, M, yy); yy += 4; }); });
-    if (ctx.logo) { try { doc.addImage(ctx.logo, "PNG", W - M - 15, 6, 15, 15); } catch (e) { /* tanpa logo */ } }
-    font(true, 11); txt(NAVY); put(E.name, W - M - 17, 11.5, { align: "right" });
-    font(false, 8); txt(ABU); put(E.tagline || "", W - M - 17, 16, { align: "right" });
-    if (E.address) { font(false, 6.8); doc.splitTextToSize(String(E.address), 62).slice(0, 2).forEach((t, i) => put(t, W - M - 17, 20 + i * 3.1, { align: "right" })); }
-    y = Math.max(yy, 25) + 2;
+  const font = (b, s, c = INK) => { doc.setFont(fam, b ? "bold" : "normal"); doc.setFontSize(s); doc.setTextColor(...hex(c)); };
+  const put = (t, x, yy, kanan) => doc.text(amanPdf(t), x, yy, kanan ? { align: "right" } : undefined);
+  const pecah = (t, w) => doc.splitTextToSize(amanPdf(t) || "-", w);
+  const garis = (yy, tebal, x = M) => { doc.setDrawColor(...hex(tebal ? INK : LINE)); doc.setLineWidth(tebal ? 0.35 : 0.15); doc.line(x, yy, R, yy); };
+  const halBaru = () => { doc.addPage(); font(false, 8.5, MUTE); put(ctx.mode === "daftar" ? judulDok(ctx) : `${judulDok(ctx)}: ${items[0].p.nama || ""}`, M, 16); garis(19); y = 26; };
+  const butuh = (h) => { if (y + h > BAWAH) { halBaru(); return true; } return false; };
+  const judul = (t, ruang = 24) => { y += 9; butuh(ruang); font(true, 11); put(t, M, y); y += 3; };
+
+  /* tabel: kolom = [{ t, x, w, kanan }], baris = [{ sel: [teks], tebal, redup: [idx], warna: {idx: hex}, garis }] */
+  const tabel = (kolom, rows) => {
+    const px = (k) => (k.kanan ? k.x + k.w : k.x);
+    const kepala = () => { font(false, 8, MUTE); kolom.forEach((k) => put(k.t, px(k), y + 4, k.kanan)); y += 6; garis(y, true); };
+    kepala();
+    rows.forEach((r, ri) => {
+      font(r.tebal, 9); const isi = r.sel.map((s, i) => (s === "" || s == null ? [] : pecah(s, kolom[i].w)));
+      const h = Math.max(1, ...isi.map((l) => l.length)) * LH + 2.6;
+      if (y + h + (r.nempel ? LH + 2.6 : 0) + (ri === rows.length - 2 ? 7 : 0) > BAWAH) { halBaru(); kepala(); }
+      isi.forEach((l, i) => { font(r.tebal, 9, (r.warna || {})[i] || ((r.redup || []).includes(i) ? MUTE : INK)); const nU = r.utama && r.utama[0] === i ? r.utama[1] : 0;
+        l.forEach((t, k) => { if (nU) font(k < nU, 9, k < nU ? INK : MUTE); put(t, px(kolom[i]), y + 4.4 + k * LH, kolom[i].kanan); }); });
+      y += h; if (r.garis !== false) garis(y, r.garis === "tebal");
+    });
   };
-  const butuh = (h) => { if (y + h > BAWAH) { doc.addPage(); kepala(false); } };
-  const bar = (t) => { butuh(14); fill("#eef2f7"); doc.roundedRect(M, y, CW, 6.4, 1.5, 1.5, "F"); font(true, 9); txt(NAVY); put(t, M + 2, y + 4.4); y += 8.6; };
-  const garis = () => { dashed(); draw("#9aa5b4"); doc.setLineWidth(0.25); doc.line(M, y, W - M, y); };
-  const kv = (l, v, tebal, warna) => { butuh(6); font(false, 8.6); txt(ABU); put(l, M + 2, y + 4); font(true, 8.8); txt(warna || NAVY); put(v, W - M - 2, y + 4, { align: "right" }); if (tebal) { /* tebal = garis atas */ } garis(); y += 5.6; };
+  /* daftar label dan nominal, rata kanan seperti lembar perhitungan */
+  const hitungan = (rows) => rows.forEach(([l, v, tebal], i) => {
+    butuh(7); if (tebal && i) garis(y, true, M);
+    font(tebal, 9.5); put(l, M, y + 4.8); font(tebal, 9.5, v < 0 && tebal ? MERAH : INK); put(fmt(v), R, y + 4.8, true); y += 6.6;
+  });
 
-  kepala(true);
+  /* kop */
+  let xk = M;
+  if (ctx.logo) { try { doc.addImage(ctx.logo, "PNG", M, 13, 13, 13, "logo", "FAST"); xk = M + 17; } catch (e) { /* tanpa logo */ } }
+  font(true, 10); put(E.name, xk, 17.5);
+  font(false, 8, MUTE); put(E.address || E.tagline || "", xk, 21.6); if (E.phone) put(`Telp ${E.phone}`, xk, 25.2);
+  put(judulDok(ctx), R, 17.5, true); put(`Dicetak ${tgl(ctx.hariIni)}`, R, 21.6, true);
+  garis(31, true); y = 42;
 
-  if (mode === "detail") {
-    const { p, h } = items[0];
-    bar("Informasi Project");
-    [["Nama project", p.nama], ["Pelanggan", p.pelanggan || "-"], ["Jenis", KAT[p.kategori] || "-"], ["Tanggal", tgl(p.tanggal) || "-"], ["Status", STAT[p.status] || "-"], ["Rute", rute(p) || "-"], ["Entitas (Laba Rugi)", E.name]].forEach(([l, v]) => kv(l, v));
-    y += 2; bar("Ringkasan Tagihan, Pajak, dan Biaya");
-    baris(h, p).forEach(([l, v, t]) => kv(l, rpT(v), t));
-    butuh(10); fill(h.margin < 0 ? "#fde8e8" : "#e6f6ec"); doc.rect(M, y + 1, CW, 8, "F");
-    font(true, 10.5); txt(h.margin < 0 ? "#b91c1c" : "#15803d"); put(h.margin < 0 ? "RUGI" : "MARGIN", M + 2, y + 6.6);
-    put(`${rpT(h.margin)}${h.pct != null ? `  (${pctT(h.pct)})` : ""}`, W - M - 2, y + 6.6, { align: "right" }); y += 12;
-    font(false, 7.2); txt(ABU); doc.splitTextToSize(`Margin = ${p.ppn ? "DPP (tanpa PPN)" : "tagihan"} - seluruh HPP, sebelum pajak penghasilan. Angka pajak hanya estimasi; faktur pajak diterbitkan tim pajak.`, CW).forEach((t) => { put(t, M, y); y += 3.2; }); y += 2;
-
-    if ((p.unit || []).length) {
-      bar(`Unit (${p.unit.length})`);
-      const X = { no: M + 2, nm: M + 9, tag: M + 118, hpp: M + 148, mg: W - M - 2 };
-      const head = () => { font(true, 8); txt(NAVY); put("No", X.no, y + 4); put("Unit / Keterangan", X.nm, y + 4); put("Tagihan", X.tag, y + 4, { align: "right" }); put("HPP", X.hpp, y + 4, { align: "right" }); put("Margin", X.mg, y + 4, { align: "right" }); y += 6; garis(); };
-      head();
-      p.unit.forEach((u, i) => {
-        const hg = num(u.harga), dpp = p.ppn && p.ppn_termasuk !== false ? Math.round(hg / 1.011) : hg;
-        const hpp = (u.biaya || []).reduce((a, b) => a + num(b.amount), 0), mg = dpp - hpp;
-        const nm = doc.splitTextToSize([u.nama || `Unit ${i + 1}`, u.keterangan].filter(Boolean).join(" - "), 100), hh = Math.max(1, nm.length) * LH + 2;
-        if (y + hh > BAWAH) { doc.addPage(); kepala(false); head(); }
-        font(false, 8); txt(NAVY); put(i + 1, X.no, y + 3.7); nm.forEach((t, k) => put(t, X.nm, y + 3.7 + k * LH));
-        put(fmt(num(u.harga)), X.tag, y + 3.7, { align: "right" }); put(fmt(hpp), X.hpp, y + 3.7, { align: "right" });
-        font(true, 8); txt(mg < 0 ? "#b91c1c" : "#15803d"); put(fmt(mg), X.mg, y + 3.7, { align: "right" }); y += hh; garis();
-      });
-      y += 3;
-    }
-
-    const rows = barisBiaya(p);
-    bar(`Rincian Biaya (HPP)${rows.length ? "" : " - belum ada biaya"}`);
-    if (rows.length) {
-      const X = { jn: M + 2, sp: M + 52, kt: M + 98, am: W - M - 2 };
-      const head = () => { font(true, 8); txt(NAVY); put("Jenis biaya", X.jn, y + 4); put("Supplier", X.sp, y + 4); put("Keterangan", X.kt, y + 4); put("Nominal (Rp)", X.am, y + 4, { align: "right" }); y += 6; garis(); };
-      head();
-      rows.forEach((r) => {
-        const a = doc.splitTextToSize(r.unit ? `${r.nama} (${r.unit})` : r.nama, 48), b = doc.splitTextToSize(r.supplier || "-", 44), c = doc.splitTextToSize(r.ket || "-", 56);
-        const hh = Math.max(a.length, b.length, c.length) * LH + 2;
-        if (y + hh > BAWAH) { doc.addPage(); kepala(false); head(); }
-        font(false, 8); txt(NAVY); a.forEach((t, k) => put(t, X.jn, y + 3.7 + k * LH)); b.forEach((t, k) => put(t, X.sp, y + 3.7 + k * LH));
-        txt(ABU); c.forEach((t, k) => put(t, X.kt, y + 3.7 + k * LH)); font(true, 8); txt(NAVY); put(fmt(r.amount), X.am, y + 3.7, { align: "right" }); y += hh; garis();
-      });
-      y += 3;
-      const ps = perSupplier(p);
-      bar("Rincian Pembayaran per Supplier");
-      ps.forEach(([nm, v]) => kv(nm || "Belum diisi supplier", `Rp ${fmt(v)}`));
-    }
-    if (p.catatan) { y += 2; bar("Catatan"); font(false, 8.6); txt(NAVY); doc.splitTextToSize(p.catatan, CW - 4).forEach((t) => { butuh(5); put(t, M + 2, y + 3.5); y += LH; }); }
+  if (ctx.mode === "daftar") {
+    const T = totalDaftar(items);
+    font(true, 17); put("Daftar project", M, y); y += 6; font(false, 9, MUTE); put(ctx.sub.join(", "), M, y); y += 5;
+    tabel([{ t: "Tanggal", x: M, w: 19 }, { t: "Project", x: M + 21, w: 54 }, { t: "Status", x: M + 77, w: 15 }, { t: "DPP (Rp)", x: M + 92, w: 25, kanan: true }, { t: "Biaya (Rp)", x: M + 118, w: 25, kanan: true }, { t: "Margin (Rp)", x: M + 144, w: 30, kanan: true }],
+      [...items.map(({ p, h }) => ({
+        sel: [tgl(p.tanggal), [...pecah(p.nama, 50), p.pelanggan, rute(p)].filter(Boolean).join("\n"), STAT[p.status], fmt(h.dpp), fmt(biayaTot(h)), fmt(h.margin) + (h.pct != null ? `\n${pctT(h.pct)}` : "")],
+        utama: [1, pecah(p.nama, 50).length], redup: [0, 2], warna: h.margin < 0 ? { 5: MERAH } : {} })),
+      { sel: ["Total", "", "", fmt(T.dpp), fmt(T.biaya), fmt(T.margin)], tebal: true, garis: "tebal", warna: T.margin < 0 ? { 5: MERAH } : {} }]);
   } else {
-    const X = { tgl: M + 1.5, nm: M + 17, st: M + 86, dpp: M + 122, bi: M + 148, mg: W - M - 1.5 };
-    const head = () => {
-      font(true, 8); txt(NAVY); dashed(); draw("#8a94a3"); doc.setLineWidth(0.3); doc.rect(M, y, CW, 6.6);
-      put("Tgl", X.tgl, y + 4.5); put("Project / Pelanggan", X.nm, y + 4.5); put("Status", X.st, y + 4.5);
-      put("DPP (Rp)", X.dpp, y + 4.5, { align: "right" }); put("Biaya (Rp)", X.bi, y + 4.5, { align: "right" }); put("Margin (Rp)", X.mg, y + 4.5, { align: "right" }); y += 6.6;
-    };
-    head();
-    const tot = totalDaftar(items), TT = 3 * 5.8 + 3;
-    if (!items.length) { font(false, 9); txt(ABU); dashed(); doc.rect(M, y, CW, 9); put("Tidak ada project pada filter ini.", W / 2, y + 5.8, { align: "center" }); y += 9; }
-    items.forEach(({ p, h }, idx) => {
-      font(true, 8); const a = doc.splitTextToSize(p.nama || "-", 66);
-      font(false, 7.4); const b = doc.splitTextToSize([p.pelanggan, rute(p), (p.unit || []).length ? `${p.unit.length} unit` : ""].filter(Boolean).join(" · ") || "-", 66);
-      const hh = (a.length + b.length) * LH + 2;
-      if (y + hh + (idx === items.length - 1 ? TT : 0) > BAWAH) { doc.addPage(); kepala(false); head(); }
-      const t0 = y + 3.6;
-      font(false, 8); txt(NAVY); put(tgl(p.tanggal), X.tgl, t0);
-      font(true, 8); a.forEach((t, k) => put(t, X.nm, t0 + k * LH));
-      font(false, 7.4); txt(ABU); b.forEach((t, k) => put(t, X.nm, t0 + (a.length + k) * LH));
-      font(true, 7.6); txt(p.status === "selesai" ? "#15803d" : p.status === "batal" ? ABU : "#2563eb"); put(STAT[p.status] || "", X.st, t0);
-      font(false, 8); txt(NAVY); put(fmt(h.dpp), X.dpp, t0, { align: "right" }); put(fmt(biayaTot(h)), X.bi, t0, { align: "right" });
-      font(true, 8); txt(h.margin < 0 ? "#b91c1c" : "#15803d"); put(fmt(h.margin), X.mg, t0, { align: "right" });
-      if (h.pct != null) { font(false, 7); put(pctT(h.pct), X.mg, t0 + LH, { align: "right" }); }
-      dashed(); draw("#9aa5b4"); doc.setLineWidth(0.25); doc.line(M, y + hh, W - M, y + hh); doc.line(M, y, M, y + hh); doc.line(W - M, y, W - M, y + hh); y += hh;
-    });
-    if (y + TT > BAWAH) { doc.addPage(); kepala(false); }
-    y += 3; solid();
-    [["TOTAL DPP", tot.dpp], ["TOTAL BIAYA", tot.biaya], [tot.margin < 0 ? "TOTAL RUGI" : "TOTAL MARGIN", tot.margin]].forEach(([l, v], i, arr) => {
-      const last = i === arr.length - 1;
-      if (last) { fill(tot.margin < 0 ? "#fde8e8" : "#e6f6ec"); doc.rect(M + 58, y - 0.2, CW - 58, 6, "F"); txt(tot.margin < 0 ? "#b91c1c" : "#15803d"); } else txt(NAVY);
-      font(true, last ? 9 : 8.5); put(l, W - M - 52, y + 4.2, { align: "right" }); put(rpT(v), W - M - 2.5, y + 4.2, { align: "right" });
-      if (!last) { dashed(); draw("#9aa5b4"); doc.setLineWidth(0.25); doc.line(M + 58, y + 5.6, W - M, y + 5.6); }
-      y += 5.8;
-    });
+    const { p, h } = items[0];
+    font(true, 19); pecah(p.nama || "Project", CW).slice(0, 3).forEach((t) => { put(t, M, y); y += 8; }); y += 1;
+    const kx = [M, M + 72, M + 117, M + 146], kw = [68, 41, 26, 28]; let n = 1;
+    infoProject(p, K).forEach(([l, v], i) => { font(false, 8, MUTE); put(l, kx[i], y); font(false, 9.5); const t = pecah(v, kw[i]); n = Math.max(n, t.length); t.forEach((s, k) => put(s, kx[i], y + 4.8 + k * LH)); });
+    y += 4.8 + (n - 1) * LH + 2;
+
+    if (!K) {
+      const rugi = h.margin < 0;
+      judul("Perhitungan margin (Rp)", 32);
+      hitungan([[p.ppn ? "Tagihan sebelum PPN (DPP)" : "Tagihan", h.dpp], ["Dikurangi total biaya", -biayaTot(h)]]);
+      garis(y, true); font(true, 14, rugi ? MERAH : INK); put(rugi ? "Rugi" : "Margin", M, y + 7.4); put(fmt(h.margin), R, y + 7.4, true);
+      if (h.pct != null) { const w = doc.getTextWidth(rugi ? "Rugi" : "Margin"); font(false, 9.5, MUTE); put(`${pctT(h.pct)} dari ${p.ppn ? "DPP" : "tagihan"}`, M + w + 4, y + 7.4); }
+      y += 11; garis(y, true);
+
+      judul("Biaya per supplier");
+      const g = perSupplier(p);
+      if (!g.length) { font(false, 9.5, MUTE); put("Belum ada biaya yang diisi.", M, y + 5); y += 7; }
+      else {
+        const rows = [];
+        g.forEach((s) => {
+          rows.push({ sel: [s.nama, "", "", fmt(s.total)], tebal: true, garis: false, nempel: true });
+          s.rows.forEach((r, i) => rows.push({ sel: [r.nama, r.unit, r.ket, fmt(r.amount)], redup: [0, 1, 2, 3], garis: i === s.rows.length - 1 }));
+        });
+        rows.push({ sel: ["Total biaya", "", "", fmt(biayaTot(h))], tebal: true, garis: "tebal" });
+        const adaUnit = g.some((s) => s.rows.some((r) => r.unit));
+        tabel([{ t: "Supplier dan jenis biaya", x: M, w: 52 }, { t: adaUnit ? "Unit" : "", x: M + 55, w: adaUnit ? 30 : 1 }, { t: "Keterangan", x: adaUnit ? M + 88 : M + 57, w: adaUnit ? 52 : 83 }, { t: "Nominal (Rp)", x: M + 143, w: 31, kanan: true }], rows);
+      }
+    }
+    const U = p.unit || [];
+    if (U.length) {
+      judul(`${U.length} unit`);
+      if (K) tabel([{ t: "No", x: M, w: 8 }, { t: "Unit", x: M + 10, w: 110 }, { t: `${labelHarga(p)} (Rp)`, x: M + 124, w: 50, kanan: true }], U.map((u, i) => ({ sel: [i + 1, namaUnit(u, i), fmt(num(u.harga))], redup: [0] })));
+      else tabel([{ t: "No", x: M, w: 8 }, { t: "Unit", x: M + 10, w: 70 }, { t: p.ppn ? "DPP (Rp)" : "Tagihan (Rp)", x: M + 84, w: 29, kanan: true }, { t: "Biaya unit (Rp)", x: M + 114, w: 29, kanan: true }, { t: "Selisih (Rp)", x: M + 144, w: 30, kanan: true }],
+        U.map((u, i) => { const d = dppUnit(p, u), b = hppUnit(u); return { sel: [i + 1, namaUnit(u, i), fmt(d), fmt(b), fmt(d - b)], redup: [0], warna: d < b ? { 4: MERAH } : {} }; }));
+      if (!K && h.hppBersama) { font(false, 8, MUTE); butuh(6); put(`Selisih per unit belum dikurangi biaya bersama Rp ${fmt(h.hppBersama)}.`, M, y + 5); y += 6; }
+    }
+    judul("Tagihan dan pajak (Rp)", 40); garis(y, true); y += 1; hitungan(barisTagihan(h, p)); garis(y);
+    if (!K && p.catatan) { judul("Catatan", 14); font(false, 9.5); pecah(p.catatan, CW).forEach((t) => { if (butuh(LH + 1)) font(false, 9.5); put(t, M, y + 4); y += LH; }); }
+    y += 8; butuh(8); font(false, 8, MUTE);
+    pecah(K ? "Rincian ini bukan invoice atau faktur pajak. Pembayaran mengacu pada invoice resmi." : "Margin dihitung sebelum pajak penghasilan. Angka pajak adalah estimasi; faktur pajak diterbitkan tim pajak.", CW).forEach((t) => { put(t, M, y); y += 3.6; });
   }
   const n = doc.getNumberOfPages();
-  for (let q = 1; q <= n; q++) {
-    doc.setPage(q); font(false, 7.2); txt(ABU); solid(); draw(GARIS); doc.setLineWidth(0.2); doc.line(M, H - 9.5, W - M, H - 9.5);
-    put(`${E.footerName || E.name}  -  ${judul}`, M, H - 5.5); font(true, 7.6); put(`Halaman ${q} / ${n}`, W / 2, H - 5.5, { align: "center" });
-    font(false, 7.2); put(`Dicetak ${tgl(new Date().toISOString().slice(0, 10))}`, W - M, H - 5.5, { align: "right" });
-  }
+  for (let q = 1; q <= n; q++) { doc.setPage(q); garis(H - 14); font(false, 8, MUTE); put(E.footerName || E.name, M, H - 9.5); put(`Halaman ${q} dari ${n}`, R, H - 9.5, true); }
   return doc;
 }
 
-/* ═══════════════════════════ Excel ═══════════════════════════ */
-function lembarDetail({ p, h }, E) {
-  const L = new Lembar(); L.lebar = [34, 30, 38, 20]; let r = 1;
-  L.set(r, 0, p.nama || "Project", S.judul); L.set(r, 3, E.name, S.tebal); L.tinggi[r] = 22; r++;
-  L.set(r, 0, `${KAT[p.kategori] || ""}${p.pelanggan ? "  |  " + p.pelanggan : ""}`, S.abu); L.set(r, 3, E.tagline || "", S.abu); r++;
-  L.set(r, 0, [`Tanggal: ${tgl(p.tanggal)}`, `Status: ${STAT[p.status] || ""}`, rute(p) ? `Rute: ${rute(p)}` : ""].filter(Boolean).join("   |   "), S.tebal); r += 2;
-  L.set(r, 0, "RINGKASAN TAGIHAN, PAJAK, DAN BIAYA", S.banner); for (let c = 1; c < 4; c++) L.set(r, c, "", S.banner); L.gabung(r, 0, r, 3); L.tinggi[r] = 20; r++;
-  baris(h, p).forEach(([l, v, t]) => { L.set(r, 0, l, t ? S.kotakT : S.kotak); L.set(r, 1, "", S.kotak); L.set(r, 2, "IDR", S.kotakR); L.set(r, 3, v, t ? S.intKotakT : S.intKotak); L.gabung(r, 0, r, 1); r++; });
-  L.set(r, 0, h.margin < 0 ? "RUGI" : "MARGIN", S.kotakT); L.set(r, 1, h.pct != null ? pctT(h.pct) : "", S.kotakT); L.set(r, 2, "IDR", S.kotakR); L.set(r, 3, h.margin, S.intKotakT); r += 2;
+/* ═══════════════════════════ Excel ═══════════════════════════
+   Gaya sendiri (Calibri, garis tipis), nominal tetap angka supaya bisa dijumlah. */
+const G = { def: 0, judul: 1, mute: 2, bagian: 3, th: 4, thR: 5, teks: 6, uang: 7, teksT: 8, uangT: 9, pct: 10, pctT: 11, rugi: 12 };
+const _f = (sz, c, b) => `<font>${b ? "<b/>" : ""}<sz val="${sz}"/><color rgb="FF${c}"/><name val="Calibri"/><family val="2"/></font>`;
+const _b = (top, bot) => `<border><left/><right/>${top ? `<top style="${top}"><color rgb="FF14243A"/></top>` : "<top/>"}${bot ? `<bottom style="${bot}"><color rgb="FF${bot === "hair" ? "8A94A3" : "14243A"}"/></bottom>` : "<bottom/>"}<diagonal/></border>`;
+const _x = (num_, f, b, al) => `<xf numFmtId="${num_}" fontId="${f}" fillId="0" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"${al}/></xf>`;
+const KIRI = ' horizontal="left" wrapText="1"', KANAN = ' horizontal="right"';
+const GAYA = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="0.0%"/></numFmts><fonts count="6">${_f(11, "14243A")}${_f(18, "14243A", 1)}${_f(10, "525D6B")}${_f(12, "14243A", 1)}${_f(11, "14243A", 1)}${_f(11, "B42318", 1)}</fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="4">${_b()}${_b("", "thin")}${_b("", "hair")}${_b("thin", "thin")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="13">${[
+  _x(0, 0, 0, ""), _x(0, 1, 0, ""), _x(0, 2, 0, ""), _x(0, 3, 0, ""), _x(0, 2, 1, KIRI), _x(0, 2, 1, KANAN), _x(0, 0, 2, KIRI), _x(164, 0, 2, KANAN), _x(0, 4, 3, KIRI), _x(164, 4, 3, KANAN), _x(165, 0, 2, KANAN), _x(165, 4, 3, KANAN), _x(164, 5, 3, KANAN)].join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+function lembarDetail({ p, h }, E, ctx) {
+  const K = ctx.versi === "klien" && ctx.mode === "detail", L = new Lembar(); L.lebar = [34, 26, 40, 20]; let r = 1;
+  const isi = (sel, t, u) => { sel.forEach((v, i) => L.set(r, i, v, i === 3 ? u : t)); r++; };
+  const kepala = (a) => { a.forEach((t, i) => L.set(r, i, t, i === 3 ? G.thR : G.th)); r++; };
+  const bagian = (t) => { r++; L.set(r, 0, t, G.bagian); L.tinggi[r] = 20; r++; };
+  L.set(r, 0, E.name, G.mute); r++;
+  L.set(r, 0, p.nama || "Project", G.judul); L.tinggi[r] = 28; r++;
+  L.set(r, 0, K ? "Rincian tagihan project" : "Laporan project (internal)", G.mute); r += 2;
+  infoProject(p, K).forEach(([l, v]) => { L.set(r, 0, l, G.mute); L.set(r, 1, v, G.def); r++; });
+  if (!K) {
+    bagian("Perhitungan margin (Rp)");
+    isi([p.ppn ? "Tagihan sebelum PPN (DPP)" : "Tagihan", "", "", h.dpp], G.teks, G.uang); isi(["Dikurangi total biaya", "", "", -biayaTot(h)], G.teks, G.uang);
+    isi([h.margin < 0 ? "Rugi" : "Margin", "", "", h.margin], G.teksT, h.margin < 0 ? G.rugi : G.uangT);
+    if (h.dpp > 0) isi([`Persen dari ${p.ppn ? "DPP" : "tagihan"}`, "", "", h.margin / h.dpp], G.teks, G.pct);
+    bagian("Biaya per supplier"); kepala(["Supplier", "Jenis biaya", "Unit dan keterangan", "Nominal (Rp)"]);
+    perSupplier(p).forEach((s) => { s.rows.forEach((b) => isi([s.nama, b.nama, [b.unit, b.ket].filter(Boolean).join(", "), b.amount], G.teks, G.uang)); isi([`Jumlah ${s.nama}`, "", "", s.total], G.teksT, G.uangT); });
+    isi(["Total biaya", "", "", biayaTot(h)], G.teksT, G.uangT);
+  }
   if ((p.unit || []).length) {
-    L.set(r, 0, "UNIT", S.tebal); r++;
-    ["Unit", "Keterangan", "Tagihan (Rp)", "HPP (Rp)"].forEach((t, i) => L.set(r, i, t, i >= 2 ? S.thR : S.th)); r++;
-    p.unit.forEach((u, i) => { L.set(r, 0, u.nama || `Unit ${i + 1}`, S.wrap); L.set(r, 1, u.keterangan || "", S.wrap); L.set(r, 2, num(u.harga), S.intPutus); L.set(r, 3, (u.biaya || []).reduce((a, b) => a + num(b.amount), 0), S.intPutus); r++; });
-    r++;
+    bagian(`${p.unit.length} unit`); kepala(["Unit", "Keterangan", K ? "" : "Biaya unit (Rp)", `${labelHarga(p)} (Rp)`]); if (!K) L.set(r - 1, 2, "Biaya unit (Rp)", G.thR);
+    p.unit.forEach((u, i) => { isi([u.nama || `Unit ${i + 1}`, u.keterangan || "", K ? "" : hppUnit(u), num(u.harga)], G.teks, G.uang); if (!K) L.set(r - 1, 2, hppUnit(u), G.uang); });
   }
-  const rows = barisBiaya(p);
-  L.set(r, 0, "RINCIAN BIAYA (HPP)", S.tebal); r++;
-  ["Jenis biaya", "Supplier", "Keterangan", "Nominal (Rp)"].forEach((t, i) => L.set(r, i, t, i === 3 ? S.thR : S.th)); r++;
-  rows.forEach((b) => { L.set(r, 0, b.unit ? `${b.nama} (${b.unit})` : b.nama, S.wrap); L.set(r, 1, b.supplier || "-", S.wrap); L.set(r, 2, b.ket, S.wrap); L.set(r, 3, b.amount, S.intPutus); r++; });
-  r++;
-  if (rows.length) {
-    L.set(r, 0, "RINCIAN PEMBAYARAN PER SUPPLIER", S.tebal); r++;
-    perSupplier(p).forEach(([nm, v]) => { L.set(r, 0, nm || "Belum diisi supplier", S.kotak); L.set(r, 1, "", S.kotak); L.set(r, 2, "IDR", S.kotakR); L.set(r, 3, v, S.intKotak); L.gabung(r, 0, r, 1); r++; });
-  }
-  if (p.catatan) { r++; L.set(r, 0, `Catatan: ${p.catatan}`, S.abu); }
+  bagian("Tagihan dan pajak (Rp)"); barisTagihan(h, p).forEach(([l, v, t]) => isi([l, "", "", v], t ? G.teksT : G.teks, t ? G.uangT : G.uang));
+  r++; if (!K && p.catatan) { L.set(r, 0, `Catatan: ${p.catatan}`, G.def); r += 2; }
+  L.set(r, 0, K ? "Rincian ini bukan invoice atau faktur pajak. Pembayaran mengacu pada invoice resmi." : "Margin sebelum pajak penghasilan. Angka pajak adalah estimasi.", G.mute);
   return L;
 }
 
@@ -200,18 +217,13 @@ const namaSheet = (n, pakai) => { const b = String(n || "Project").replace(/[\\/
 export async function buatXlsxProject(items, ctx) {
   const E = ent(items), pakai = new Set(), sheets = [];
   if (ctx.mode === "daftar") {
-    const L = new Lembar(); L.lebar = [11, 36, 28, 28, 12, 18, 18, 18, 18, 10]; let r = 1;
-    L.set(r, 0, "LAPORAN DAFTAR PROJECT", S.judul); L.set(r, 6, E.name, S.tebal); L.tinggi[r] = 22; r++;
-    ctx.sub.forEach((t) => { L.set(r, 0, t, S.tebal); r++; }); r++;
-    ["Tanggal", "Project", "Pelanggan", "Rute", "Status", "Tagihan", "DPP", "Total biaya", "Margin", "Margin %"].forEach((t, i) => L.set(r, i, t, i >= 5 ? S.thR : S.th)); r++;
-    items.forEach(({ p, h }) => {
-      L.set(r, 0, tgl(p.tanggal), S.tglPutus); L.set(r, 1, p.nama || "", S.wrap); L.set(r, 2, p.pelanggan || "", S.wrap); L.set(r, 3, rute(p), S.wrap); L.set(r, 4, STAT[p.status] || "", S.putus);
-      L.set(r, 5, h.sub, S.intPutus); L.set(r, 6, h.dpp, S.intPutus); L.set(r, 7, biayaTot(h), S.intPutus); L.set(r, 8, h.margin, S.intPutusT); L.set(r, 9, h.pct == null ? "" : pctT(h.pct), S.putus); r++;
-    });
-    const t = totalDaftar(items); r++;
-    [["TOTAL TAGIHAN", t.kontrak], ["TOTAL DPP", t.dpp], ["TOTAL BIAYA", t.biaya], [t.margin < 0 ? "TOTAL RUGI" : "TOTAL MARGIN", t.margin]].forEach(([l, v], i, a) => { L.set(r, 4, l, S.tebal); L.set(r, 8, v, i === a.length - 1 ? S.uangT : S.uang); r++; });
-    sheets.push({ nama: namaSheet("Daftar Project", pakai), xml: L.xml() });
+    const L = new Lembar(); L.lebar = [12, 34, 32, 26, 11, 18, 18, 18, 11]; let r = 1;
+    L.set(r, 0, E.name, G.mute); r++; L.set(r, 0, "Daftar project", G.judul); L.tinggi[r] = 28; r++; L.set(r, 0, ctx.sub.join(", "), G.mute); r += 2;
+    ["Tanggal", "Project", "Pelanggan", "Rute", "Status", "DPP (Rp)", "Biaya (Rp)", "Margin (Rp)", "Margin"].forEach((t, i) => L.set(r, i, t, i >= 5 ? G.thR : G.th)); r++;
+    items.forEach(({ p, h }) => { [tgl(p.tanggal), p.nama, p.pelanggan, rute(p), STAT[p.status], h.dpp, biayaTot(h), h.margin, h.dpp > 0 ? h.margin / h.dpp : ""].forEach((v, i) => L.set(r, i, v || (i >= 5 && i < 8 ? 0 : v), i === 8 ? G.pct : i === 7 && h.margin < 0 ? G.rugi : i >= 5 ? G.uang : G.teks)); r++; });
+    const T = totalDaftar(items); ["Total", "", "", "", "", T.dpp, T.biaya, T.margin, T.dpp > 0 ? T.margin / T.dpp : ""].forEach((v, i) => L.set(r, i, v, i === 8 ? G.pctT : i >= 5 ? G.uangT : G.teksT));
+    sheets.push({ nama: namaSheet("Daftar project", pakai), xml: L.xml() });
   }
-  items.forEach((it) => sheets.push({ nama: namaSheet(it.p.nama, pakai), xml: lembarDetail(it, getEntity(it.p.entity_id)).xml() }));
-  return tulisXlsx(sheets);
+  items.forEach((it) => sheets.push({ nama: namaSheet(it.p.nama, pakai), xml: lembarDetail(it, getEntity(it.p.entity_id), ctx).xml() }));
+  return tulisXlsx(sheets, GAYA);
 }
