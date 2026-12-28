@@ -5,7 +5,7 @@
 // isi nama + jabatan + stempel. Output A4 gaya invoice, huruf besar.
 import { useState } from "react";
 import { DOC_BRAND, nextDocNo } from "./docTheme";
-import { fontInter } from "./fontDok";
+import { fontInter, pasangFontKanvas } from "./fontDok";
 
 // Pilihan rate premi asuransi (% dari nilai pertanggungan) — default 0,15%.
 const INS_RATE_OPTIONS = [
@@ -214,11 +214,11 @@ export async function buildPenawaran(rows, meta, forImage) {
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${noDoc}</title>
   <style>
-    ${fontInter("Inter")}
+    ${fontInter()}
     * { margin:0; padding:0; box-sizing:border-box; }
     html { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body, .pdf-container, .pdf-container * { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: geometricPrecision; }
-    body { font-family: 'Inter', 'SF Pro Text', -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; color: #212121; background: #ffffff; font-variant-numeric: tabular-nums; }
+    body { font-family: 'Inter Dok', 'SF Pro Text', -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; color: #212121; background: #ffffff; font-variant-numeric: tabular-nums; }
     /* Kartu mobile: lebar maksimal 650px supaya padat & besar saat dilihat di HP. */
     .pdf-container { width: 100%; max-width: ${Math.round((pageMm - 10) * 3.78)}px; margin: 0 auto; padding: 24px; background: #ffffff; }
     :root { --navy:#0F2A5C; --gold:#0F7C8F; --acc:#0F6CBD; --lb:#EEF4FB; --ink:#1B2433; --mut:#4A5568; --ln:#DCE6F2; }
@@ -311,7 +311,7 @@ ${padat && !m365 ? "    table.ph th, table.ph td { padding-left:6px; padding-rig
     body.tpl-corp .ph-grand .v { color:#fff; padding:0 0 0 16px; border-left:3px solid var(--gold); line-height:1.4; }
     body.tpl-corp .ph-pay-box { background:var(--lb); }
 ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Putih, navy + biru/teal logo; tanpa emas. ── */
-    body.tpl-m365 { --navy:#0F2A5C; --acc:#0F6CBD; --gold:#0F6CBD; --lb:#EEF4FB; --ln:#DCE5EF; --ink:#18212F; --mut:#566273; font-family:'Inter','Segoe UI',-apple-system,Helvetica,Arial,sans-serif; }
+    body.tpl-m365 { --navy:#0F2A5C; --acc:#0F6CBD; --gold:#0F6CBD; --lb:#EEF4FB; --ln:#DCE5EF; --ink:#18212F; --mut:#566273; font-family:'Inter Dok','Segoe UI',-apple-system,Helvetica,Arial,sans-serif; }
     body.tpl-m365 .m-sec { background:var(--lb); border-radius:3px; padding:9px 14px; font-size:15px; font-weight:800; color:var(--navy); letter-spacing:.2px; margin:0 0 10px; text-transform:uppercase; }
     body.tpl-m365 table.ph { border:1px solid var(--ln); border-radius:6px; }
     body.tpl-m365 table.ph th { background:var(--navy); color:#fff; font-size:13px; font-weight:700; padding:11px 10px; border:none; letter-spacing:.1px; }
@@ -457,6 +457,7 @@ export async function previewPenawaran(rows, meta, opts) {
 // Render HTML ke PNG tajam (scale hingga 3x) lewat iframe tersembunyi — untuk dikirim lewat WhatsApp.
 export async function htmlKePng(html, lebar, selector = ".pdf-container") {
   const { default: html2canvas } = await import("html2canvas");
+  await Promise.race([pasangFontKanvas(), new Promise((r) => setTimeout(r, 6000))]);
   const fr = document.createElement("iframe");
   fr.setAttribute("aria-hidden", "true");
   fr.style.cssText = `position:fixed;left:-99999px;top:0;width:${lebar}px;height:900px;border:0`;

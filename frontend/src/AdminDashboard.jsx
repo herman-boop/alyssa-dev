@@ -44,6 +44,7 @@ import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager, HistKosong, HistMemuat } from "./HistoriUi";
 import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contact, CopyCheck, Diff, Download, FileChartColumn, FileText, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Mail, MessageCircle, Package, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RotateCw, Route, ScanSearch, Search, Settings, Ship, SlidersHorizontal, Stamp, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet } from "lucide-react";
 import DokModal from "./DokModal";
+import { fakturHtml } from "./fakturHtml";
 import { dokUnduhXlsx, tgl as tglDok } from "./dokumen";
 import { modelRekapInvoice } from "./modelLaporan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
@@ -1369,7 +1370,6 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
   const [noInvoiceManual, setNoInvoiceManual] = useState("");
   const [rows, setRows] = useState([{ ket: "", qty: "1", harga: "" }]);
   const [saving, setSaving] = useState(false);
-  const [tplF, setTplF] = useFakturTpl();
   const [bankF, setBankF] = useState("bca");
   const [imgBusy, setImgBusy] = useState(false);
   const [showBulk, setShowBulk] = useState(false);
@@ -1406,7 +1406,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
       qty: hargaNum(r.qty) || 1, harga: hargaNum(r.harga),
     }));
     const extra = { tipe: "asuransi", po_customer: poCust.trim(), jatuhTempo, tanggalInvoice, pesan,
-      ttdNama, ttdJabatan, customer_nama: billTo.trim(), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
+      ttdNama, ttdJabatan, customer_nama: billTo.trim(), no_invoice: noInvoiceManual.trim() || undefined, bank: bankF };
     return { lines, extra };
   };
   const check = () => {
@@ -1545,7 +1545,7 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, fontSize: 15 }}><span>Total Tagihan</span><b>{fRp(total)}</b></div>
           </div>
         </div>
-        <FakturTplBar tpl={tplF} setTpl={setTplF} bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} />
+        <FakturTplBar bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} />
         <div className="adm-modal-foot">
           <button className="adm-btn adm-btn-ghost" onClick={onClose}>Batal</button>
           <button className="adm-btn adm-btn-green" disabled={saving} onClick={doSave} data-testid="adm-invasr-save">💾 Simpan</button>
@@ -4124,7 +4124,6 @@ function BonusModal({ tripId, order, headers, onClose, onSave }) {
    INVOICE MODAL
 ════════════════════════════════════════ */
 function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
-  const [tplF, setTplF] = useFakturTpl();
   const [bankF, setBankF] = useState("bca");
   const [imgBusy, setImgBusy] = useState(false);
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -4222,7 +4221,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
       const nm = String(r.tambahNama || "").trim() || "Biaya Tambahan";
       return [utama, { nama: nm, ket: `+ ${nm} — ${unitNama(u)}`, qty: 1, harga: tambahRow(r), customer_po_number: null, tambahan: true }];
     });
-  const buildExtra = () => ({ jatuhTempo, tanggalInvoice, no_po_pelanggan: noPoPelanggan.trim() || undefined, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF });
+  const buildExtra = () => ({ jatuhTempo, tanggalInvoice, no_po_pelanggan: noPoPelanggan.trim() || undefined, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, no_invoice: noInvoiceManual.trim() || undefined, bank: bankF });
   const markInvoiced = () => {
     const ids = rows.filter((r) => r.checked && hargaNum(r.harga) > 0 && r.unit_id !== "legacy" && r.unit_id !== "cargo").map((r) => r.unit_id);
     if (ids.length && headers) axios.post(`${API}/admin/orders/${order.order_id}/units/mark-invoiced`, { unit_ids: ids }, { headers }).catch(() => {});
@@ -4417,7 +4416,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
             </div>
           )}
         </div>
-        <FakturTplBar tpl={tplF} setTpl={setTplF} bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={checkedCount === 0} />
+        <FakturTplBar bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={checkedCount === 0} />
         <div className="adm-modal-foot">
           <button className="adm-btn adm-btn-ghost" onClick={onClose}>Batal</button>
           <button className="adm-btn adm-btn-green" onClick={saveOnly} disabled={checkedCount === 0 || saving} data-testid="adm-invoice-save">
@@ -6656,19 +6655,7 @@ function ketRapi(ket) {
   const rkp = rk.length > 7 ? rk.slice(-7) : rk;
   return `${m[1].trim()}${rkp ? ` | ${rkp}` : ""} (${m[2].trim()})`;
 }
-// Pilihan template faktur: "original" (desain lama, tidak diubah) | "corporate" (Corporate Signature).
-// Disimpan di meta faktur (extra.template) → cetak ulang dari Histori memakai template yang sama.
-const FAKTUR_TPL_KEY = "aal_faktur_tpl_v1";
-const FAKTUR_TEMPLATES = [
-  { value: "original", label: "Original" },
-  { value: "corporate", label: "Corporate Signature" },
-];
-function useFakturTpl() {
-  const [t, setT] = useState(() => { try { return localStorage.getItem(FAKTUR_TPL_KEY) === "corporate" ? "corporate" : "original"; } catch { return "original"; } });
-  const set = (v) => { setT(v); try { localStorage.setItem(FAKTUR_TPL_KEY, v); } catch {} };
-  return [t, set];
-}
-function FakturTplBar({ tpl, setTpl, bank, setBank, onPreview, onImage, busy, disabled }) {
+function FakturTplBar({ bank, setBank, onPreview, onImage, busy, disabled }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 16px", borderTop: "1px solid var(--border, #30363d)" }} data-testid="faktur-tplbar">
       {setBank ? (<>
@@ -6677,10 +6664,6 @@ function FakturTplBar({ tpl, setTpl, bank, setBank, onPreview, onImage, busy, di
           {Object.values(DOC_BANKS).map((b) => <option key={b.key} value={b.key}>{b.name} · {b.norek} (Cab. {b.cabang})</option>)}
         </select>
       </>) : null}
-      <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-3)" }}>Template Faktur</label>
-      <select className="adm-input" style={{ width: "auto", minWidth: 170 }} value={tpl} onChange={(e) => setTpl(e.target.value)} data-testid="faktur-template">
-        {FAKTUR_TEMPLATES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-      </select>
       <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled} onClick={onPreview} data-testid="faktur-preview">👁️ Preview</button>
       <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled || busy} onClick={onImage} data-testid="faktur-gambar">{busy ? "Membuat gambar…" : "🖼️ Simpan Gambar (WhatsApp)"}</button>
     </div>
@@ -6724,10 +6707,9 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   opt = opt || {};
   extra = extra || {};
   lines = normInvoiceLines(lines);
-  const { jatuhTempo, pesan, ttdNama, ttdJabatan, taxInclusive, withPph23 } = extra;
+  const { pesan, taxInclusive, withPph23 } = extra;
   // Pesan/Catatan tampil sebagai poin (satu baris = satu poin), seperti Keterangan di penawaran. Penanda ketikan manual (-, •, *, 1.) dibuang karena sudah diberi bullet.
   const pesanItems = String(pesan || "").split(/\n+/).map((x) => x.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/, "").trim()).filter(Boolean);
-  const pesanHtml = pesanItems.length ? `<div class="pesan-poin"><b>Pesan:</b><ul>${pesanItems.map((x) => `<li>${String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</li>`).join("")}</ul></div>` : "";
   // No. PO Pelanggan di header: isian khusus > PO Customer (invoice asuransi) > PO per unit (unik, digabung koma)
   const poHeader = String(extra.no_po_pelanggan || "").trim()
     || (extra.tipe === "asuransi" ? String(extra.po_customer || "").trim() : "")
@@ -6742,342 +6724,19 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   // Asuransi (nilai pertanggungan × rate%, per baris) — DI LUAR PPN & PPh, ditambahkan ke total.
   const insRate = insRateOf(extra);
   const premiOf = (l) => insPremiLine(l, insRate);
-  const perRowIns = lines.some((l) => premiOf(l) > 0);
   const premi = lines.reduce((s, l) => s + premiOf(l), 0);
   const insBase = lines.reduce((s, l) => s + (premiOf(l) > 0 ? Number(l.ins_nilai) || 0 : 0), 0);
   const total = (taxInclusive ? subtotal : subtotal + ppn) - pph23 + premi;
-  const fRp = (n) => n.toLocaleString("id-ID") + ",00";
   // Pembayaran customer yang sudah diterima (rincian) → faktur nampilin sisa tagihan.
   // Tanpa pembayaran, tampilan faktur sama persis seperti sebelumnya.
   const pays = (Array.isArray(extra.payments) ? extra.payments : []).filter((p) => (Number(p.amount) || 0) > 0);
-  const hasPay = pays.length > 0;
   const diterima = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const sisa = total - diterima;
-  const sisaLabel = sisa < 0 ? "Kelebihan Bayar" : sisa === 0 ? "Sisa Tagihan — LUNAS" : "Sisa Tagihan";
-  const escH = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const fmtTgl = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.split("-"); return `${d}-${m}-${y}`; };
   const todayIso = new Date().toISOString().slice(0, 10);
-  const tgl = fmtTgl(extra.tanggalInvoice || todayIso); // pakai tanggal input (biar bisa samain dgn tgl pajak), fallback hari ini
   const noInvoice = extra.no_invoice || (opt.preview ? "(otomatis saat dicetak)" : await nextDocNo("invoice", "INV", { pelanggan: extra.customer_nama })); // nomor auto-increment per pelanggan (preview tidak mengambil nomor)
 
-  // ── Template "Corporate Signature": header lama (logo, nama PT, FAKTUR / INVOICE, alamat, telp, NPWP, garis) + bagian bawah gaya baru ──
-  const tplCorp = extra.template === "corporate";
-  const bankDoc = docBank(extra.bank);       // rekening pembayaran yang dipilih (BCA / BRI); default BCA
-  const pvCss = `.pv-bar { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 14px; background:#0F2A5C; color:#fff; font:600 13px Arial,sans-serif; }
-    .pv-bar button { font:inherit; font-weight:800; padding:7px 14px; border:none; border-radius:8px; background:#fff; color:#0F2A5C; cursor:pointer; }
-    @media print { .pv-bar { display:none; } }`;
-  const pvBar = opt.preview ? `<div class="pv-bar"><span>Preview — ${tplCorp ? "Corporate Signature" : "Original"} · nomor faktur diberikan saat dicetak</span><button onclick="window.print()">🖨️ Cetak / Simpan PDF</button></div>` : "";
-  const corpHtml = tplCorp ? (() => {
-    const poOfL = (l) => (l.customer_po_number ?? l.po ?? "").toString().trim();
-    const poList = [...new Set(lines.map(poOfL).filter(Boolean))];
-    const poTxt = String(extra.no_po_pelanggan || "").trim() || (extra.tipe === "asuransi" ? (extra.po_customer || "") : poList.join(", "));
-    const withPOc = lines.filter((l) => poOfL(l)).length;
-    const col2 = withPOc === lines.length ? "No. PO" : withPOc === 0 ? "Nama Barang" : "Referensi";
-    const cell2 = (l) => poOfL(l) || (l.nama || "Jasa Pengiriman");
-    const thS = (w, c, t) => `<th class="${c}"${w ? ` style="width:${w}px"` : ""}>${t}</th>`;
-    const nL = lines.length, cmp = nL >= 4;
-    const lvl = nL >= 15 ? 3 : nL >= 9 ? 2 : nL >= 8 ? 1 : 0;   // 0 = paling lega; tiap tingkat diukur muat 1 halaman A4 (1-17 unit)
-    const tight = lvl >= 2, tiny = lvl >= 3;   // faktur banyak unit dipadatkan supaya tetap 1 halaman (tanda tangan tidak lompat ke halaman 2)
-    const tdPad = !cmp ? 12 : [8, 5, 3, 2][lvl], tdFs = !cmp ? 12.5 : [11.5, 11, 10, 9.5][lvl];
-    const payHtml = `<div class="cs-pay">
-      ${bankDoc.logo ? `<img class="bank-logo" src="${bankDoc.logo}" alt="${bankDoc.name}" />` : `<div class="bank">${bankDoc.name}</div>`}
-      <div><div class="no">${bankDoc.norek}</div><div class="an">Cabang ${bankDoc.cabang} &middot; a.n. ${bankDoc.an}</div></div>
-    </div>`;
-    const signHtml = `<div class="cs-sign"><div class="cell">
-      <div class="lbl">Hormat Kami,</div>
-      <div class="stamp ${stempel ? "" : "empty"}">${stempel ? `<img src="${stempel}" alt="stempel">` : ""}</div>
-      <div class="pt">PT. Alyssa Auto Logistik</div>
-      ${ttdNama ? `<div class="nm">( ${ttdNama} )</div>` : ""}
-      ${ttdJabatan ? `<div class="jb">${ttdJabatan}</div>` : ""}
-    </div></div>`;
-    const rowsHtml = lines.map((l, i) => `<tr>
-      <td class="c">${i + 1}</td>
-      <td class="b">${cell2(l)}</td>
-      <td>${ketRapi(l.ket) || "&nbsp;"}</td>
-      <td class="c">${l.qty || 1}</td>
-      <td class="r">${fRp(l.harga)}</td>
-      ${perRowIns ? `<td class="r">${premiOf(l) > 0 ? `${fRp(premiOf(l))}<div class="sm">Nilai Pertanggungan Rp ${fRp(Number(l.ins_nilai) || 0)}</div>` : "-"}</td>` : ""}
-      <td class="r b">${fRp((l.harga || 0) * (l.qty || 1))}</td>
-    </tr>`).join("");
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${noInvoice}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <style>
-    ${DOC_BASE_CSS}
-    @page { size: A4 portrait; margin: 12mm; }
-    html { text-rendering: geometricPrecision; }
-    body { font-family:'Inter', Arial, 'Helvetica Neue', Helvetica, sans-serif; font-size:13px; color:#1B2433; background:#fff; }
-    .doc-sheet { padding:0; max-width:186mm; margin:0 auto; }
-    .doc-title, .doc-brand-name { color:#000 !important; }
-    .cs-meta { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; margin:4px 0 ${cmp ? 12 : 22}px; }
-    .cs-bill .lbl { font-size:11px; font-weight:800; letter-spacing:.4px; text-transform:uppercase; color:#0F2A5C; margin-bottom:5px; }
-    .cs-bill .val { font-size:18px; font-weight:800; color:#0F2A5C; }
-    table.cs-mt { border-collapse:collapse; font-size:12.5px; }
-    table.cs-mt td { padding:2.5px 0; }
-    table.cs-mt td:first-child { color:#4A5568; padding-right:22px; white-space:nowrap; }
-    table.cs-mt td:last-child { font-weight:700; text-align:right; }
-    table.cs-it { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; border:1px solid #E3E7ED; border-radius:10px; overflow:hidden; margin-bottom:${cmp ? 12 : 20}px; }
-    table.cs-it thead { display:table-header-group; }
-    table.cs-it tr { break-inside:avoid; page-break-inside:avoid; }
-    table.cs-it th { background:#F3F5F8; color:#0F2A5C; font-weight:800; font-size:${cmp ? 11.5 : 12.5}px; text-align:left; padding:${cmp ? 7 : 11}px 8px; vertical-align:middle; }
-    table.cs-it td { padding:${tdPad}px ${cmp ? 6 : 8}px; font-size:${tdFs}px; border-top:1px solid #E3E7ED; vertical-align:top; overflow-wrap:anywhere; line-height:${cmp ? 1.3 : 1.4}; }
-    table.cs-it .c { text-align:center; padding-left:4px; padding-right:4px; } table.cs-it .r { text-align:right; } table.cs-it td.r { white-space:nowrap; overflow-wrap:normal; }
-    table.cs-it .b { font-weight:700; }
-    table.cs-it .sm { font-size:10.5px; font-style:italic; color:#4A5568; margin-top:2px; white-space:normal; font-weight:400; }
-    table.cs-it td .rk { white-space:${cmp ? 'normal' : 'nowrap'}; }
-    .cs-sum { display:flex; justify-content:space-between; gap:28px; margin-bottom:${cmp ? 10 : 22}px; break-inside:avoid; page-break-inside:avoid; }
-    .cs-note { flex:1; font-size:${cmp ? 11.5 : 12.5}px; line-height:${cmp ? 1.5 : 1.7}; }
-    .cs-note b { font-weight:800; } .cs-note i { font-style:italic; }
-    .cs-tot { width:310px; flex-shrink:0; }
-    .cs-tot .row { display:flex; justify-content:space-between; gap:12px; padding:${cmp ? 3 : 6}px 0; font-size:${cmp ? 12 : 13}px; }
-    .cs-tot .row span:last-child { font-weight:700; white-space:nowrap; }
-    .cs-tot .grand { border-top:1.5px solid #8A94A6; margin-top:6px; padding-top:${cmp ? 8 : 12}px; font-size:${cmp ? 16 : 18}px; font-weight:800; color:#0F2A5C; white-space:nowrap; }
-    .cs-tot .grand span:last-child { font-weight:800; }
-    .cs-tot .sisa { color:#0F2A5C; font-weight:800; border-top:1px solid #CBD2DC; margin-top:4px; padding-top:8px; font-size:15px; }
-    .cs-paytitle { font-size:12px; font-weight:800; color:#0F2A5C; margin:0 0 6px; text-transform:uppercase; letter-spacing:.4px; }
-    .cs-pay { display:flex; align-items:center; gap:16px; padding:${cmp ? 9 : 15}px 18px; background:#F3F5F8; border-radius:10px; margin:6px 0 ${cmp ? 10 : 24}px; break-inside:avoid; }
-    .cs-pay .bank-logo { height:32px; width:auto; border-radius:5px; display:block; flex-shrink:0; margin-right:4px; } .cs-bot .cs-pay .bank-logo { height:28px; }
-    .cs-pay .bank { font-weight:900; font-style:italic; font-size:28px; color:#1565C0; padding-right:16px; border-right:2px solid #C9973A; line-height:1.1; }
-    .cs-pay .no { font-size:21px; font-weight:800; letter-spacing:.5px; color:#1B2433; }
-    .cs-pay .an { font-size:13px; color:#1B2433; margin-top:2px; }
-    .cs-bot { display:flex; align-items:flex-end; gap:18px; break-inside:avoid; page-break-inside:avoid; } .cs-bot .cs-pay { flex:1; min-width:0; margin-bottom:10px; padding:10px 12px; gap:12px; } .cs-bot .cs-pay .bank { font-size:24px; padding-right:12px; } .cs-bot .cs-pay .no { font-size:16px; } .cs-bot .cs-pay .an { font-size:10.5px; } .cs-bot .cs-sign { flex:0 0 auto; margin-top:0; } .cs-bot .cs-sign .cell { width:230px; }
-    .cs-sign { display:flex; justify-content:flex-end; margin-top:${cmp ? 4 : 12}px; break-inside:avoid; page-break-inside:avoid; }
-    .cs-sign .cell { width:270px; text-align:center; }
-    .cs-sign .lbl { font-size:13.5px; margin-bottom:6px; }
-    .cs-sign .stamp { min-height:${cmp ? 54 : 70}px; display:flex; align-items:center; justify-content:center; margin-bottom:2px; }
-    .cs-sign .stamp img { max-height:${cmp ? 82 : 110}px; max-width:240px; object-fit:contain; }
-    .cs-sign .stamp.empty { height:${cmp ? 44 : 60}px; }
-    .cs-sign .pt { font-size:14px; font-weight:800; } .cs-sign .nm { font-size:14px; font-weight:700; margin-top:2px; } .cs-sign .jb { font-size:12.5px; color:#4A5568; margin-top:2px; }
-    .cs-foot { display:flex; justify-content:space-between; gap:8px; padding-top:8px; margin-top:${cmp ? 12 : 26}px; border-top:2px solid #C9973A; font-size:11.5px; color:#1B2433; }
-    ${pvCss}
-    ${opt.forImage ? ".doc-sheet { max-width:none; width:751px; padding:24px; }" : ""}
-  </style></head><body>
-  ${pvBar}
-  <div class="doc-sheet">
-    ${docHeader({ docTitle: "FAKTUR / INVOICE", logoUrl: "/logo.png" })}
-    <div class="cs-meta">
-      <div class="cs-bill"><div class="lbl">Ditagihkan Kepada</div><div class="val">${extra.customer_nama || "&nbsp;"}</div></div>
-      <table class="cs-mt">
-        <tr><td>Faktur #</td><td>${noInvoice}</td></tr>
-        <tr><td>Tanggal</td><td>${tgl}</td></tr>
-        <tr><td>Jatuh Tempo</td><td>${fmtTgl(jatuhTempo)}</td></tr>
-        <tr><td>No. PO Customer</td><td>${escH(poTxt) || "—"}</td></tr>
-      </table>
-    </div>
-    <table class="cs-it">
-      <thead><tr>${thS(cmp ? 26 : 30, "c", "No")}${thS(cmp ? 80 : col2 === "Nama Barang" ? 108 : 96, "", col2)}${thS(0, "", "Keterangan")}${thS(cmp ? 30 : 40, "c", "Qty")}${thS(cmp ? 96 : 112, "r", "Harga Satuan (Rp)")}${perRowIns ? thS(cmp ? 112 : 128, "r", "Premi Asuransi (Rp)") : ""}${thS(cmp ? 96 : 112, "r", "Jumlah (Rp)")}</tr></thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>
-    <div class="cs-sum">
-      <div class="cs-note">
-        ${pesanHtml}
-        ${extra.tipe === "asuransi" ? `<div><b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.</div>` : `<div><b>Jumlah Unit:</b> ${lines.filter((l) => !l.tambahan).length}</div>`}
-        ${premi > 0 ? `<div><b>Asuransi:</b> premi ${insRate}% dari nilai pertanggungan Rp ${fRp(insBase)}, tidak dikenakan PPN.</div>` : ""}
-        <div><b>Terbilang${hasPay ? " (Sisa)" : ""}:</b> <i>${terbilangRupiah(hasPay ? Math.abs(sisa) : total)}</i></div>
-      </div>
-      <div class="cs-tot">
-        <div class="row"><span>${withTax && taxInclusive ? "DPP (Dasar Pengenaan Pajak)" : premi > 0 ? "Ongkos Pengiriman" : "Subtotal"}</span><span>Rp ${fRp(withTax && taxInclusive ? dpp : subtotal)}</span></div>
-        <div class="row"><span>PPN Logistik (1,1%)${withTax && taxInclusive ? " — termasuk" : ""}</span><span>${withTax ? "Rp " + fRp(ppn) : "—"}</span></div>
-        ${withPph23 ? `<div class="row"><span>Potongan PPh 23 (2%)</span><span>- Rp ${fRp(pph23)}</span></div>` : ""}
-        ${premi > 0 ? `<div class="row"><span>Premi Asuransi (${insRate}%)</span><span>Rp ${fRp(premi)}</span></div>` : ""}
-        <div class="row grand"><span>Total Tagihan</span><span>Rp ${fRp(total)}</span></div>
-        ${hasPay ? `<div class="row"><span>Pembayaran Diterima</span><span>- Rp ${fRp(diterima)}</span></div>
-        <div class="row sisa"><span>${sisa < 0 ? "Kelebihan Bayar" : "Sisa Tagihan"}</span><span>Rp ${fRp(Math.abs(sisa))}</span></div>` : ""}
-      </div>
-    </div>
-    ${hasPay ? `<div class="cs-paytitle">Rincian Pembayaran Diterima</div>
-    <table class="cs-it">
-      <thead><tr>${thS(30, "c", "No")}${thS(0, "", "Tanggal")}${thS(0, "", "Metode")}${thS(0, "", "Keterangan")}${thS(0, "r", "Jumlah (Rp)")}</tr></thead>
-      <tbody>${pays.map((p, i) => `<tr><td class="c">${i + 1}</td><td>${fmtTgl(p.tanggal)}</td><td>${escH(p.metode) || "&nbsp;"}</td><td>${escH(p.catatan) || "&nbsp;"}</td><td class="r">${fRp(Number(p.amount) || 0)}</td></tr>`).join("")}
-      <tr><td></td><td colspan="3" class="b">Total Diterima</td><td class="r b">${fRp(diterima)}</td></tr></tbody>
-    </table>` : ""}
-    ${cmp ? `<div class="cs-bot">${payHtml}${signHtml}</div>` : payHtml + signHtml}
-    <div class="cs-foot"><span>${noInvoice}</span><span>${DOC_BRAND.tagline}</span><span>PT Alyssa Auto Logistik</span></div>
-  </div>
-  ${opt.forImage || opt.preview ? "" : `<script>
-    Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ window.print(); });
-  <\/script>`}
-  </body></html>`;
-  })() : "";
-  const origHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${noInvoice}</title>
-  <style>
-    ${DOC_BASE_CSS}
-    /* ── Kualitas cetak A4 (setara invoice Mekari Jurnal / BCA Bisnis) ──
-       Teks 100% VEKTOR & selectable (bukan gambar/canvas/screenshot), font
-       native, TANPA transform:scale/zoom/filter → tetap tajam di zoom 400–800%
-       & di printer laser/inkjet. Override ini HANYA berlaku di dokumen invoice. */
-    @page { size: A4 portrait; margin: 12mm; }
-    html { print-color-adjust: exact; -webkit-print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-    .doc-sheet { padding: 0; max-width: 186mm; margin: 0 auto; }   /* 210mm − margin 12mm kiri/kanan = 186mm */
-    .doc-title { font-size: 23px; }                                 /* Judul Invoice 22–24px Bold */
-    /* Paksa HITAM PEKAT (menang atas cache/CSS lain) — judul & nama perusahaan
-       jangan biru lagi biar tajam di printer. */
-    .doc-title, .doc-brand-name { color: #000 !important; }
-    .doc-footer { font-size: 9px; }                                 /* Footer 9px */
-    .inv-meta-row { display:flex; justify-content:space-between; gap:24px; margin-bottom:16px; }
-    .inv-billto .lbl { font-size:9px; font-weight:700; text-transform:uppercase; color:${DOC_BRAND.muted}; letter-spacing:.5px; margin-bottom:4px; }
-    .inv-billto .val { font-size:14px; font-weight:800; color:${DOC_BRAND.ink}; }
-    .inv-meta-table { border-collapse:collapse; font-size:10px; }
-    .inv-meta-table td { padding:2.5px 0; }
-    .inv-meta-table td:first-child { color:${DOC_BRAND.muted}; padding-right:18px; white-space:nowrap; }
-    .inv-meta-table td:last-child { font-weight:700; text-align:right; }
-    .inv-total-bar { display:flex; justify-content:space-between; align-items:center; background:${DOC_BRAND.navyDeep}; color:#fff; padding:10px 16px; border-radius:6px; margin-bottom:18px; }
-    .inv-total-bar span:first-child { font-size:10.5px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; opacity:.85; }
-    .inv-total-bar span:last-child { font-size:19px; font-weight:900; }
-    table.inv-items { width:100%; border-collapse:collapse; margin-bottom:14px; table-layout:fixed; }   /* kolom angka lebar tetap → Keterangan dapat sisa; tabel tidak melebar keluar halaman */
-    table.inv-items thead { display:table-header-group; }
-    table.inv-items tr { break-inside:avoid; page-break-inside:avoid; }
-    table.inv-items th { text-align:left; font-size:10px; text-transform:uppercase; letter-spacing:.4px; color:${DOC_BRAND.muted}; font-weight:700; padding:7px 8px; border-bottom:1.5px solid ${DOC_BRAND.navy}; }
-    table.inv-items td { padding:${lines.length >= 8 ? 6 : 10}px 8px; font-size:10px; border-bottom:1px solid ${DOC_BRAND.line}; vertical-align:top; background:${DOC_BRAND.paperMist}; }
-    table.inv-items .num { text-align:right; }
-    /* unit + rute + rangka = 1 baris kalau muat. Kalau terlalu panjang, baris boleh patah di antara
-       unit/rute dan "Rangka" (angka rangka tidak pernah terpotong) — tabel TIDAK boleh melebar keluar halaman. */
-    table.inv-items td.ket1 { font-size:${lines.length >= 8 ? 9.5 : 10}px; }
-    table.inv-items td.ket1 .rk { white-space:nowrap; }
-    table.inv-items td.ket1 { overflow-wrap:anywhere; }
-    .inv-summary { display:flex; justify-content:space-between; gap:24px; margin-bottom:18px; }
-    .inv-note { flex:1; font-size:10px; color:${DOC_BRAND.muted}; line-height:1.7; }
-    .inv-note b { color:${DOC_BRAND.ink}; }
-    .pesan-poin { line-height:1.4; margin:0 0 4px; break-inside:avoid; page-break-inside:avoid; }
-    .pesan-poin ul { margin:2px 0 0; padding-left:16px; }
-    .pesan-poin li { margin:0 0 1px; padding-left:2px; }
-    .inv-terbilang { font-size:9px; font-style:italic; }           /* Terbilang 9px Italic */
-    .inv-totals-box { width:230px; }
-    .inv-totals-box .row { display:flex; justify-content:space-between; padding:5px 0; font-size:10.5px; color:${DOC_BRAND.muted}; }
-    .inv-totals-box .row.grand { border-top:1.5px solid ${DOC_BRAND.navy}; margin-top:4px; padding-top:8px; font-size:13px; font-weight:900; color:#000; }
-    .inv-totals-box .row.grand.sisa { margin-top:2px; border-top:1px solid ${DOC_BRAND.line}; }
-    .inv-pays-title { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; color:${DOC_BRAND.muted}; margin:2px 0 6px; }
-    table.inv-pays { margin-bottom:18px; }
-    table.inv-pays tr.inv-pays-sum td { background:#fff; border-bottom:1.5px solid ${DOC_BRAND.navy}; font-size:10.5px; }
-    .inv-pay-box { display:flex; align-items:center; gap:12px; padding:12px 16px; background:${DOC_BRAND.paperMist}; border-radius:8px; margin-bottom:20px; }
-    .inv-pay-logo { height:40px; width:auto; border-radius:6px; display:block; flex-shrink:0; }
-    .inv-pay-badge { width:40px; height:40px; border-radius:7px; background:${DOC_BRAND.navy}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:10px; flex-shrink:0; }
-    .inv-pay-num { font-size:14px; font-weight:900; letter-spacing:.5px; color:${DOC_BRAND.ink}; }
-    .inv-pay-name { font-size:10px; color:${DOC_BRAND.muted}; margin-top:1px; }
-    .inv-sign-row { display:flex; justify-content:flex-end; margin-top:${lines.length >= 8 ? 12 : 26}px; }
-    .inv-sign-cell { width:260px; text-align:center; position:relative; }
-    .inv-sign-lbl { font-size:10px; color:${DOC_BRAND.muted}; margin-bottom:6px; }
-    .inv-sign-stamp { min-height:78px; display:flex; align-items:center; justify-content:center; margin-bottom:2px; }
-    .inv-sign-stamp img { max-height:120px; max-width:240px; object-fit:contain; }
-    .inv-sign-stamp.empty { height:56px; }
-    ${lines.length >= 8 || hasPay ? `/* faktur panjang / ada rincian pembayaran: padatkan jarak supaya tetap muat 1 halaman A4 */
-    .inv-meta-row { margin-bottom:10px; } .inv-total-bar { padding:8px 16px; margin-bottom:10px; }
-    table.inv-items { margin-bottom:8px; } .inv-summary { margin-bottom:8px; }
-    table.inv-pays { margin-bottom:8px; } .inv-pay-box { padding:8px 14px; margin-bottom:8px; }
-    .inv-sign-row { margin-top:6px; } .inv-sign-stamp { min-height:60px; } .inv-sign-stamp img { max-height:84px; }
-    .inv-sign-stamp.empty { height:36px; } .inv-sign-lbl { margin-bottom:2px; }` : ""}
-    .inv-sign-pt { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; }
-    .inv-sign-name { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; margin-top:2px; }
-    .inv-sign-jab { font-size:9.5px; color:${DOC_BRAND.muted}; margin-top:2px; }
-    ${pvCss}
-    ${opt.forImage ? ".doc-sheet { max-width:none; width:751px; padding:24px; }" : ""}
-  </style></head><body>
-  ${pvBar}
-  <div class="doc-sheet">
-    ${docHeader({ docTitle: "FAKTUR / INVOICE", logoUrl: "/logo.png" })}
-    <div class="inv-meta-row">
-      <div class="inv-billto">
-        <div class="lbl">Ditagihkan Kepada</div>
-        <div class="val">${extra.customer_nama || "&nbsp;"}</div>
-      </div>
-      <table class="inv-meta-table">
-        <tr><td>Faktur #</td><td>${noInvoice}</td></tr>
-        <tr><td>Tanggal</td><td>${tgl}</td></tr>
-        <tr><td>Jatuh Tempo</td><td>${fmtTgl(jatuhTempo)}</td></tr>
-        <tr><td>No. PO Pelanggan</td><td>${escH(poHeader) || "—"}</td></tr>
-      </table>
-    </div>
-    <div class="inv-total-bar"><span>${hasPay ? sisaLabel : "Total Tagihan"}</span><span>Rp ${fRp(hasPay ? Math.abs(sisa) : total)}</span></div>
-    ${(() => {
-      // Kolom ke-2 otomatis dari ADA/TIDAK-nya No. PO per baris (tanpa mode Retail/Corporate):
-      //  - semua baris punya PO  → header "No. PO",   isi = nomor PO
-      //  - tidak ada yg punya PO → header "Nama Barang", isi = nama (Jasa Pengiriman)
-      //  - campuran              → header "Referensi", isi = PO kalau ada, kalau tidak "Jasa Pengiriman"
-      const poOf = (l) => { const v = (l.customer_po_number ?? l.po ?? "").toString().trim(); return v || ""; };
-      const withPO = lines.filter((l) => poOf(l)).length;
-      const col2 = withPO === lines.length ? "No. PO" : withPO === 0 ? "Nama Barang" : "Referensi";
-      const cell2 = (l) => poOf(l) || (l.nama || "Jasa Pengiriman");
-      return `<table class="inv-items">
-      <thead><tr><th style="width:26px">No</th><th style="width:78px">${col2}</th><th>Keterangan</th><th style="width:34px">Qty</th><th style="width:96px">Harga Satuan (Rp)</th>${perRowIns ? '<th style="width:100px">Premi Asuransi (Rp)</th>' : ""}<th style="width:96px">Jumlah (Rp)</th></tr></thead>
-      <tbody>
-        ${lines.map((l, i) => `
-        <tr>
-          <td class="num">${i + 1}</td>
-          <td>${cell2(l)}</td>
-          <td class="${/ \| /.test(ketRapi(l.ket)) ? "ket1" : ""}">${ketRapi(l.ket) || "&nbsp;"}</td>
-          <td class="num">${l.qty || 1}</td>
-          <td class="num">${fRp(l.harga)}</td>
-          ${perRowIns ? `<td class="num">${premiOf(l) > 0 ? fRp(premiOf(l)) : "-"}</td>` : ""}
-          <td class="num">${fRp((l.harga || 0) * (l.qty || 1))}</td>
-        </tr>`).join("")}
-      </tbody>
-    </table>`;
-    })()}
-    <div class="inv-summary">
-      <div class="inv-note">
-        ${pesanHtml}
-        ${extra.tipe === "asuransi"
-          ? `<b>Jenis:</b> Reimburse asuransi${withTax ? "" : ", tidak dikenakan PPN"}.<br>`
-          : `<b>Jumlah Unit:</b> ${lines.filter((l) => !l.tambahan).length}<br>`}
-        ${premi > 0 ? `<b>Asuransi:</b> premi ${insRate}% dari nilai pertanggungan Rp ${fRp(insBase)}, tidak dikenakan PPN.<br>` : ""}
-        <b>Terbilang${hasPay ? " (Sisa)" : ""}:</b> <i class="inv-terbilang">${terbilangRupiah(hasPay ? Math.abs(sisa) : total)}</i>
-      </div>
-      <div class="inv-totals-box">
-        <div class="row"><span>${withTax && taxInclusive ? "DPP (Dasar Pengenaan Pajak)" : premi > 0 ? "Ongkos Pengiriman" : "Subtotal"}</span><span>Rp ${fRp(withTax && taxInclusive ? dpp : subtotal)}</span></div>
-        <div class="row"><span>PPN Logistik (1.1%)${withTax && taxInclusive ? " — termasuk" : ""}</span><span>${withTax ? "Rp " + fRp(ppn) : "—"}</span></div>
-        ${withPph23 ? `<div class="row"><span>Potongan PPh 23 (2%)</span><span>- Rp ${fRp(pph23)}</span></div>` : ""}
-        ${premi > 0 ? `<div class="row" style="border-top:1px dashed #cbd5e1;margin-top:6px;padding-top:6px"><span>Premi Asuransi (${insRate}%) <i style="font-size:10px;color:#64748b">— tanpa PPN</i></span><span>Rp ${fRp(premi)}</span></div>` : ""}
-        <div class="row grand"><span>TOTAL TAGIHAN</span><span>Rp ${fRp(total)}</span></div>
-        ${hasPay ? `<div class="row"><span>Pembayaran Diterima</span><span>- Rp ${fRp(diterima)}</span></div>
-        <div class="row grand sisa"><span>${sisa < 0 ? "KELEBIHAN BAYAR" : "SISA TAGIHAN"}</span><span>Rp ${fRp(Math.abs(sisa))}</span></div>` : ""}
-      </div>
-    </div>
-    ${hasPay ? `<div class="inv-pays-title">Rincian Pembayaran Diterima</div>
-    <table class="inv-items inv-pays">
-      <thead><tr><th style="width:26px">No</th><th>Tanggal</th><th>Metode</th><th>Keterangan</th><th>Jumlah (Rp)</th></tr></thead>
-      <tbody>
-        ${pays.map((p, i) => `
-        <tr>
-          <td class="num">${i + 1}</td>
-          <td>${fmtTgl(p.tanggal)}</td>
-          <td>${escH(p.metode) || "&nbsp;"}</td>
-          <td>${escH(p.catatan) || "&nbsp;"}</td>
-          <td class="num">${fRp(Number(p.amount) || 0)}</td>
-        </tr>`).join("")}
-        <tr class="inv-pays-sum"><td></td><td colspan="3"><b>Total Diterima</b></td><td class="num"><b>${fRp(diterima)}</b></td></tr>
-      </tbody>
-    </table>` : ""}
-    <div class="inv-pay-box">
-      ${bankDoc.logo ? `<img class="inv-pay-logo" src="${bankDoc.logo}" alt="${bankDoc.name}" />` : `<div class="inv-pay-badge" style="background:${bankDoc.warna}">${bankDoc.name}</div>`}
-      <div>
-        <div class="inv-pay-num">${bankDoc.norek}</div>
-        <div class="inv-pay-name">Cabang ${bankDoc.cabang} &middot; a.n. ${bankDoc.an}</div>
-      </div>
-    </div>
-    <div class="inv-sign-row">
-      <div class="inv-sign-cell">
-        <div class="inv-sign-lbl">Hormat Kami,</div>
-        <div class="inv-sign-stamp ${stempel ? "" : "empty"}">${stempel ? `<img src="${stempel}" alt="stempel">` : ""}</div>
-        <div class="inv-sign-pt">PT. Alyssa Auto Logistik</div>
-        ${ttdNama ? `<div class="inv-sign-name">( ${ttdNama} )</div>` : ""}
-        ${ttdJabatan ? `<div class="inv-sign-jab">${ttdJabatan}</div>` : ""}
-      </div>
-    </div>
-    ${docFooter({ docNo: `Faktur ${noInvoice}` })}
-  </div>
-  ${opt.forImage ? "" : `<script>
-    /* Cetak/PDF: kalau isinya sedikit melebihi 1 halaman A4, kecilkan (zoom) supaya muat 1 halaman — paling kecil 70%.
-       Faktur yang memang panjang (banyak unit) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (186 mm). */
-    function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
-      var bar = document.querySelector('.pv-bar'), bd = bar ? bar.style.display : ''; if (bar) bar.style.display = 'none';
-      var os = c.getAttribute('style'); c.style.width = '186mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
-      var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (bar) bar.style.display = bd;
-      var z = (273 * 96 / 25.4 - 24) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
-    window.addEventListener('beforeprint', aalFit);
-  <\/script>`}
-  ${opt.forImage || opt.preview ? "" : `<script>window.onload=()=>window.print()<\/script>`}
-  </body></html>`;
-  const html = tplCorp ? corpHtml : origHtml;
+  const html = fakturHtml({ lines, noInvoice, extra, withTax, termasuk: !!(withTax && taxInclusive), subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa,
+    stempel, bank: docBank(extra.bank), ket: ketRapi, pesan: pesanItems, noPo: poHeader, tanggal: extra.tanggalInvoice || todayIso, opt });
   return { html, noInvoice, contW: 751 };
 }
 
@@ -7854,7 +7513,6 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
   const fRp = (n) => "Rp " + n.toLocaleString("id-ID");
 
   const [saving, setSaving] = useState(false);
-  const [tplF, setTplF] = useFakturTpl();
   const [bankF, setBankF] = useState("bca");
   const [imgBusy, setImgBusy] = useState(false);
   // Simpan arsip + tandai unit diinvoice + tutup. Dipakai baik saat Cetak maupun Simpan.
@@ -7878,7 +7536,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
         ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) }));
     const orderIds = Array.from(new Set(rows.map((r) => r.order_id).filter(Boolean)));
     const cust = billTo.trim() || (customers.length === 1 ? customers[0] : `${customers.length} customer`);
-    const extra = { jatuhTempo, tanggalInvoice, no_po_pelanggan: noPoPelanggan.trim() || undefined, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, customer_nama: cust, order_id: orderIds.join(", "), no_invoice: noInvoiceManual.trim() || undefined, template: tplF, bank: bankF };
+    const extra = { jatuhTempo, tanggalInvoice, no_po_pelanggan: noPoPelanggan.trim() || undefined, pesan, ttdNama, ttdJabatan, stempel, taxInclusive, withPph23, insRate: rateNum, customer_nama: cust, order_id: orderIds.join(", "), no_invoice: noInvoiceManual.trim() || undefined, bank: bankF };
     return { lines, orderIds, cust, extra };
   };
   const doPrint = async () => {
@@ -8037,7 +7695,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
             </div>
           )}
         </div>
-        <FakturTplBar tpl={tplF} setTpl={setTplF} bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={okCount === 0} />
+        <FakturTplBar bank={bankF} setBank={setBankF} onPreview={doPreview} onImage={doImage} busy={imgBusy} disabled={okCount === 0} />
         <div className="adm-modal-foot">
           <button className="adm-btn adm-btn-ghost" onClick={onClose}>Batal</button>
           <button className="adm-btn adm-btn-green" onClick={doSave} disabled={okCount === 0 || saving} data-testid="adm-invgab-save">{saving ? "Menyimpan…" : "💾 Simpan"}</button>
