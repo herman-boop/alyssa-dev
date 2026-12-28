@@ -3,6 +3,12 @@ project_biaya.py — PROJECT: catat nilai kontrak + seluruh biaya satu project u
 mengukur margin. TERISOLASI: koleksi `projects` sendiri, tidak menyentuh order,
 trip, supplier, Kas & Bank, maupun Laba Rugi (tidak ada hitung ganda).
 
+Satu project = satu grup: boleh berisi banyak unit (mis. 9 ekskavator), tiap unit
+punya tagihan + HPP sendiri; ada juga biaya bersama grup (mis. kapal borongan).
+Pajak mengikuti rumus invoice: PPN 1,1% (opsi, harga bisa sudah termasuk PPN),
+PPh 23 = 2% dari DPP. Angka pajak di sini ESTIMASI untuk menghitung margin;
+faktur pajak tetap diterbitkan tim pajak.
+
 Fungsi murni (tanpa DB) di atas, akses DB di bawah.
 Hapus = soft (`voided`), tidak ada hard-delete.
 """
@@ -87,27 +93,79 @@ def bersihkan_biaya(kategori, rows):
             label = _s(r.get("label"), 80) or "Biaya Lain-lain"
         else:
             label = label_jenis(kategori, jenis)
-        if amount == 0 and not ket and not _s(r.get("label"), 80):
+        supplier = _s(r.get("supplier"), 150)
+        if amount == 0 and not ket and not _s(r.get("label"), 80) and not supplier:
             continue
         out.append({
             "id": _s(r.get("id"), 40) or uuid.uuid4().hex[:12],
             "jenis": jenis, "label": label, "amount": amount, "keterangan": ket,
+            "supplier": supplier, "supplier_id": _s(r.get("supplier_id"), 60) if supplier else "",
         })
     return out
 
 
+PPN_RATE = 0.011
+PPH23_RATE = 0.02
+MAX_UNIT = 200
+
+
+def _pajak(subtotal, ppn, termasuk, pph23):
+    """Rumus sama dengan invoice (AdminDashboard): DPP, PPN, PPh 23, total tagihan, diterima."""
+    dpp = round(subtotal / (1 + PPN_RATE)) if (ppn and termasuk) else subtotal
+    ppn_amt = 0 if not ppn else (subtotal - dpp if termasuk else round(subtotal * PPN_RATE))
+    pph = round(dpp * PPH23_RATE) if pph23 else 0
+    total_tagihan = subtotal if (ppn and termasuk) or not ppn else subtotal + ppn_amt
+    return {"dpp": dpp, "ppn": ppn_amt, "pph23": pph,
+            "total_tagihan": total_tagihan, "diterima": total_tagihan - pph}
+
+
 def hitung(p):
-    """Ringkasan angka satu project: total biaya, margin Rp, margin %."""
-    nilai = _int(p.get("nilai_kontrak"))
-    total = sum(_int(b.get("amount")) for b in (p.get("biaya") or []))
-    margin = nilai - total
-    pct = round(margin * 100.0 / nilai, 1) if nilai > 0 else None
+    """Ringkasan angka satu project (grup): tagihan, pajak, total HPP, margin Rp dan %."""
+    units = p.get("unit") or []
+    ppn, termasuk, pph23 = bool(p.get("ppn")), p.get("ppn_termasuk", True) is not False, bool(p.get("pph23"))
+    biaya_bersama = sum(_int(b.get("amount")) for b in (p.get("biaya") or []))
+    if units:
+        subtotal = sum(_int(u.get("harga")) for u in units)
+    else:
+        subtotal = _int(p.get("nilai_kontrak"))
+    hpp_unit = sum(_int(b.get("amount")) for u in units for b in (u.get("biaya") or []))
+    total_hpp = hpp_unit + biaya_bersama
+    paj = _pajak(subtotal, ppn, termasuk, pph23)
+    margin = paj["dpp"] - total_hpp
+    pct = round(margin * 100.0 / paj["dpp"], 1) if paj["dpp"] > 0 else None
     per_jenis = {}
-    for b in (p.get("biaya") or []):
+    for b in list(p.get("biaya") or []) + [b for u in units for b in (u.get("biaya") or [])]:
         k = b.get("label") or b.get("jenis") or "-"
         per_jenis[k] = per_jenis.get(k, 0) + _int(b.get("amount"))
-    return {"nilai_kontrak": nilai, "total_biaya": total, "margin": margin,
-            "margin_pct": pct, "per_jenis": per_jenis}
+    per_supplier = {}
+    for b in list(p.get("biaya") or []) + [b for u in units for b in (u.get("biaya") or [])]:
+        k = (b.get("supplier") or "").strip() or ""
+        per_supplier[k] = per_supplier.get(k, 0) + _int(b.get("amount"))
+    rows = []
+    for u in units:
+        h = _int(u.get("harga"))
+        d = _pajak(h, ppn, termasuk, pph23)["dpp"]
+        c = sum(_int(b.get("amount")) for b in (u.get("biaya") or []))
+        rows.append({"id": u.get("id"), "harga": h, "dpp": d, "biaya": c, "margin": d - c,
+                     "margin_pct": round((d - c) * 100.0 / d, 1) if d > 0 else None})
+    return {"nilai_kontrak": subtotal, "total_biaya": total_hpp, "margin": margin, "margin_pct": pct,
+            "per_jenis": per_jenis, "per_supplier": per_supplier, "hpp_unit": hpp_unit, "hpp_bersama": biaya_bersama,
+            "jumlah_unit": len(units), "unit": rows, **paj}
+
+
+def bersihkan_unit(kategori, rows):
+    out = []
+    for i, u in enumerate((rows or [])[:MAX_UNIT]):
+        if not isinstance(u, dict):
+            continue
+        out.append({
+            "id": _s(u.get("id"), 40) or uuid.uuid4().hex[:12],
+            "nama": _s(u.get("nama"), 100) or f"Unit {i + 1}",
+            "keterangan": _s(u.get("keterangan"), 150),
+            "harga": _int(u.get("harga")),
+            "biaya": bersihkan_biaya(kategori, u.get("biaya")),
+        })
+    return out
 
 
 def normalisasi(payload, lama=None):
@@ -135,7 +193,11 @@ def normalisasi(payload, lama=None):
         "tujuan": _s(p.get("tujuan"), 100),
         "catatan": _s(p.get("catatan"), 600),
         "nilai_kontrak": _int(p.get("nilai_kontrak")),
-        "biaya": bersihkan_biaya(kategori, p.get("biaya")),
+        "biaya": bersihkan_biaya(kategori, p.get("biaya")),       # biaya bersama grup (mis. kapal borongan)
+        "unit": bersihkan_unit(kategori, p.get("unit")),
+        "ppn": bool(p.get("ppn")),
+        "ppn_termasuk": p.get("ppn_termasuk", True) is not False,
+        "pph23": bool(p.get("pph23")),
     }
 
 

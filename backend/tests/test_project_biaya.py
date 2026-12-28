@@ -68,3 +68,63 @@ def test_validasi(client):
 
 def test_project_data_keuangan():
     assert app_users.is_finance("/admin/projects") and app_users.is_finance("/admin/projects/PRJ-1")
+
+
+def _grup9(**flag):
+    unit = [{"nama": f"PC200 #{i}", "keterangan": f"EXC-{i}", "harga": 20_000_000,
+             "biaya": [{"jenis": "lowbed", "amount": 12_000_000}]} for i in range(1, 10)]
+    return {"nama": "9 Excavator", "kategori": "alat_berat", "unit": unit,
+            "biaya": [{"jenis": "kapal", "amount": 20_000_000}], **flag}
+
+
+def test_grup_unit_tanpa_pajak():
+    h = pb.hitung(pb.normalisasi(_grup9()))
+    # tagihan 9 x 20 jt = 180 jt; HPP unit 9 x 12 jt = 108 jt + kapal bersama 20 jt = 128 jt
+    assert (h["nilai_kontrak"], h["hpp_unit"], h["hpp_bersama"], h["total_biaya"]) == (180_000_000, 108_000_000, 20_000_000, 128_000_000)
+    assert (h["dpp"], h["ppn"], h["pph23"], h["margin"], h["margin_pct"]) == (180_000_000, 0, 0, 52_000_000, 28.9)
+    assert h["jumlah_unit"] == 9 and h["unit"][0]["margin"] == 8_000_000   # per unit: 20 jt - 12 jt
+
+
+def test_pajak_harga_sudah_termasuk_ppn_dan_pph23():
+    # DPP = 180.000.000 / 1,011 = 178.041.543 ; PPN = 1.958.457 ; PPh 23 = 2% x DPP = 3.560.831
+    h = pb.hitung(pb.normalisasi(_grup9(ppn=True, ppn_termasuk=True, pph23=True)))
+    assert (h["dpp"], h["ppn"], h["pph23"]) == (178_041_543, 1_958_457, 3_560_831)
+    assert h["total_tagihan"] == 180_000_000 and h["diterima"] == 180_000_000 - 3_560_831
+    assert h["margin"] == 178_041_543 - 128_000_000      # margin dari DPP, PPN bukan pendapatan
+
+
+def test_pajak_ppn_belum_termasuk():
+    h = pb.hitung(pb.normalisasi(_grup9(ppn=True, ppn_termasuk=False)))
+    assert (h["dpp"], h["ppn"], h["total_tagihan"]) == (180_000_000, 1_980_000, 181_980_000)
+    assert h["margin"] == 52_000_000
+
+
+def test_unit_dibatasi_dan_kompatibel_tanpa_unit():
+    banyak = pb.normalisasi({"nama": "x", "unit": [{"harga": 1}] * 500})
+    assert len(banyak["unit"]) == pb.MAX_UNIT and banyak["unit"][0]["nama"] == "Unit 1"
+    lama = pb.hitung(pb.normalisasi({"nama": "x", "nilai_kontrak": 100, "biaya": [{"jenis": "kapal", "amount": 40}]}))
+    assert (lama["margin"], lama["jumlah_unit"], lama["unit"]) == (60, 0, [])
+
+
+def test_simpan_grup_lewat_api(client):
+    r = client.post("/api/admin/projects", json=_grup9(pelanggan="ANDALAN", ppn=True, pph23=True))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["hitung"]["jumlah_unit"] == 9 and d["hitung"]["pph23"] == 3_560_831 and d["pph23"] is True
+    d["unit"].pop()
+    u = client.put(f"/api/admin/projects/{d['id']}", json=d).json()
+    assert u["hitung"]["jumlah_unit"] == 8 and u["hitung"]["nilai_kontrak"] == 160_000_000
+
+
+def test_supplier_per_biaya_dan_rincian():
+    p = pb.normalisasi({"nama": "x", "kategori": "alat_berat",
+        "biaya": [{"jenis": "kapal", "amount": 20_000_000, "supplier": "PT SABAH", "supplier_id": "sup-1"}],
+        "unit": [{"harga": 50, "biaya": [{"jenis": "lowbed", "amount": 12_000_000, "supplier": "PT LOWBED JAYA"},
+                                          {"jenis": "dolly", "amount": 3_000_000}]},
+                 {"harga": 50, "biaya": [{"jenis": "lowbed", "amount": 12_000_000, "supplier": "PT LOWBED JAYA"}]}]})
+    assert p["biaya"][0]["supplier"] == "PT SABAH" and p["biaya"][0]["supplier_id"] == "sup-1"
+    assert p["unit"][1]["biaya"][0]["supplier_id"] == ""          # tanpa id: ketik bebas, tetap tersimpan
+    h = pb.hitung(p)
+    assert h["per_supplier"] == {"PT SABAH": 20_000_000, "PT LOWBED JAYA": 24_000_000, "": 3_000_000}
+    # supplier tanpa nominal tetap disimpan (baris belum lengkap tidak hilang diam-diam)
+    assert pb.bersihkan_biaya("alat_berat", [{"jenis": "kapal", "supplier": "PT SABAH"}])[0]["supplier"] == "PT SABAH"
