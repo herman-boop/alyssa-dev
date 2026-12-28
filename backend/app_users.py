@@ -344,7 +344,7 @@ async def delete_user(db, user_id):
 # ───────────── Tahap 2: hak akses per peran + saklar "wajib login akun" ─────────────
 # Path dinilai relatif terhadap /api. Keuangan = semua yang menyangkut uang/dokumen tagihan.
 FINANCE_PREFIXES = (
-    "/admin/kas", "/admin/expenses", "/admin/expense-categories", "/admin/payouts",
+    "/admin/kas", "/admin/projects", "/admin/expenses", "/admin/expense-categories", "/admin/payouts",
     "/admin/payout-logs", "/admin/driver-incentives", "/admin/finance", "/admin/rekap-penagihan",
     "/admin/doc-history", "/admin/doc-stempel", "/admin/doc-duplikat", "/admin/selisih", "/admin/kompensasi", "/admin/rekon", "/admin/reports", "/admin/supplier-audit",
     "/vendor-mobile",
