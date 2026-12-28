@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import axios from "axios";
 import { DOC_ENTITIES } from "./docTheme";
-import { buatPdfProject, buatXlsxProject, muatFontLaporan, namaBerkasProject } from "./projectLaporan";
+import { siapkanPdf } from "./dokumen";
+import { buatPdfProject, buatXlsxProject, namaBerkasProject } from "./projectLaporan";
 
 /* Project: nilai kontrak + semua biaya → margin. Berdiri sendiri (koleksi `projects`),
    tidak mengubah Laba Rugi / Kas & Bank / supplier. */
@@ -128,7 +129,7 @@ export default function ProjectPage() {
   useEffect(() => {
     fetch(`${process.env.PUBLIC_URL || ""}/logo.png`).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("logo"))))
       .then((b) => new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); })).then(setLogo).catch(() => setLogo(null));
-    muatFontLaporan().then(setFont).catch(() => setFont(null));
+    siapkanPdf().then((a) => setFont(a.font)).catch(() => setFont(null));
   }, []);
 
   const load = useCallback(async () => {

@@ -10,6 +10,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import { printSupplierA4, supplierAutoDocNo } from "./SupplierPage";
+import DokModal from "./DokModal";
+import { modelBayarSupplier } from "./modelLaporan";
 import { printRekonReport } from "./rekonReport";
 
 const API = (process.env.REACT_APP_BACKEND_URL || "") + "/api";
@@ -978,6 +980,12 @@ function HistoryScreen({ headers, onBack, setLoading, flash }) {
   const [items, setItems] = useState([]);
   const [q, setQ] = useState("");
   const [detail, setDetail] = useState(null);
+  const [lap, setLap] = useState(null);
+  const bukaLaporan = async () => {          // daftar di layar dibatasi 200 terbaru; laporan mengambil semuanya
+    setLoading(true);
+    try { const c = q.trim(), r = await axios.get(`${API}/vendor-mobile/history`, { headers, params: { limit: 100000, ...(c ? { q: c } : {}) } }); const xs = r.data.items || []; setLap(() => (f) => modelBayarSupplier(xs, { ...f, cari: c })); }
+    catch { flash("Gagal memuat laporan"); } finally { setLoading(false); }
+  };
   const load = useCallback(async (query) => {
     setLoading(true);
     try { const r = await axios.get(`${API}/vendor-mobile/history`, { headers, params: query ? { q: query } : {} }); setItems(r.data.items || []); }
@@ -995,7 +1003,9 @@ function HistoryScreen({ headers, onBack, setLoading, flash }) {
       <div className="vp-searchbar">
         <input className="vp-input" inputMode="search" placeholder="Cari vendor / nopol / trip…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
+      {lap && <DokModal judul="Laporan Pembayaran Supplier" buat={lap} periode onClose={() => setLap(null)} />}
       <div className="vp-body">
+        {items.length > 0 && <button className="vp-btn vp-btn-ghost" onClick={bukaLaporan} data-testid="vp-laporan">Laporan (PDF, Excel, WhatsApp)</button>}
         {items.length === 0 && <div className="vp-empty">Belum ada pembayaran.</div>}
         {items.map((it) => (
           <button key={it.payment_id} className="vp-hcard" onClick={() => setDetail(it)}>

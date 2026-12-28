@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import DokModal from "./DokModal";
+import { modelInsentif, STATUS_INSENTIF } from "./modelLaporan";
 
 /*
   Insentif Driver (borongan): bonus per foto checkpoint yang masuk, dicatat otomatis ke antrean ini.
@@ -44,6 +46,13 @@ export default function DriverIncentivePage() {
   const [waMap, setWaMap] = useState({});        // kunci nama (huruf kecil) -> no. WA tersimpan
   const [waDraft, setWaDraft] = useState({});    // isian yang sedang diketik
   const waKey = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+  // Laporan: ambil semua status (sesuai kata cari), lalu disaring di pratinjau.
+  const [lap, setLap] = useState(null);
+  const bukaLaporan = async () => {
+    try { const r = await axios.get(`${API}/admin/driver-incentives`, { headers, params: { q: q || undefined } }); const items = r.data.items || []; setLap(() => (f) => modelInsentif(items, { ...f, cari: q })); }
+    catch (e) { setMsg({ t: e.response?.data?.detail || "Gagal memuat laporan", err: true }); }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -134,6 +143,8 @@ export default function DriverIncentivePage() {
 
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", color: "#e6edf3" }} data-testid="insentif-page">
+      {lap && <DokModal judul="Laporan Insentif Driver" buat={lap} status={STATUS_INSENTIF} periode awal={{ status: ["menunggu", "dibayar", "ditolak"].includes(tab) ? tab : "semua" }} onClose={() => setLap(null)} />}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}><button style={{ ...btn("#e6effa", "#0b3f7a") }} onClick={bukaLaporan} data-testid="insentif-laporan">Laporan (PDF, Excel, WhatsApp)</button></div>
       <p style={{ fontSize: 12.5, color: "#8b949e", margin: "0 0 12px" }}>
         Bonus per foto checkpoint driver borongan. Aktifkan per trip lewat <b>Atur Bonus Driver</b>. Cek foto dulu sebelum bayar; pembayaran dilakukan manual.
       </p>

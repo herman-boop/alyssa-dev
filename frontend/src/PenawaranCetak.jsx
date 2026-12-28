@@ -5,6 +5,7 @@
 // isi nama + jabatan + stempel. Output A4 gaya invoice, huruf besar.
 import { useState } from "react";
 import { DOC_BRAND, nextDocNo } from "./docTheme";
+import { fontInter } from "./fontDok";
 
 // Pilihan rate premi asuransi (% dari nilai pertanggungan) — default 0,15%.
 const INS_RATE_OPTIONS = [
@@ -120,9 +121,9 @@ export async function buildPenawaran(rows, meta, forImage) {
   const fitScript = `<script>
     function aalFit(){ try { var c = document.querySelector('.pdf-container'); if (!c) return; c.style.zoom = '1';
       var pv = document.querySelector('.pv-bar'), pd = pv ? pv.style.display : ''; if (pv) pv.style.display = 'none';
-      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '${m365 ? 186 : 194}mm'; c.style.margin = '0';
+      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '186mm'; c.style.margin = '0';
       var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (pv) pv.style.display = pd;
-      var z = (${m365 ? 273 : 281} * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
+      var z = (277 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
     window.addEventListener('beforeprint', aalFit);
   <\/script>`;
   // Keterangan umum tampil sebagai poin (satu baris = satu poin). Penanda ketikan manual (-, •, *, 1.) dibuang karena sudah diberi bullet.
@@ -212,18 +213,17 @@ export async function buildPenawaran(rows, meta, forImage) {
   }).join("");
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${noDoc}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
   <style>
+    ${fontInter("Inter")}
     * { margin:0; padding:0; box-sizing:border-box; }
     html { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body, .pdf-container, .pdf-container * { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: geometricPrecision; }
-    body { font-family: 'Inter', 'SF Pro Text', -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; color: #212121; background: #ffffff; }
+    body { font-family: 'Inter', 'SF Pro Text', -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; color: #212121; background: #ffffff; font-variant-numeric: tabular-nums; }
     /* Kartu mobile: lebar maksimal 650px supaya padat & besar saat dilihat di HP. */
     .pdf-container { width: 100%; max-width: ${Math.round((pageMm - 10) * 3.78)}px; margin: 0 auto; padding: 24px; background: #ffffff; }
-    :root { --navy:#0F2A5C; --gold:#C9973A; --lb:#E3F0FA; --ink:#1B2433; --mut:#4A5568; --ln:#DCE6F2; }
+    :root { --navy:#0F2A5C; --gold:#0F7C8F; --lb:#EEF4FB; --ink:#1B2433; --mut:#4A5568; --ln:#DCE6F2; }
     .ph-head { display:flex; align-items:center; gap:16px; padding-bottom:16px; border-bottom:2px solid var(--gold); margin-bottom:16px; }
-    .ph-head img { width:66px; height:66px; object-fit:contain; flex-shrink:0; filter:drop-shadow(0 2px 2.5px rgba(15,42,92,.38)) drop-shadow(0 0 .5px rgba(15,42,92,.3)); }   /* logo asli, sedikit timbul */
+    .ph-head img { width:66px; height:66px; object-fit:contain; flex-shrink:0; }
     .ph-head .sep { width:2px; align-self:stretch; background:var(--gold); margin:4px 0; }
     .ph-pt { font-size:26px; font-weight:800; color:var(--navy); line-height:1.15; letter-spacing:.2px; }
     .ph-tag { font-size:16px; font-weight:700; color:var(--gold); margin-top:4px; }
@@ -232,12 +232,12 @@ export async function buildPenawaran(rows, meta, forImage) {
     .ph-line { display:grid; grid-template-columns:200px 22px 1fr; align-items:start; padding:5px 4px; font-size:15px; color:var(--ink); }
     .ph-line .c { font-weight:500; }
     .ph-line .v { font-weight:700; text-align:right; }
-    .ph-total { display:flex; justify-content:space-between; align-items:center; border-radius:12px; padding:0 0 0 20px; margin:6px 0 20px; min-height:62px; overflow:hidden;
-      background:linear-gradient(105deg, var(--lb) 0%, var(--lb) 63%, #F1DFA6 63.2%, #D4A94B 100%); }
+    .ph-total { display:flex; justify-content:space-between; align-items:center; border-radius:5px; padding:0 0 0 20px; margin:6px 0 20px; min-height:62px; overflow:hidden;
+      background:var(--lb); }
     .ph-total .lbl { font-size:18px; font-weight:800; color:var(--navy); }
-    .ph-total .val { font-size:28px; font-weight:800; color:var(--ink); padding:12px 22px 12px 60px; white-space:nowrap; }
-    .ph-sec { font-size:18px; font-weight:800; color:var(--navy); text-transform:uppercase; margin:16px 0 8px; padding-left:12px; border-left:5px solid var(--gold); line-height:1.1; }
-    table.ph { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; border:1px solid var(--ln); border-radius:10px; overflow:hidden; }
+    .ph-total .val { font-size:28px; font-weight:800; color:var(--ink); padding:12px 22px; white-space:nowrap; }
+    .ph-sec { font-size:18px; font-weight:800; color:var(--navy); text-transform:uppercase; margin:16px 0 8px; line-height:1.1; }
+    table.ph { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; border:1px solid var(--ln); border-radius:4px; overflow:hidden; }
     table.ph thead { display:table-header-group; }        /* header diulang tiap halaman */
     table.ph th, table.ph td { padding:12px 8px; border-bottom:1px solid var(--ln); border-right:1px solid var(--ln); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
     table.ph th:last-child, table.ph td:last-child { border-right:none; }
@@ -258,17 +258,17 @@ export async function buildPenawaran(rows, meta, forImage) {
     table.ph tr.ph-rt td { border-top:1px solid #999; }
     table.ph .ph-sub-v { font-size:${fs}px; font-weight:700; white-space:nowrap; }
     table.ph .ph-opt-hint { font-size:12px; font-style:italic; color:var(--mut); font-weight:500; }
-    .ph-draft-note { font-size:13px; color:var(--ink); line-height:1.6; background:var(--lb); border-left:4px solid var(--gold); border-radius:8px; padding:12px 14px; margin:12px 0 2px; }
+    .ph-draft-note { font-size:13px; color:var(--ink); line-height:1.6; background:var(--lb); border-radius:4px; padding:12px 14px; margin:12px 0 2px; }
     .ph-sum { margin:0; break-inside:avoid; page-break-inside:avoid; }
     .ph-sum .row { display:flex; justify-content:space-between; gap:12px; padding:9px 8px; font-size:15px; border-bottom:1px solid var(--ln); }
     .ph-sum .row .k { color:var(--ink); font-weight:500; }
     .ph-sum .row .v { font-weight:700; color:var(--ink); white-space:nowrap; }
     .ph-sum .row.minus .v { color:#b45309; }
-    .ph-grand { margin-top:14px; border-radius:12px; padding:0 0 0 22px; min-height:62px; display:flex; justify-content:space-between; align-items:center; gap:12px; overflow:hidden;
-      background:linear-gradient(105deg, var(--navy) 0%, var(--navy) 63%, #F1DFA6 63.2%, #D4A94B 100%); }
+    .ph-grand { margin-top:14px; border-radius:5px; padding:0 0 0 22px; min-height:62px; display:flex; justify-content:space-between; align-items:center; gap:12px; overflow:hidden;
+      background:var(--navy); }
     .ph-grand .k { font-size:20px; font-weight:800; color:#ffffff; text-transform:uppercase; }
-    .ph-grand .v { font-size:28px; font-weight:800; color:var(--ink); white-space:nowrap; padding:12px 22px 12px 60px; }
-    .ph-pay-box { display:flex; align-items:center; gap:16px; padding:14px 18px; background:var(--lb); border-radius:12px; margin:16px 0 10px; break-inside:avoid; }
+    .ph-grand .v { font-size:28px; font-weight:800; color:#fff; white-space:nowrap; padding:12px 22px; }
+    .ph-pay-box { display:flex; align-items:center; gap:16px; padding:14px 18px; background:var(--lb); border-radius:5px; margin:16px 0 10px; break-inside:avoid; }
     .ph-pay-badge { font-weight:900; font-style:italic; font-size:26px; color:#1565C0; padding-right:16px; border-right:2px solid var(--gold); line-height:1.1; flex-shrink:0; }
     .ph-pay-num { font-size:22px; font-weight:800; letter-spacing:.5px; color:var(--ink); }
     .ph-pay-name { font-size:14px; font-weight:500; color:var(--ink); margin-top:2px; }
@@ -290,7 +290,7 @@ export async function buildPenawaran(rows, meta, forImage) {
     .ph-sign-jab { font-size:13px; font-weight:500; color:var(--mut); margin-top:2px; }
     .ph-foot { display:flex; justify-content:space-between; gap:8px; padding-top:8px; margin-top:12px; border-top:2px solid var(--gold); font-size:12px; font-weight:500; color:var(--mut); }
     /* ── Corporate Classic: judul besar, tanpa kotak Total Nilai, kotak BCA tanpa latar, gold lebih hangat ── */
-    body.tpl-classic { --gold:#E0A526; }
+    body.tpl-classic { --gold:#0F6CBD; }
     body.tpl-classic .ph-title { margin:6px 0 10px; }
     body.tpl-classic .ph-info { margin-top:6px; margin-bottom:34px; }
     body.tpl-corp.tpl-classic .ph-pay-box { background:transparent; padding:10px 4px; margin:20px 0 12px; }
@@ -326,7 +326,7 @@ ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Puti
     body.tpl-m365 .m-to { background:var(--lb); border-radius:8px; padding:14px 18px; margin-bottom:18px; text-align:left; }
     body.tpl-m365 .m-to-k { font-size:12.5px; font-weight:500; color:var(--mut); }
     body.tpl-m365 .m-to-n { font-size:20px; font-weight:800; color:var(--navy); margin-top:3px; line-height:1.25; }
-    body.tpl-m365 .m-sec { background:var(--lb); border-left:4px solid var(--acc); border-radius:3px; padding:9px 14px; font-size:15px; font-weight:800; color:var(--navy); letter-spacing:.2px; margin:0 0 10px; text-transform:uppercase; }
+    body.tpl-m365 .m-sec { background:var(--lb); border-radius:3px; padding:9px 14px; font-size:15px; font-weight:800; color:var(--navy); letter-spacing:.2px; margin:0 0 10px; text-transform:uppercase; }
     body.tpl-m365 table.ph { border:1px solid var(--ln); border-radius:6px; }
     body.tpl-m365 table.ph th { background:var(--navy); color:#fff; font-size:13px; font-weight:700; padding:11px 10px; border:none; letter-spacing:.1px; }
     body.tpl-m365 table.ph td { padding:11px 10px; border-right:none; border-bottom:1px solid var(--ln); overflow-wrap:break-word; }
@@ -338,7 +338,7 @@ ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Puti
     body.tpl-m365 table.ph .ph-sub-k { color:var(--ink); padding-left:14px !important; }
     body.tpl-m365 table.ph .ph-sub-v { color:var(--navy); font-size:${fs + 1}px; }
     body.tpl-m365 table.ph .ph-opt-hint { font-style:normal; color:var(--mut); font-size:12px; font-weight:600; }
-    body.tpl-m365 .ph-draft-note { background:#F3F8FD; border:1px solid var(--ln); border-left:4px solid var(--acc); border-radius:3px; padding:10px 14px; margin:14px 0 4px; font-size:13px; line-height:1.55; break-inside:avoid; page-break-inside:avoid; }
+    body.tpl-m365 .ph-draft-note { background:#F3F8FD; border:1px solid var(--ln); border-radius:3px; padding:10px 14px; margin:14px 0 4px; font-size:13px; line-height:1.55; break-inside:avoid; page-break-inside:avoid; }
     body.tpl-m365 .m-info { break-after:avoid; page-break-after:avoid; display:grid; grid-template-columns:0.92fr 1.08fr; gap:0; margin:18px 0 6px; border:1px solid var(--ln); border-radius:8px; overflow:hidden; background:#F8FAFD; break-inside:avoid; page-break-inside:avoid; }
     body.tpl-m365 .m-bank { display:flex; align-items:center; gap:14px; padding:16px 18px; border-right:1px solid var(--ln); }
     body.tpl-m365 .m-bank .bdg { font-weight:900; font-style:italic; font-size:27px; color:#1565C0; padding-right:14px; border-right:2px solid var(--acc); line-height:1.1; flex-shrink:0; }
@@ -354,7 +354,7 @@ ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Puti
     body.tpl-m365 .ph-foot { border-top:1px solid var(--ln); font-size:11.5px; color:var(--mut); margin-top:14px; }
 ` : ""}
     /* Halaman PDF dibuat sempit (lebar mengikuti jumlah kolom) → saat dibuka/di-screenshot di HP teksnya besar, bukan mengecil ke lebar A4. */
-    @page { size: A4 portrait; margin: ${m365 ? 12 : 8}mm; }
+    @page { size: A4 portrait; margin: 10mm 12mm; }
     @media print { .pdf-container { padding: 0; max-width: none; } }
     ${forImage ? `body { width: ${contW}px; } .pdf-container { width: ${contW}px; max-width: none; margin: 0; padding: 24px; }` : ""}
   </style></head><body class="${corp ? "tpl-corp" : "tpl-std"}${classic ? " tpl-classic" : ""}${m365 ? " tpl-m365" : ""}">

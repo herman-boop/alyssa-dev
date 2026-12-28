@@ -12,7 +12,7 @@ Istilah:
   belum dialokasikan = transfer - teralokasi (tidak pernah negatif)
 """
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 VERIF_STATUS = ("belum_diverifikasi", "menunggu_konfirmasi", "terverifikasi_supplier", "ada_selisih")
 VERIF_LABEL = {
@@ -467,29 +467,31 @@ def ringkasan_periode(jobs, rekon_payments, dari, cutoff):
 
 # ── PDF A4 (HTML siap cetak; dirender Chromium server → teks vector) ─────────
 import base64
+from pathlib import Path
 import html as _html
 
 PDF_CSS = """
-@page{size:A4;margin:16mm 14mm 18mm 14mm}
-:root{--navy:#0F2A5C;--gold:#C9973A;--ink:#0B1220;--mut:#5B6678;--ok:#0B6B43;--red:#B42318}
+@page{size:A4 portrait;margin:10mm 12mm 14mm}
+:root{--navy:#0F2A5C;--gold:#0B5CAD;--ink:#0B1220;--mut:#5B6678;--ok:#0B6B43;--red:#B42318}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;color:var(--ink);font-size:10pt;line-height:1.4}
-.hd{display:flex;align-items:center;gap:12px;padding-bottom:8px;border-bottom:1.2pt solid var(--gold);margin-bottom:10px}
-.hd img{height:42px}.hd .co{font-size:14pt;font-weight:700;color:var(--navy)}.hd .tg{font-size:8.5pt;color:var(--gold);font-weight:600}
-h1{font-size:15pt;color:var(--navy);margin:6px 0 8px}
-.id{display:grid;grid-template-columns:1fr 1fr;gap:2px 24px;font-size:9.5pt;margin-bottom:10px}.id b{color:var(--navy)}
-.h2{font-size:10pt;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.4pt;margin:14px 0 5px;break-after:avoid}
-table{width:100%;border-collapse:collapse;font-size:8.6pt;border:.6pt solid #CBD3E0}
-th{font-size:8pt;padding:5px 6px;background:#F3F5F8;border-bottom:.6pt solid #CBD3E0;text-align:left;color:#3B4A63;font-weight:600}
-td{padding:5px 6px;border-bottom:.4pt solid #E3E8EF;vertical-align:top}
+.hd{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;padding-bottom:9px;border-bottom:1pt solid var(--navy);margin-bottom:9px}
+.hd .ki{display:flex;gap:10px}.hd img{height:44px}.hd .co{font-size:12.5pt;font-weight:700;color:var(--navy);line-height:1.2}.hd .tg{font-size:8.5pt;font-weight:600}.hd .al{font-size:7.8pt;color:var(--mut)}
+h1{font-size:13pt;color:var(--navy);line-height:1.2;margin-bottom:4px}
+.mt{display:grid;grid-template-columns:auto 1fr;gap:1px 12px;font-size:8.2pt;color:var(--mut)}.mt b{color:var(--ink)}
+.ph{font-size:8pt;color:var(--mut)}.ph b{display:block;font-size:11.5pt;color:var(--ink)}
+.h2{font-size:10pt;font-weight:700;color:var(--navy);margin:14px 0 5px;break-after:avoid}
+table{width:100%;border-collapse:collapse;font-size:8.4pt}
+th{font-size:8pt;padding:5px 6px;background:var(--navy);text-align:left;color:#fff;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+td{padding:5px 6px;border-bottom:.5pt dashed #B8C2D0;vertical-align:top}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}tr.tall{break-inside:auto}
-tfoot td{background:#F3F5F8;color:var(--navy);font-weight:700;border-top:.8pt solid var(--navy)}
-.sum td{font-size:9.5pt}.sum tr:last-child td{font-weight:700;color:var(--navy);border-top:.8pt solid var(--navy);background:#F3F5F8}
+thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}tr.lj td{color:var(--ink)}
+tfoot td{border-bottom:0;color:var(--ink);font-weight:700;border-top:.8pt solid var(--navy)}
+.sum td{font-size:9.5pt}.sum tr:last-child td{font-weight:700;color:var(--navy);border-top:.8pt solid var(--navy);border-bottom:0}.sum{width:62%;margin-left:auto}.sum,.box{break-inside:avoid}
 .inv{font-weight:600;color:var(--navy);font-size:8.3pt}
 table.fx{table-layout:fixed}td,th{overflow-wrap:anywhere;padding-left:4pt;padding-right:4pt}.nw{white-space:nowrap}table.fx td.num,table.fx th.num{padding-right:5pt;font-size:8.2pt}table.fx th.num{white-space:normal}
 .sub{color:var(--mut);font-size:8pt}
-.st{font-weight:600;white-space:nowrap}.st.ok{color:var(--ok)}.st.red{color:var(--red)}.st.navy{color:var(--navy)}.st.gray{color:var(--mut)}
+.st{font-weight:700;font-size:7.4pt;text-transform:uppercase;overflow-wrap:normal}.st.ok{color:var(--ok)}.st.red{color:var(--red)}.st.navy{color:var(--navy)}.st.gray{color:var(--mut)}
 .box{border:.6pt solid #CBD3E0;padding:6px 8px;font-size:9pt;margin-top:8px;break-inside:avoid}
 .box.warn{border-color:#E7B4AE}
 .red{color:var(--red)}
@@ -525,6 +527,18 @@ def _e(x):
     return _html.escape(str(x if x is not None else ""))
 
 
+def _font_css():
+    """Font Inter ditanam di HTML supaya PDF sama di server mana pun (server tidak punya font ini)."""
+    out = ""
+    for nama, berat in (("Regular", "400 500"), ("SemiBold", "600"), ("Bold", "700 900")):
+        try:
+            data = (Path(__file__).parent / "assets" / "fonts" / f"Inter-{nama}.ttf").read_bytes()
+        except OSError:
+            continue
+        out += f'@font-face{{font-family:Inter;font-weight:{berat};src:url(data:font/ttf;base64,{base64.b64encode(data).decode()}) format("truetype")}}'
+    return out
+
+
 def render_pdf_html(sup_nama, no_dok, fin, periode, logo_path=None):
     """fin = build_finance(...); periode = ringkasan_periode(...). Semua teks di-escape."""
     logo = ""
@@ -539,20 +553,26 @@ def render_pdf_html(sup_nama, no_dok, fin, periode, logo_path=None):
     for i in inv:
         lab, cls = _ST.get(i["status"], (i["status"], "gray"))
         dup = f'<div class="sub red">Periksa nomor: {_e("; ".join(i["duplikat"]))}</div>' if i["duplikat"] else ""
+        lagi = f' (+{len(i["rute"]) - 2} rute)' if len(i["rute"]) > 2 else ""
         rows.append(f'<tr><td class="inv">{_e(i["no"])}{dup}</td><td style="white-space:nowrap">{tgl_id(i["tanggal"])}</td>'
-                    f'<td>{i["unit"]} unit<br><span class="sub">{_e("; ".join(i["rute"][:2]))}{" …" if len(i["rute"]) > 2 else ""}</span></td>'
+                    f'<td class="num">{i["unit"]}</td><td>{"<br>".join(_e(x) for x in i["rute"][:2]) or "-"}{lagi}</td>'
                     f'<td class="num">{ang(i["tagihan"])}</td><td class="num">{ang(i["terbayar"])}</td><td class="num">{ang(i["sisa"])}</td>'
                     f'<td><span class="st {cls}">{lab}</span></td></tr>')
     if perlu["unit"]:
-        rows.append(f'<tr><td class="inv red">Tanpa nomor invoice</td><td>-</td><td>{perlu["unit"]} unit</td><td class="num">{ang(perlu["tagihan"])}</td>'
+        rows.append(f'<tr><td class="inv red">Tanpa nomor invoice</td><td>-</td><td class="num">{perlu["unit"]}</td><td>-</td><td class="num">{ang(perlu["tagihan"])}</td>'
                     f'<td class="num">{ang(perlu["terbayar"])}</td><td class="num">{ang(perlu["sisa"])}</td><td><span class="st red">Perlu Dilengkapi</span></td></tr>')
     trows = []
     for x in trf:
-        al = "<br>".join(f'{_e(a["invoice_no"] or "Tanpa nomor")} · <span class="nw">{a["jumlah"]:,}</span>'.replace(",", ".") for a in x["alokasi"]) or "—"
-        trows.append(f'<tr{" class=tall" if len(x["alokasi"]) > 6 else ""}><td style="white-space:nowrap">{tgl_id(x["tanggal"])}</td><td>{_e(x["ref"] or "-")}</td>'
-                     f'<td class="num">{ang(x["nominal"])}</td><td style="font-size:8pt">{al}</td><td class="num">{ang(x["teralokasi"])}</td>'
-                     f'<td class="num">{ang(x["belum_dialokasikan"])}</td><td><span class="st {_VR.get(x["verifikasi"], "gray")}">{_e(x["verifikasi_label"])}</span>'
-                     f'{"<br><span class=sub>Biaya admin bank</span>" if x["jenis"] == "biaya_admin" else ""}</td></tr>')
+        # 1 alokasi = 1 baris; tanggal, nominal, dan status transfer hanya di baris pertama supaya totalnya tidak terbaca dobel
+        for n, a in enumerate(x["alokasi"] or [None]):
+            awal = n == 0
+            ver = f'<span class="st {_VR.get(x["verifikasi"], "gray")}">{_e(x["verifikasi_label"])}</span>' if awal else ""
+            if awal and x["jenis"] == "biaya_admin":
+                ver += "<br><span class=sub>Biaya admin bank</span>"
+            trows.append(f'<tr{"" if awal else " class=lj"}><td style="white-space:nowrap">{tgl_id(x["tanggal"]) if awal else ""}</td><td>{_e(x["ref"] or "-") if awal else ""}</td>'
+                         f'<td class="num">{ang(x["nominal"]) if awal else ""}</td><td>{_e(a["invoice_no"] or "Tanpa nomor") if a else "-"}</td><td class="num">{ang(a["jumlah"]) if a else "-"}</td>'
+                         f'<td class="num">{ang(x["belum_dialokasikan"]) if awal else ""}</td><td>'
+                         + ver + '</td></tr>')
     if rek["status"] == "belum_direkonsiliasi":
         rekbox = ('<div class="box"><b>Status rekonsiliasi: Belum Direkonsiliasi.</b> Saldo menurut supplier belum diinput, '
                   f'sehingga selisih belum dapat dihitung. Saldo menurut Alyssa per {tgl_id(rek["cutoff"])}: <b>{rp(rek["saldo_alyssa"]) if rek["saldo_alyssa"] is not None else "-"}</b>.</div>')
@@ -564,11 +584,12 @@ def render_pdf_html(sup_nama, no_dok, fin, periode, logo_path=None):
                   f'<tr><td><b>Selisih (Alyssa − supplier)</b></td><td class="num {"red" if rek["selisih"] else ""}"><b>{rp(rek["selisih"])}</b></td></tr></tbody></table>'
                   + (f'<div class="h2" style="margin-top:8px">Kemungkinan penyebab (dari data)</div><table><tbody>{pb}</tbody></table>' if pb else "") + '</div>')
     pr = periode or {}
-    return f"""<!doctype html><meta charset="utf-8"><style>{PDF_CSS}</style><body>
-<div class="hd">{f'<img src="{logo}">' if logo else ''}<div><div class="co">PT. ALYSSA AUTO LOGISTIK</div><div class="tg">Spesialis Pengiriman Kendaraan</div></div></div>
-<h1>RINGKASAN SUPPLIER</h1>
-<div class="id"><div>Supplier: <b>{_e(sup_nama)}</b></div><div>No. Dokumen: <b>{_e(no_dok)}</b></div>
-<div>Periode: <b>{tgl_id(pr.get("dari"))} – {tgl_id(pr.get("cutoff"))}</b></div><div>Tanggal cut-off: <b>{tgl_id(pr.get("cutoff"))}</b></div></div>
+    return f"""<!doctype html><meta charset="utf-8"><style>{_font_css()}{PDF_CSS}</style><body>
+<div class="hd"><div class="ki">{f'<img src="{logo}">' if logo else ''}<div><div class="co">PT. ALYSSA AUTO LOGISTIK</div><div class="tg">Spesialis Pengiriman Kendaraan</div>
+<div class="al">Jl Enim Raya 2 No 86, Jakarta Utara, DKI Jakarta 14330<br>Telp 0818 631 135<br>NPWP 26.981.990.0-042.000</div></div></div>
+<div><h1>Rekap Supplier</h1><div class="mt"><span>No. Dokumen</span><b>{_e(no_dok)}</b><span>Tanggal Cetak</span><b>{datetime.now(timezone(timedelta(hours=7))).strftime("%d/%m/%Y")}</b>
+<span>Periode</span><b>{tgl_id(pr.get("dari"))} - {tgl_id(pr.get("cutoff"))}</b><span>Jumlah Unit</span><b>{sum(i["unit"] for i in inv) + perlu["unit"]}</b></div></div></div>
+<div class="ph">Supplier<b>{_e(sup_nama)}</b></div>
 <div class="h2">Ringkasan Saldo</div>
 <table class="sum"><tbody><tr><td>Saldo awal</td><td class="num">{rp(pr.get("saldo_awal", 0))}</td></tr>
 <tr><td>Tagihan baru</td><td class="num">{rp(pr.get("tagihan_baru", 0))}</td></tr>
@@ -579,21 +600,21 @@ def render_pdf_html(sup_nama, no_dok, fin, periode, logo_path=None):
 {f' Biaya admin bank {rp(t["biaya_admin_bank"])} tidak dialokasikan ke tagihan.' if t["biaya_admin_bank"] else ''}</div>
 {rekbox}
 <div class="h2">Tagihan per Nomor Invoice Supplier</div>
-<table class="fx"><colgroup><col style="width:21%"><col style="width:11.5%"><col style="width:17.5%"><col style="width:13.5%"><col style="width:13.5%"><col style="width:13.5%"><col style="width:9.5%"></colgroup>
-<thead><tr><th>No. Invoice Supplier</th><th>Tanggal</th><th>Unit / Rute</th><th class="num">Tagihan (Rp)</th><th class="num">Terbayar (Rp)</th><th class="num">Sisa (Rp)</th><th>Status</th></tr></thead><tbody>
-{''.join(rows) or '<tr><td colspan="7" class="sub">Belum ada tagihan.</td></tr>'}</tbody>
-<tfoot><tr><td colspan="3">Total</td><td class="num">{ang(t["tagihan"])}</td><td class="num">{ang(t["terbayar"])}</td><td class="num">{ang(t["sisa"])}</td><td></td></tr></tfoot></table>
+<table class="fx"><colgroup><col style="width:17%"><col style="width:10.5%"><col style="width:5.5%"><col style="width:16%"><col style="width:13.3%"><col style="width:13.3%"><col style="width:13.3%"><col style="width:11.1%"></colgroup>
+<thead><tr><th>No. Invoice Supplier</th><th>Tanggal</th><th class="num">Unit</th><th>Rute</th><th class="num">Tagihan (Rp)</th><th class="num">Terbayar (Rp)</th><th class="num">Sisa (Rp)</th><th>Status</th></tr></thead><tbody>
+{''.join(rows) or '<tr><td colspan="8" class="sub">Belum ada tagihan.</td></tr>'}</tbody>
+<tfoot><tr><td colspan="4">Total</td><td class="num">{ang(t["tagihan"])}</td><td class="num">{ang(t["terbayar"])}</td><td class="num">{ang(t["sisa"])}</td><td></td></tr></tfoot></table>
 <div class="h2">Riwayat Transfer dan Alokasi Pembayaran</div>
 <table class="fx"><colgroup><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:24%"><col style="width:12%"><col style="width:12%"><col style="width:16%"></colgroup>
-<thead><tr><th>Tgl Transfer</th><th>Ref. Bank</th><th class="num">Nominal Transfer (Rp)</th><th>Dialokasikan ke Invoice (Rp)</th><th class="num">Teralokasi (Rp)</th><th class="num">Belum Alokasi (Rp)</th><th>Verifikasi</th></tr></thead><tbody>
+<thead><tr><th>Tgl Transfer</th><th>Ref. Bank</th><th class="num">Nominal Transfer (Rp)</th><th>Dialokasikan ke Invoice</th><th class="num">Teralokasi (Rp)</th><th class="num">Belum Alokasi (Rp)</th><th>Verifikasi</th></tr></thead><tbody>
 {''.join(trows) or '<tr><td colspan="7" class="sub">Belum ada transfer.</td></tr>'}</tbody>
 <tfoot><tr><td colspan="2">Total</td><td class="num">{ang(t["transfer_aktual"])}</td><td></td><td class="num">{ang(t["teralokasi"])}</td><td class="num">{ang(t["belum_dialokasikan"])}</td><td></td></tr></tfoot></table>
 <div class="foot"><b>Catatan:</b> Status transfer "diterima" hanya menunjukkan pembayaran berhasil; persetujuan alokasi oleh supplier tercatat pada kolom Verifikasi. Total transfer aktual dibedakan dari pembayaran yang dialokasikan ke invoice. Angka bersumber dari data aplikasi dan tidak diubah oleh tampilan.</div>
 </body>"""
 
 
-PDF_FOOTER = ('<div style="width:100%;font-size:8px;font-family:Inter,Arial,sans-serif;color:#5B6678;padding:0 14mm;display:flex;justify-content:space-between">'
-              '<span>PT. Alyssa Auto Logistik · Ringkasan Supplier</span><span>Halaman <span class="pageNumber"></span> dari <span class="totalPages"></span></span></div>')
+PDF_FOOTER = ('<div style="width:100%;font-size:8px;font-family:Inter,Arial,sans-serif;color:#5B6678;padding:0 12mm;display:flex;justify-content:space-between">'
+              '<span>PT. Alyssa Auto Logistik, Rekap Supplier</span><span>Halaman <span class="pageNumber"></span> dari <span class="totalPages"></span></span></div>')
 
 
 # ── Audit invarian (READ-ONLY): bandingkan tampilan baru dengan angka existing ─────────────────────

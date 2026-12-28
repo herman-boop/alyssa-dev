@@ -7,6 +7,7 @@
 import { jsPDF } from "jspdf";
 import { Lembar, tulisXlsx, hex } from "./laporanPenjualan";
 import { getEntity } from "./docTheme";
+import { amanPdf as amanTeks, pasangFont } from "./dokumen";
 
 const num = (v) => { const s = String(v ?? "").replace(/[^\d]/g, ""); return s ? parseInt(s, 10) : 0; };
 const fmt = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "-" : "") + Math.abs(v).toLocaleString("id-ID"); };
@@ -55,32 +56,12 @@ const dppUnit = (p, u) => (p.ppn && p.ppn_termasuk !== false ? Math.round(num(u.
 const hppUnit = (u) => (u.biaya || []).reduce((a, b) => a + num(b.amount), 0);
 const labelHarga = (p) => (!p.ppn ? "Harga" : p.ppn_termasuk !== false ? "Harga termasuk PPN" : "Harga sebelum PPN");
 
-/* font PDF: IBM Plex Sans (lisensi OFL, public/fonts). Gagal dimuat = Helvetica bawaan. */
-export async function muatFontLaporan() {
-  const ambil = async (n) => {
-    const r = await fetch(`${process.env.PUBLIC_URL || ""}/fonts/IBMPlexSans-${n}.ttf`);
-    const u = new Uint8Array(await r.arrayBuffer());
-    if (!r.ok || u[0] !== 0 || u[1] !== 1) throw new Error("font");              // server SPA bisa membalas index.html
-    let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192));
-    return btoa(s);
-  };
-  const [n, b] = await Promise.all([ambil("Regular"), ambil("SemiBold")]);
-  return { n, b };
-}
-
 /* ═══════════════════════════ PDF ═══════════════════════════ */
 const INK = "#14243a", MUTE = "#525d6b", LINE = "#c5ccd6", MERAH = "#b42318";
-const amanPdf = (s) => String(s == null ? "" : s).replace(/[→⇒➔]/g, "-").replace(/[^\n\x20-\x7e\u00a0-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026]/g, "");
 
 export function buatPdfProject(items, ctx) {
   const K = klien(ctx), E = ent(items), doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
-  let fam = "helvetica";
-  if (ctx.font) {
-    try {
-      doc.addFileToVFS("PlexR.ttf", ctx.font.n); doc.addFont("PlexR.ttf", "Plex", "normal");
-      doc.addFileToVFS("PlexB.ttf", ctx.font.b); doc.addFont("PlexB.ttf", "Plex", "bold"); fam = "Plex";
-    } catch (e) { fam = "helvetica"; }
-  }
+  const fam = pasangFont(doc, ctx.font), amanPdf = (t) => amanTeks(t, fam === "Inter");
   const W = 210, H = 297, M = 18, R = W - M, CW = W - 2 * M, BAWAH = H - 20, LH = 4.3;
   let y;
   const font = (b, s, c = INK) => { doc.setFont(fam, b ? "bold" : "normal"); doc.setFontSize(s); doc.setTextColor(...hex(c)); };
