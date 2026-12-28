@@ -1,24 +1,22 @@
 """Ekspor Excel Rekap Supplier (murni: menerima hasil `supplier_finance.build_finance` + unit; tidak menghitung ulang apa pun).
-Tema: navy header, aksen gold tipis. Angka disimpan sebagai angka (bukan teks) agar bisa dijumlah di Excel."""
+Tema: header navy, tanpa hiasan. Angka disimpan sebagai angka (bukan teks) agar bisa dijumlah di Excel."""
 from io import BytesIO
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-NAVY, GOLD, GRAY = "0F2A5C", "C9973A", "F3F5F8"
-RP = '#,##0;[Red](#,##0)'
+NAVY, GRAY = "0F2A5C", "F1F5FA"
+RP = '#,##0'
 _ST = {"lunas": "Lunas", "sebagian": "Sebagian", "belum": "Belum Dibayar", "selisih": "Selisih", "draft": "Draft"}
 
 
 def _head(ws, row, titles, widths):
     for i, (t, w) in enumerate(zip(titles, widths), start=1):
         c = ws.cell(row=row, column=i, value=t)
-        c.font = Font(bold=True, color="FFFFFF", name="Calibri"); c.fill = PatternFill("solid", fgColor=NAVY)
+        c.font = Font(bold=True, color="FFFFFF", name="Segoe UI"); c.fill = PatternFill("solid", fgColor=NAVY)
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.row_dimensions[row].height = 30
-    for i in range(1, len(titles) + 1):
-        ws.cell(row=row, column=i).border = Border(bottom=Side(style="medium", color=GOLD))
     ws.freeze_panes = f"A{row + 1}"
 
 

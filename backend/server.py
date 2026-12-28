@@ -9079,7 +9079,7 @@ async def supplier_ringkasan_pdf(supplier_id: str, cutoff: Optional[str] = None,
         await page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()")
         pdf_bytes = await page.pdf(format="A4", print_background=True, display_header_footer=True,
                                    header_template="<span></span>", footer_template=SF.PDF_FOOTER,
-                                   margin={"top": "16mm", "bottom": "18mm", "left": "14mm", "right": "14mm"})
+                                   margin={"top": "10mm", "bottom": "14mm", "left": "12mm", "right": "12mm"})
     except Exception as e:
         logger.error(f"[pdf] gagal render Ringkasan Supplier {supplier_id}: {e}")
         raise HTTPException(500, "Gagal membuat PDF, coba lagi.")
@@ -11305,7 +11305,7 @@ async def supplier_ringkasan_image(supplier_id: str, x_admin_pin: str = Header(.
     if _browser is None:
         raise HTTPException(503, "Generator gambar belum siap (Chromium gagal start saat startup).")
 
-    page = await _browser.new_page(viewport={"width": 640, "height": 1200}, device_scale_factor=2)
+    page = await _browser.new_page(viewport={"width": 860, "height": 1200}, device_scale_factor=2)
     try:
         await page.goto(
             f"{FRONTEND_URL}/supplier-ringkasan/{supplier_id}?pin={x_admin_pin}",
@@ -11695,7 +11695,7 @@ async def selisih_ringkasan_image(pic_id: str, x_admin_pin: str = Header("", ali
     if _browser is None:
         raise HTTPException(503, "Generator gambar belum siap (Chromium gagal start saat startup).")
 
-    page = await _browser.new_page(viewport={"width": 640, "height": 1200}, device_scale_factor=2)
+    page = await _browser.new_page(viewport={"width": 860, "height": 1200}, device_scale_factor=2)
     try:
         await page.goto(
             f"{FRONTEND_URL}/selisih-ringkasan/{pic_id}?pin={x_admin_pin}",
@@ -11745,7 +11745,7 @@ async def selisih_ringkasan_pdf(pic_id: str, x_admin_pin: str = Header("", alias
         pdf_bytes = await page.pdf(
             format="A4",
             print_background=True,
-            margin={"top": "6mm", "bottom": "6mm", "left": "6mm", "right": "6mm"},
+            prefer_css_page_size=True,   # margin mengikuti @page dokumen (10mm 12mm)
         )
     except Exception as e:
         logger.error(f"[selisih-pdf] gagal render PDF untuk PIC {pic_id}: {e}")
@@ -12077,7 +12077,7 @@ async def kompensasi_ringkasan_image(pihak_id: str, x_admin_pin: str = Header(..
     if _browser is None:
         raise HTTPException(503, "Generator gambar belum siap (Chromium gagal start saat startup).")
 
-    page = await _browser.new_page(viewport={"width": 640, "height": 1200}, device_scale_factor=2)
+    page = await _browser.new_page(viewport={"width": 860, "height": 1200}, device_scale_factor=2)
     try:
         await page.goto(
             f"{FRONTEND_URL}/kompensasi-ringkasan/{pihak_id}?pin={x_admin_pin}",

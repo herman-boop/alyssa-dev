@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import axios from "axios";
-import { printKompensasiA4 } from "./kompensasiReport";
+import DokModal from "./DokModal";
+import { modelKompensasi } from "./modelLaporan";
+import { kompensasiAutoDocNo } from "./kompensasiReport";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 const API = `${BACKEND_URL}/api`;
@@ -338,11 +340,11 @@ export default function KompensasiPage() {
   const toggleSel = (id) => setSel((s) => ({ ...s, [id]: !s[id] }));
   const toggleSelAll = () => { if (allChecked) { setSel({}); return; } const n = {}; allItems.forEach((i) => { n[i.id] = true; }); setSel(n); };
   // Cetak A4 (template Ringkasan Kompensasi, sama seperti Ringkasan Selisih Harga): yang dicentang saja, atau semua bila tidak ada yang dicentang.
+  const [laporan, setLaporan] = useState(null);   // fungsi pembuat model untuk pratinjau
   const cetakA4 = () => {
-    const grup = grupAll
-      .map((g) => ({ ...g, items: anyChecked ? (g.items || []).filter((i) => sel[i.id]) : (g.items || []) }))
-      .filter((g) => (g.items || []).length > 0 || (!anyChecked && !g.legacy));
-    printKompensasiA4(selected, grup, anyChecked ? null : (selected.payments || []), { termasukKosong: !anyChecked });
+    const grup = grupAll.map((g) => ({ ...g, items: anyChecked ? (g.items || []).filter((i) => sel[i.id]) : (g.items || []) }));
+    const m = modelKompensasi(selected, grup, anyChecked ? null : (selected.payments || []), { noDok: kompensasiAutoDocNo() });
+    setLaporan(() => () => m);
   };
 
   const renderItemRow = (it) => (
@@ -370,6 +372,7 @@ export default function KompensasiPage() {
 
   return (
     <div style={{ maxWidth: 900, margin: "12px auto 0", padding: "0 16px 40px" }}>
+      {laporan && <DokModal judul={`Laporan Kompensasi, ${selected?.nama || ""}`} buat={laporan} onClose={() => setLaporan(null)} />}
       <div style={{ background: "#161b22", border: "1px solid #21262d", borderRadius: 12, padding: 18, marginBottom: 16 }}>
         <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>🔄 Kompensasi Hutang Piutang</div>
         <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 14 }}>

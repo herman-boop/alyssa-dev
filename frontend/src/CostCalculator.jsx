@@ -1,6 +1,8 @@
 /* eslint-disable */
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import axios from "axios";
+import DokModal from "./DokModal";
+import { modelHarga } from "./modelLaporan";
 import { VEHICLE_TYPE_LIST, useVehicleTypes } from "@/VehicleSketches";
 import { PenawaranCetakButton } from "@/PenawaranCetak";
 
@@ -489,84 +491,15 @@ export default function CostCalculator() {
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hpp-alyssa.csv"; a.click();
   };
 
-  // segmen: "eksp" | "sales" | "corp" | "all"
+  // segmen: eksp_a | eksp_b | sales_a | sales_b | corp_a | corp_b (untuk pelanggan) | all (internal: memuat HPP)
+  const [lap, setLap] = useState(null);
   const printPDF = (segmen) => {
     if (!routeList.length) return;
-    const tgl = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
-
-    const P = "Harga Pengiriman";
-    const CFG = {
-      eksp_a:  { title: "DAFTAR HARGA PENGIRIMAN", cols: [{ key: "eksp",  lbl: P, c: "#1a7f37" }] },
-      eksp_b:  { title: "DAFTAR HARGA PENGIRIMAN", cols: [{ key: "eksp2", lbl: P, c: "#1a7f37" }] },
-      sales_a: { title: "DAFTAR HARGA PENGIRIMAN", cols: [{ key: "sales",  lbl: P, c: "#9a5000" }] },
-      sales_b: { title: "DAFTAR HARGA PENGIRIMAN", cols: [{ key: "sales2", lbl: P, c: "#9a5000" }] },
-      corp_a:  { title: "DAFTAR HARGA PENGIRIMAN", cols: [{ key: "corp",  lbl: P, c: "#0550ae" }] },
-      corp_b:  { title: "DAFTAR HARGA PENGIRIMAN", cols: [{ key: "corp2", lbl: P, c: "#6e40c9" }] },
-      all:     { title: "REKAP HARGA INTERNAL", cols: [
-        { key: "eksp", lbl: "Eksp 1", c: "#1a7f37" }, { key: "eksp2", lbl: "Eksp 2", c: "#1a7f37" },
-        { key: "sales", lbl: "Sales 1", c: "#9a5000" }, { key: "sales2", lbl: "Sales 2", c: "#9a5000" },
-        { key: "corp", lbl: "Corp 1", c: "#0550ae" }, { key: "corp2", lbl: "Corp 2", c: "#6e40c9" },
-      ]},
-    };
-    const cfg = CFG[segmen];
-    const thCols = cfg.cols.map(c => `<th style="color:#fff;background:#BA7517">${c.lbl}</th>`).join("");
-    const rows = routeList.map((r, i) => {
-      const priceCols = cfg.cols.map(c => `<td class="money" style="color:${c.c}">${fRp(r[c.key])}</td>`).join("");
-      const noAsuransi = !r.asuransi || r.asuransi === 0;
-      const catatanFull = [r.catatan, noAsuransi ? "⚠ Harga belum termasuk asuransi" : ""].filter(Boolean).join(" · ");
-      return `<tr class="${i % 2 === 1 ? "alt" : ""}">
-        <td class="num">${i + 1}</td>
-        <td>${r.asal}</td><td>${r.tujuan}</td>
-        <td class="small">${r.tipe}</td>
-        <td class="small">${r.top}${r.risiko === "Rawan" ? "<br><span class='badge'>Rawan</span>" : ""}</td>
-        ${priceCols}
-        <td class="small${noAsuransi ? " no-asu" : ""}">${catatanFull || "-"}</td>
-      </tr>`;
-    }).join("");
-
-    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
-    <title>${cfg.title} - PT Alyssa Auto Logistik</title>
-    <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      html, body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-      body { font-family: Arial, sans-serif; font-size: 10px; color: #222; background: #fff; padding: 20px 24px; }
-      .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #BA7517; padding-bottom: 10px; margin-bottom: 14px; }
-      .co-name { font-size: 15px; font-weight: 800; color: #BA7517; letter-spacing: .5px; }
-      .co-sub { font-size: 9px; color: #666; margin-top: 2px; }
-      .doc-title { font-size: 13px; font-weight: 700; text-align: right; }
-      .doc-date { font-size: 9px; color: #666; text-align: right; margin-top: 2px; }
-      table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
-      th { background: #BA7517; color: #fff; padding: 5px 6px; text-align: center; font-size: 9px; border: 1px solid #a86612; }
-      td { padding: 4px 6px; border: 1px solid #ddd; vertical-align: top; }
-      tr.alt td { background: #fdf9f3; }
-      .num { text-align: center; color: #999; width: 22px; }
-      .small { font-size: 8.5px; color: #555; }
-      .money { text-align: right; font-weight: 700; white-space: nowrap; font-size: 10.5px; }
-      .badge { background: #f97316; color: #fff; font-size: 7px; padding: 1px 4px; border-radius: 3px; }
-      .no-asu { color: #c05621 !important; font-weight: 600; }
-      .footer { border-top: 1px solid #ddd; padding-top: 8px; font-size: 8.5px; color: #999; display: flex; justify-content: space-between; }
-      @media print { body { padding: 10px 14px; } @page { margin: 12mm 10mm; size: A4 landscape; } * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } }
-    </style></head><body>
-    <div class="header">
-      <div><div class="co-name">PT ALYSSA AUTO LOGISTIK</div><div class="co-sub">Solusi Transportasi &amp; Logistik Kendaraan</div></div>
-      <div><div class="doc-title">${cfg.title}</div><div class="doc-date">Diterbitkan: ${tgl}</div></div>
-    </div>
-    <table>
-      <thead><tr>
-        <th>#</th><th>Asal</th><th>Tujuan</th><th>Tipe Kendaraan</th><th>TOP / Kondisi</th>
-        ${thCols}<th>Catatan</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <div class="footer">
-      <span>Harga berlaku sesuai kondisi aktual di lapangan. Hubungi kami untuk konfirmasi.</span>
-      <span>Total ${routeList.length} rute — PT Alyssa Auto Logistik</span>
-    </div>
-    <script>window.onload = () => { window.print(); }<\/script>
-    </body></html>`;
-    const w = window.open("", "_blank");
-    w.document.write(html);
-    w.document.close();
+    const key = { eksp_a: "eksp", eksp_b: "eksp2", sales_a: "sales", sales_b: "sales2", corp_a: "corp", corp_b: "corp2" }[segmen];
+    const m = segmen === "all"
+      ? modelHarga(routeList, { judul: "Rekap Harga Internal", internal: true, kol: [["eksp", "Eksp 1"], ["eksp2", "Eksp 2"], ["sales", "Sales 1"], ["sales2", "Sales 2"], ["corp", "Corp 1"], ["corp2", "Corp 2"]].map(([k, lbl]) => ({ key: k, lbl })) })
+      : modelHarga(routeList, { judul: "Daftar Harga Pengiriman", kol: [{ key, lbl: "Harga" }], pelanggan: selectedPt?.nama_pt });
+    setLap(() => () => m);
   };
 
   const h = calc.h;
@@ -587,6 +520,7 @@ export default function CostCalculator() {
   return (
     <div style={{ fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif", background: "#0d1117", color: "#e6edf3", minHeight: "100vh", padding: 16 }}>
 
+      {lap && <DokModal judul="Daftar Harga" buat={lap} onClose={() => setLap(null)} />}
       {/* Modal pilih harga saat Tambah ke List */}
       {addModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>

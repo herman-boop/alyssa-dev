@@ -303,7 +303,7 @@ def test_pdf_tabel_muat_lebar_halaman_tanpa_dikecilkan_otomatis():
     async def ukur():
         async with pw.async_playwright() as p:
             b = await p.chromium.launch(**({"executable_path": exe} if exe else {}), args=["--no-sandbox"])
-            pg = await b.new_page(viewport={"width": 689, "height": 1000})      # 689px = lebar area cetak A4 dengan margin 14mm
+            pg = await b.new_page(viewport={"width": 703, "height": 1000})      # 703px = lebar area cetak A4 dengan margin 12mm
             await pg.set_content(html); await pg.emulate_media(media="print")
             r = await pg.evaluate("""() => ({
                 tabel: [...document.querySelectorAll('table')].map(t => [Math.round(t.getBoundingClientRect().width), t.parentElement.clientWidth]),

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import axios from "axios";
-import { DOC_BRAND, DOC_ENTITIES } from "./docTheme";
+import { DOC_ENTITIES } from "./docTheme";
 import { isBankFee } from "./rekonReportData";
-import { htmlKePng, bagikanPng } from "./PenawaranCetak";
-import RingkasanSupplierModal from "./RingkasanSupplierModal";
-import { SUPA_CSS, SUPA_HEMAT_CSS, SUPA_FONT_LINK, supaHead, supaInfo, supaRiwayat, supaRingkasan, SUPA_RS_CSS, supaHeadRs, supaBannerRs, supaRekapRs, supaRiwayatRs, supaFootRs } from "./supaDoc";
+import DokModal, { STATUS_BAYAR } from "./DokModal";
+import { dokCetak, dokGambar } from "./dokumen";
+import { modelSupplier } from "./modelLaporan";
 import { daftarInvoice, klikInvoice, invoiceAktif } from "./rekapInvoice";
 import SupplierFinance from "./SupplierFinance";
 import RekonLaporan from "./RekonLaporan";
@@ -26,10 +26,8 @@ export function supplierAutoDocNo(d) {
 export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, opt) {
   opt = opt || {};
   if (!sup) return null;
-  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const rp = (n) => (Number(n) < 0 ? "-Rp " : "Rp ") + Math.abs(Number(n) || 0).toLocaleString("id-ID");
   const now = new Date();
-  const tgl = (tglOverride ? new Date(`${tglOverride}T00:00:00`) : now).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
   const noDoc = (noDocOverride && String(noDocOverride).trim()) || supplierAutoDocNo();
   // FORMAT SUPPLIER = laporan TAGIHAN ONGKOS SUPPLIER (source of truth = data
   // supplier existing: total_harga / terbayar / sisa). BUKAN modul Selisih Harga.
@@ -39,7 +37,6 @@ export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, o
   const stFilter = opt.status === "belum" || opt.status === "lunas" ? opt.status : "semua";
   const nBelum = jobsSemua.filter((j) => sisaOf(j) > 0).length, nLunas = jobsSemua.length - nBelum;
   const jobs = stFilter === "semua" ? jobsSemua : jobsSemua.filter((j) => (sisaOf(j) <= 0) === (stFilter === "lunas"));
-  const filterLabel = stFilter === "belum" ? "Belum Lunas" : stFilter === "lunas" ? "Lunas" : "Semua Status";
   const gHarga = jobs.reduce((s, j) => s + (j.total_harga || 0), 0);   // TOTAL TAGIHAN supplier
   // RIWAYAT PEMBAYARAN = transaksi bank AKTUAL. 1 transfer (batch_id) yang dialokasikan
   // ke beberapa unit = 1 baris (nominal transfer asli), JANGAN dipecah per unit.
@@ -97,19 +94,6 @@ export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, o
   });
   if (_feeN > 0) payTx.push({ tanggal: _feeTgl, amount: _feeAlloc, bank: "", ref: "", tipe: "biaya_admin", n: _feeN });
   payTx.sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
-  // REFERENSI = data apa adanya dari DB (bank / no. referensi / kompensasi / rekon).
-  // Tidak mengarang: kalau kosong tampil "—".
-  // Nomor invoice supplier yang dibayar oleh transfer ini (dari unit yang dialokasikan), supaya supplier tahu uangnya untuk invoice mana.
-  const invOf = (p) => { const l = p.invs || []; return l.length ? ` · Inv ${l.slice(0, 3).join(", ")}${l.length > 3 ? ` +${l.length - 3}` : ""}` : ""; };
-  const refOf = (p) => {
-    if (p.tipe === "kompensasi") return "Kompensasi";
-    if (p.tipe === "biaya_admin") return `Biaya admin bank (${p.n} transaksi)`;
-    if (p.tipe === "rekon") return "Rekon Bank" + (p.bank ? ` · ${p.bank}` : "") + invOf(p)
-      + (p.kembali > 0 ? ` · transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}`
-        : (p.total > p.amount ? ` · transfer ${rp(p.total)}, ${rp(p.amount)} dialokasikan ke tagihan ini` : ""));
-    const parts = [p.bank, p.ref].filter(Boolean);
-    return (parts.length ? parts.join(" · ") : "—") + invOf(p);
-  };
   // Total Pembayaran = manual (j.payments) + Rekon TERALOKASI. total_terbayar dari
   // backend sudah termasuk alokasi rekon (extra_paid); unallocated TIDAK ikut.
   // TOTAL PEMBAYARAN = jumlah baris Riwayat Pembayaran yang sudah terfilter ke unit/invoice terpilih (murni dari riwayat),
@@ -120,12 +104,9 @@ export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, o
   const _riwayatLengkap = Array.isArray(sup.rekon_payments);
   const gBayar = _riwayatLengkap ? payTx.reduce((s, p) => s + (p.amount || 0), 0) : gBayarUnit;
   const gSisa = gHarga - gBayar;          // SISA = Total Tagihan - Total Pembayaran
-  const over = gSisa < 0;                 // pembayaran > tagihan -> Lebih Bayar
-  const lunas = gHarga > 0 && gSisa === 0;
   const _tglIsoDok = tglOverride ? String(tglOverride).slice(0, 10) : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const _tglBayar = payTx.map((p) => String(p.tanggal || "").slice(0, 10)).filter(Boolean).sort();
   const periode = `${_tglBayar.length ? fDate(_tglBayar[0]) : fDate(_tglIsoDok)} - ${fDate(_tglIsoDok)}`;
-  const statusTeks = lunas ? "Lunas" : over ? "Lebih Bayar" : "Belum Lunas";
   const ketRingkasan = String(sup.ringkasan_catatan || "").trim();  // keterangan resmi di PDF
 
   // Grouping per Projek (existing dipertahankan).
@@ -147,48 +128,19 @@ export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, o
   const multi = groups.length > 1;
   // Satu-satunya grup tapi judulnya diketik (bukan default) → judul tetap tampil di atas barisnya (tanpa subtotal ganda).
   const showHead = multi || (groups.length === 1 && !isAutoName(pids[0]));
-  let idx = 0;
-  const NCOL = 9;
-  const stHtml = (lunasJob) => `<span class="st ${lunasJob ? "ok" : "no"}">${lunasJob ? "LUNAS" : "BELUM LUNAS"}</span>`;
-  const rowHtml = (j) => {
-    idx++;
-    const nopol = String(j.nopol || "").trim() || "-";
-    const rgk = String(j.no_rangka || "").trim();
-    const rute = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`;
-    const jl = sisaOf(j) <= 0;
-    // Biaya tambahan (TOL, dll.) per unit: sudah termasuk di Total Harga; rinciannya satu baris abu-abu di bawah unit.
-    const tbh = (j.tambahan || []).filter((t) => (t.amount || 0) > 0 || (t.label || "").trim());
-    const tbhTotal = tbh.reduce((a, t) => a + (t.amount || 0), 0);
-    const base = (j.harga_deal != null) ? j.harga_deal : ((j.total_harga || 0) - tbhTotal);
-    const tbhRow = tbh.length ? `<tr class="add"><td></td><td colspan="${NCOL - 1}">&#8627; Rincian: harga deal ${rp(base)}${tbh.map((t) => ` ${(t.amount || 0) < 0 ? "&minus;" : "+"} ${esc((t.label || "Biaya tambahan").trim())} ${rp(Math.abs(t.amount || 0))}`).join("")} = <b>${rp(j.total_harga)}</b></td></tr>` : "";
-    const invNo = String(j.no_invoice_supplier || "").trim() || "-";
-    return `<tr>
-      <td class="c">${idx}</td>
-      <td><b>${esc(nopol)}</b></td>
-      <td>${esc(j.vehicle_type || "-")}${rgk ? `<div class="g">Rangka ${esc(rgk.slice(-7))}</div>` : ""}</td>
-      <td>${esc(invNo)}</td>
-      <td>${esc(rute)}</td>
-      <td class="r n">${rp(j.total_harga)}</td>
-      <td class="r n">${rp(j.total_terbayar || 0)}</td>
-      <td class="r n"><b>${rp(sisaOf(j))}</b></td>
-      <td class="c">${stHtml(jl)}</td>
-    </tr>` + tbhRow;
+  // Biaya tambahan (TOL, dll.) sudah termasuk di Total Harga; rinciannya satu baris kecil di bawah unit.
+  const rinciOf = (j) => {
+    const tbh = (j.tambahan || []).filter((t) => (t.amount || 0) !== 0);
+    if (!tbh.length) return "";
+    const base = (j.harga_deal != null) ? j.harga_deal : ((j.total_harga || 0) - tbh.reduce((a, t) => a + (t.amount || 0), 0));
+    return `Harga deal ${rp(base)}${tbh.map((t) => `, ${(t.amount || 0) < 0 ? "dikurangi" : "ditambah"} ${(t.label || "biaya tambahan").trim()} ${rp(Math.abs(t.amount || 0))}`).join("")}`;
   };
-  const body = groups.map((g) => {
-    const gj = g.jobs;
-    const sH = gj.reduce((s, j) => s + (j.total_harga || 0), 0);
-    const sB = gj.reduce((s, j) => s + (j.total_terbayar || 0), 0);
-    const head = showHead ? `<tr class="grp"><td colspan="${NCOL}">${esc(g.name)}<span class="gu">${gj.length} unit</span></td></tr>` : "";
-    const rows = gj.map(rowHtml).join("");
-    const sub = multi ? `<tr class="sub"><td></td><td colspan="4">Subtotal · ${esc(g.name)}</td><td class="r n">${rp(sH)}</td><td class="r n">${rp(sB)}</td><td class="r n">${rp(sH - sB)}</td><td></td></tr>` : "";
-    return head + rows + sub;
-  }).join("");
-  // Data mentah untuk ekspor Excel (1 unit = 1 baris, 1 kolom per field).
+  // Data dokumen (1 unit = 1 baris, 1 kolom per field).
   const unitRows = [];
   groups.forEach((g) => g.jobs.forEach((j) => unitRows.push({
     grup: g.name, nopol: String(j.nopol || "").trim() || "-", unit: j.vehicle_type || "-", rangka: String(j.no_rangka || "").trim(),
     inv: String(j.no_invoice_supplier || "").trim() || "-", asal: j.asal_kota || "-", tujuan: j.tujuan_kota || "-",
-    total: j.total_harga || 0, bayar: j.total_terbayar || 0, sisa: sisaOf(j), lunas: sisaOf(j) <= 0,
+    total: j.total_harga || 0, bayar: j.total_terbayar || 0, sisa: sisaOf(j), lunas: sisaOf(j) <= 0, tag: (j.tag || "").trim(), rinci: rinciOf(j),
   })));
 
   // RIWAYAT: baris utama = ringkas (Rekon Bank / bank / Kompensasi); baris abu-abu = label tahap singkat (mis. DP SATU).
@@ -199,12 +151,12 @@ export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, o
     if (p.tipe === "kompensasi") main = "Kompensasi";
     else if (p.tipe === "biaya_admin") main = `Biaya admin bank (${p.n} transaksi)`;
     else if (p.tipe === "rekon") {
-      main = "Rekon Bank" + (p.bank ? ` ${esc(p.bank)}` : "");
+      main = "Rekon Bank" + (p.bank ? ` ${p.bank}` : "");
       if (p.kembali > 0) sub.push(`transfer ${rp(p.asli || (p.amount + p.kembali))} dikurangi pengembalian dana ${rp(p.kembali)}`);
     } else {
-      main = esc(p.bank || (p.ref ? "" : "Transfer Bank")); if (p.ref) sub.push(esc(p.ref)); if (!main) { main = sub.shift() || "-"; }
+      main = p.bank || "Transfer bank"; if (p.ref) sub.push(p.ref);
     }
-    return { tgl: fDate(p.tanggal), main, sub: sub.join(" · "), status: "Diterima", amount: p.amount };
+    return { tgl: p.tanggal, ket: main, ref: sub.join(", "), jumlah: p.amount };
   });
 
   // Pengembalian dana dari supplier (transfer MASUK yang ditautkan di Rekon-Audit): hanya INFORMASI,
@@ -214,217 +166,41 @@ export function buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, o
   const gRefund = refunds.reduce((t, x) => t + (Number(x.nominal) || 0), 0);
   const nKoreksi = refunds.filter((x) => x.koreksi).length;
   const entNm = (e) => e === "CV_ALYSSA_TRANS_UTAMA" ? "CV Alyssa Trans Utama" : e === "PT_ALYSSA_AUTO_LOGISTIK" ? "PT Alyssa Auto Logistik" : (e || "");
-  const refundSec = refunds.length ? supaRiwayat(refunds.map((x) => ({
-    tgl: fDate(x.tanggal), main: esc(x.keterangan || x.referensi || "Pengembalian dana"),
-    sub: [x.koreksi ? "mengurangi pembayaran" : "", esc(entNm(x.entitas))].filter(Boolean).join(" · "),
-    status: x.koreksi ? "Dikoreksi" : "Masuk", amount: x.nominal,
-  })), rp, { title: "Pengembalian Dana dari Supplier", kolom: "Tanggal" }) : ``;
+  const refund = refunds.map((x) => ({ tgl: x.tanggal, ket: x.keterangan || x.referensi || "Pengembalian dana", ref: [entNm(x.entitas), x.koreksi ? "mengurangi pembayaran" : ""].filter(Boolean).join(", "), jumlah: Number(x.nominal) || 0 }));
 
   // Rute utama (paling sering) untuk blok "Ditagihkan / Supplier".
   const _rc = new Map();
   jobs.forEach((j) => { const k = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`; _rc.set(k, (_rc.get(k) || 0) + 1); });
   const _rs = [..._rc.entries()].sort((a, b) => b[1] - a[1]);
-  const ruteUtama = _rs.length ? `${_rs[0][0]}${_rs.length > 1 ? ` · +${_rs.length - 1} rute lain` : ""}` : "";
+  const ruteUtama = _rs.length ? `${_rs[0][0]}${_rs.length > 1 ? ` dan ${_rs.length - 1} rute lain` : ""}` : "";
 
-  const ringLines = [["Total Tagihan Supplier", rp(gHarga)], ["Total Pembayaran", rp(gBayar)]];
-  if (refunds.length) ringLines.push([nKoreksi === refunds.length ? "Pengembalian Dana (sudah mengurangi Total Pembayaran)" : nKoreksi > 0 ? "Pengembalian Dana (sebagian sudah mengurangi Total Pembayaran)" : "Pengembalian Dana (info, tidak mengurangi pembayaran)", rp(gRefund)]);
-
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${noDoc}</title>
-  ${SUPA_FONT_LINK}
-  <style>
-    ${SUPA_CSS}
-    ${SUPA_RS_CSS}
-    ${opt.forImage ? ".doc-sheet { max-width:none; width:790px; padding:24px; }" : ""}
-    ${opt.hemat ? SUPA_HEMAT_CSS : ""}
-  </style></head><body>
-  <div class="doc-sheet rs${opt.hemat ? " hemat" : ""}${opt.forImage ? " frame" : ""}">
-    ${supaHeadRs("LAPORAN RINGKASAN TAGIHAN SUPPLIER & RIWAYAT PEMBAYARAN", { supplier: sup.nama || "-", rute: ruteUtama, periode, noDoc, tglCetak: tgl,
-      filter: `Semua (${jobsSemua.length}) | Belum Lunas (${nBelum}) | Lunas (${nLunas})`, tampil: filterLabel.toUpperCase() })}
-    ${supaBannerRs(`Ringkasan Tagihan Supplier - ${filterLabel}`)}
-    <table class="sd fx">
-      <colgroup><col style="width:3.5%"><col style="width:9%"><col style="width:11%"><col style="width:12.5%"><col style="width:18%"><col style="width:11.5%"><col style="width:11.5%"><col style="width:12%"><col style="width:11%"></colgroup>
-      <thead><tr>
-        <th>No</th><th class="l">No. Polisi</th><th class="l">Unit / Kendaraan</th><th class="l">No. Invoice</th><th class="l">Rute</th>
-        <th class="r">Total Harga (IDR)</th><th class="r">Terbayar</th><th class="r">Sisa</th><th>Status</th>
-      </tr></thead>
-      <tbody>${body || `<tr><td colspan="${NCOL}" style="color:#6B7280">Belum ada unit.</td></tr>`}</tbody>
-    </table>
-    ${supaRekapRs([[`TOTAL TAGIHAN (${jobs.length} Unit)`, rp(gHarga).replace("Rp ", "")], ["TOTAL TERBAYAR", rp(gBayar).replace("Rp ", "")],
-      [`TOTAL SISA (${statusTeks.toUpperCase()})`, rp(gSisa).replace("Rp ", ""), { big: true, color: lunas ? "#15803D" : over ? "#B45309" : "#B91C1C" }]])}
-
-    ${supaRiwayatRs(riwayatRows, rp, { total: gBayar })}
-    ${refundSec}
-
-    ${supaFootRs({ extraLines: ringLines.slice(2), barText: lunas ? "TAGIHAN SUPPLIER LUNAS" : `${over ? "LEBIH BAYAR KE SUPPLIER" : "SISA YANG BELUM DIBAYARKAN KE SUPPLIER"}: ${rp(Math.abs(gSisa))}`,
-      ringkasHtml: `Total Tagihan: <b>${rp(gHarga)}</b> &nbsp;|&nbsp; Total Pembayaran: <b>${rp(gBayar)}</b> &nbsp;|&nbsp; ${over ? "Lebih Bayar" : "Sisa Tagihan"}: <b>${rp(Math.abs(gSisa))}</b> (${statusTeks.toUpperCase()})` })}
-
-    ${ketRingkasan ? `<div class="sd-ket"><div class="h">Keterangan</div>${esc(ketRingkasan)}</div>` : ``}
-
-    ${refunds.length ? `<div class="sd-note"><b>Catatan:</b>${nKoreksi === refunds.length ? " Pengembalian dana = transfer masuk dari supplier; nominalnya sudah mengurangi pembayaran yang dikembalikan, sehingga Total Pembayaran dan Sisa sudah memperhitungkannya." : nKoreksi > 0 ? " Pengembalian dana = transfer masuk dari supplier; yang berstatus Dikoreksi sudah mengurangi Total Pembayaran, selebihnya hanya informasi." : " Pengembalian dana = transfer masuk dari supplier, ditampilkan sebagai informasi dan tidak ikut dihitung dalam Total Pembayaran atau Sisa."}</div>` : ""}
-    <div class="sd-foot"><span>${esc(DOC_BRAND.name)} · ${esc(DOC_BRAND.address)} · Telp ${esc(DOC_BRAND.phone)} · NPWP ${esc(DOC_BRAND.npwp)}</span><span>${esc(noDoc)}</span></div>
-  </div>
-  ${opt.forImage ? "" : `<script>
-    /* Muat 1 halaman A4: kalau isinya sedikit melebihi satu halaman, tampilan dikecilkan otomatis (paling kecil 65%).
-       Ringkasan yang memang panjang (banyak unit) tetap mengalir ke halaman berikutnya. Diukur pada lebar cetak (190 mm). */
-    function aalFit(){ try { var c = document.querySelector('.doc-sheet'); if (!c) return; c.style.zoom = '1';
-      var os = c.getAttribute('style'); c.style.width = '190mm'; c.style.maxWidth = 'none'; c.style.margin = '0';
-      var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os);
-      var z = (277 * 96 / 25.4 - 24) / h; if (z < 1 && z >= 0.65) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
-    window.addEventListener('beforeprint', aalFit);
-    Promise.race([ (document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(function(r){ setTimeout(r, 1500); }) ]).then(function(){ window.print(); });
-  <\/script>`}
-  </body></html>`;
-  return { html, noDoc, contW: 790, gHarga, gBayar, gSisa,
-    x: { supplier: sup.nama || "-", noDoc, tgl, periode, ruteUtama, filterLabel, status: stFilter, hit: { semua: jobsSemua.length, belum: nBelum, lunas: nLunas },
-      unitRows, riwayat: riwayatRows, statusTeks, lunas, over, ringLines, ketRingkasan } };
+  const catatan = [...(ketRingkasan ? [ketRingkasan] : []), ...(refunds.length ? [`Pengembalian dana ${rp(gRefund)} adalah transfer masuk dari supplier. ${nKoreksi === refunds.length ? "Nominalnya sudah mengurangi total pembayaran." : nKoreksi > 0 ? "Sebagian sudah mengurangi total pembayaran." : "Hanya informasi, tidak mengurangi total pembayaran."}`] : [])];
+  return { noDoc, gHarga, gBayar, gSisa,
+    x: { supplier: sup.nama || "-", noDoc, tglIso: _tglIsoDok, periode, ruteUtama, status: stFilter, hit: { semua: jobsSemua.length, belum: nBelum, lunas: nLunas },
+      unitRows, judulGrup: showHead, riwayat: riwayatRows, refund, catatan, gHarga, gBayar, gSisa } };
+}
+/* Format kepala rombongan / driver: angka sama, unit dikelompokkan per No. Invoice Supplier (atau tag seperti "BATCH A"), riwayat tanpa rincian bank. */
+function untukDriver(x) {
+  const grup = (u) => (u.inv !== "-" ? `Invoice ${u.inv}` : u.tag || "Tanpa kelompok"), urut = [...new Set(x.unitRows.map(grup))];
+  return { ...x, judul: "Rekap Kepala Rombongan", label: "Kepala Rombongan", judulGrup: urut.length > 0 && urut[0] !== "Tanpa kelompok", unitRows: urut.flatMap((g) => x.unitRows.filter((u) => grup(u) === g).map((u) => ({ ...u, grup: g }))), riwayat: x.riwayat.map((p, i) => ({ ...p, ket: `Pembayaran ${i + 1}`, ref: "" })) };
+}
+export function modelSupplierDari(sup, { jobs, noDoc, tgl, status, driver } = {}) {
+  const r = buildSupplierA4(sup, jobs, noDoc, tgl, { status });
+  if (!r) return null;
+  const m = modelSupplier(driver ? untukDriver(r.x) : r.x);
+  return driver ? { ...m, berkas: m.berkas.replace("Ringkasan_Supplier", "Rekap_Rombongan") } : m;
 }
 
-// Cetak A4 (dialog cetak otomatis).
+// Cetak ulang dari Histori / menu pembayaran (dialog cetak otomatis).
 export function printSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, status) {
-  if (!sup) return;
-  const r = buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, { status });
-  const w = window.open("", "aal_print"); w.document.write(r.html); w.document.close();
+  const m = sup && modelSupplierDari(sup, { jobs: jobsOverride, noDoc: noDocOverride, tgl: tglOverride, status });
+  if (m && !dokCetak(m)) window.alert("Jendela cetak diblokir peramban. Izinkan pop-up untuk situs ini.");
 }
-
-// Cetak A4 "Hemat Kertas" (gaya Excel): isi sama, tabel rapat supaya sedikit halaman.
-export function printSupplierHemat(sup, jobsOverride, noDocOverride, tglOverride, status) {
-  if (!sup) return;
-  const r = buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, { hemat: true, status });
-  const w = window.open("", "aal_print"); w.document.write(r.html); w.document.close();
-}
-
-// Gambar PNG resolusi tinggi (render langsung 2–3×) untuk WhatsApp. → "dibagikan" | "diunduh" | "batal"
+// Gambar PNG tajam untuk WhatsApp. → "dibagikan" | "diunduh" | "batal"
 export async function imageSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, status) {
-  const r = buildSupplierA4(sup, jobsOverride, noDocOverride, tglOverride, { forImage: true, status });
-  if (!r) throw new Error("tidak ada data");
-  const blob = await htmlKePng(r.html, r.contW, ".doc-sheet");
-  if (!blob) throw new Error("gambar kosong");
-  return await bagikanPng(blob, r.noDoc, `Rekap Supplier ${r.noDoc}`);
-}
-
-/* FORMAT 2 — KEPALA ROMBONGAN / DRIVER. Sumber data SAMA (jobs + payments),
-   cuma presentation lebih sederhana + riwayat DP/pelunasan kronologis.
-   Total Ongkos / Terbayar / Sisa IDENTIK dengan format Perusahaan. */
-export function printDriverRekapA4(sup, jobsOverride, noDocOverride, tglOverride) {
-  if (!sup) return;
-  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const rp = (n) => (Number(n) < 0 ? "-Rp " : "Rp ") + Math.abs(Number(n) || 0).toLocaleString("id-ID");
-  const now = new Date();
-  const tgl = (tglOverride ? new Date(`${tglOverride}T00:00:00`) : now).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
-  const noDoc = (noDocOverride && String(noDocOverride).trim()) || supplierAutoDocNo();
-  const jobs = (jobsOverride && jobsOverride.length) ? jobsOverride : (sup.jobs || []);
-  const gHarga = jobs.reduce((s, j) => s + (j.total_harga || 0), 0);   // Total Ongkos (deal + tambahan)
-  // TOTAL PEMBAYARAN = manual (j.payments) + Rekon TERALOKASI. Pakai total_terbayar
-  // dari backend yang sudah termasuk alokasi rekon (extra_paid); Rekon yang belum
-  // dialokasikan TIDAK ikut. Baris yang ditampilkan di Riwayat (manual + alokasi
-  // rekon) jumlahnya sama dengan nilai ini → tidak nyimpang, tidak double-count.
-  const gBayarUnit = jobs.reduce((s, j) => s + (j.total_terbayar || 0), 0);
-  let gBayar = gBayarUnit;   // diganti jumlah Riwayat Pembayaran terfilter setelah riwayat disusun (di bawah)
-  let gSisa = gHarga - gBayar;
-  let lunas = gSisa <= 0;
-
-  // Render 1 unit -> baris utama + satu baris abu-abu untuk biaya tambahan. Nomor urut global (rowNo).
-  let rowNo = 0;
-  const renderUnit = (j) => {
-    rowNo += 1;
-    const unit = j.nopol || j.no_rangka || "-";
-    const rute = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`;
-    // Harga deal awal (tanpa tambahan). Fallback: data lama tanpa harga_deal = total efektif dikurangi total tambahan.
-    const tbh = j.tambahan || [];
-    const tbhTotal = tbh.reduce((s, t) => s + (t.amount || 0), 0);
-    const base = (j.harga_deal != null) ? j.harga_deal : ((j.total_harga || 0) - tbhTotal);
-    const baseRow = `<tr>
-      <td class="c" style="width:26px">${rowNo}</td>
-      <td><b>${esc(unit)}</b><div class="g">${esc(j.vehicle_type || "Unit")}</div></td>
-      <td>${esc(rute)}</td>
-      <td class="r n">${rp(base)}</td>
-    </tr>`;
-    const addRows = tbh.map((t) => `<tr class="add">
-      <td></td><td colspan="2">&#8627; ${esc(t.label)}</td><td class="r n">${rp(t.amount)}</td>
-    </tr>`).join("");
-    return baseRow + addRows;
-  };
-  // JUDUL KELOMPOK: kelompokkan unit menurut No. Invoice Supplier-nya (kalau ada); kalau supplier belum punya nomor invoice,
-  // dipakai tag/judul yang diketik (mis. "BATCH A"). Urutan kemunculan pertama, satu judul per kelompok.
-  // Murni visual: TIDAK mengubah harga/total/ongkos/payment/sisa (itu dari gHarga/gBayar).
-  const _tagOrder = [];
-  const _tagMap = new Map();
-  jobs.forEach((j) => {
-    const inv = String(j.no_invoice_supplier || "").trim();
-    const tg = inv ? `Invoice ${inv}` : (j.tag || "").trim();
-    if (!_tagMap.has(tg)) { _tagMap.set(tg, []); _tagOrder.push(tg); }
-    _tagMap.get(tg).push(j);
-  });
-  const jobRows = _tagOrder.map((tg) => {
-    const rowsHtml = _tagMap.get(tg).map(renderUnit).join("");
-    if (!tg) return rowsHtml; // tanpa tag -> tanpa judul
-    return `<tr class="grp"><td colspan="4">${esc(tg)}</td></tr>` + rowsHtml;
-  }).join("");
-
-  // RIWAYAT PEMBAYARAN = transaksi pembayaran AKTUAL (cocok 1:1 dgn rekening koran).
-  // Sumber = record `payments` existing. 1 transfer ke banyak unit disimpan sbg
-  // beberapa record ber-batch_id sama -> digabung jadi SATU transaksi (dijumlahkan),
-  // JANGAN dipecah per unit & JANGAN diberi label DP. Transaksi beda (walau tanggal
-  // sama) tetap baris terpisah. Urut kronologis by tanggal; tanggal sama -> urutan
-  // pencatatan dipertahankan (encounter order + stable sort).
-  const _txMap = new Map();
-  const _txOrder = [];
-  jobs.forEach((j) => (j.payments || []).forEach((p) => {
-    const key = p.batch_id || p.id;
-    if (!_txMap.has(key)) { _txMap.set(key, { tanggal: p.tanggal || "", amount: 0 }); _txOrder.push(key); }
-    _txMap.get(key).amount += (p.amount || 0);
-  }));
-  // Nominal transfer penuh (semua unit supplier), bukan hanya porsi unit terpilih.
-  const _txAll = new Map();
-  (sup.jobs || []).forEach((j) => (j.payments || []).forEach((p) => { const key = p.batch_id || p.id; _txAll.set(key, (_txAll.get(key) || 0) + (p.amount || 0)); }));
-  const _pakaiPenuhD = _txOrder.reduce((a, k) => a + Math.max(_txAll.get(k) || 0, _txMap.get(k).amount), 0) <= jobs.reduce((a, j) => a + (j.total_harga || 0), 0);   // pengaman: tidak melebihi tagihan
-  const payTx = _txOrder.map((k) => { const t = _txMap.get(k); return { ...t, amount: _pakaiPenuhD ? Math.max(_txAll.get(k) || 0, t.amount) : t.amount }; });
-  // Pembayaran Rekon Bank yang SUDAH dialokasikan ikut Riwayat (porsi TERALOKASI
-  // saja; unallocated tetap terpisah). Rekon tersimpan di sup.rekon_payments[] —
-  // terpisah dari j.payments → tidak double-count.
-  let _fAlloc = 0, _fTgl = "";
-  (sup.rekon_payments || []).forEach((p) => {
-    if (p.status === "reversed") return;
-    // Hanya porsi yang dialokasikan ke unit yang dipilih yang masuk Riwayat.
-    const _ids = new Set(jobs.map((j) => j.id));
-    const _hasA = Array.isArray(p.allocations) && p.allocations.length > 0;
-    const alloc = _hasA ? p.allocations.filter((a) => _ids.has(a.job_id)).reduce((a, x) => a + (x.amount || 0), 0)
-      : (p.allocated != null ? p.allocated : 0);
-    if (alloc <= 0) return;
-    if (isBankFee(p)) { _fAlloc += alloc; _fTgl = p.tanggal || _fTgl; return; }   // biaya admin: diringkas 1 baris
-    payTx.push({ tanggal: p.tanggal || p.created_at || "", amount: alloc });
-  });
-  if (_fAlloc > 0) payTx.push({ tanggal: _fTgl, amount: _fAlloc });
-  payTx.sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
-  if (Array.isArray(sup.rekon_payments)) gBayar = payTx.reduce((s, t) => s + (t.amount || 0), 0);   // Total Pembayaran & Sisa murni dari riwayat terfilter (data lengkap)
-  gSisa = gHarga - gBayar; lunas = gSisa <= 0;
-  const riwayatRows = payTx.map((t, i) => ({ tgl: fDate(t.tanggal), main: `Pembayaran ${i + 1}`, sub: "", status: "Diterima", amount: t.amount }));
-  const rute0 = (() => { const m = new Map(); jobs.forEach((j) => { const k = `${j.asal_kota || "-"} → ${j.tujuan_kota || "-"}`; m.set(k, (m.get(k) || 0) + 1); }); const r = [...m.entries()].sort((a, b) => b[1] - a[1]); return r.length ? `${r[0][0]}${r.length > 1 ? ` · +${r.length - 1} rute lain` : ""}` : ""; })();
-
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${noDoc}</title>
-  ${SUPA_FONT_LINK}
-  <style>
-    ${SUPA_CSS}
-  </style></head><body>
-  <div class="doc-sheet">
-    ${supaHead("Rekap Driver")}
-    ${supaInfo({ label: "Kepala Rombongan", nama: sup.nama || "-", sub: rute0, rows: [["No. Dokumen", noDoc], ["Tanggal Cetak", tgl], ["Jumlah Unit", String(jobs.length)], ["Total Ongkos", rp(gHarga)]] })}
-
-    <div class="sd-sec">Rincian Pekerjaan</div>
-    <table class="sd">
-      <thead><tr><th class="c" style="width:26px">No</th><th>Nopol / Unit</th><th>Rute</th><th class="r">Ongkos</th></tr></thead>
-      <tbody>${jobRows || `<tr><td colspan="4" style="color:#6B7280">Belum ada unit.</td></tr>`}</tbody>
-      <tfoot><tr class="tot"><td></td><td colspan="2">Total Ongkos</td><td class="r n">${rp(gHarga)}</td></tr></tfoot>
-    </table>
-
-    ${supaRiwayat(riwayatRows, rp, { total: gBayar })}
-
-    ${supaRingkasan([["Total Ongkos", rp(gHarga)], ["Total Pembayaran", rp(gBayar)]], "Sisa Pembayaran", rp(gSisa), lunas ? "Lunas" : "Belum Lunas")}
-    <div class="sd-foot"><span>Rekap Driver ${esc(noDoc)}</span><span>${DOC_BRAND.tagline}</span></div>
-  </div>
-  <script>window.onload=()=>window.print()<\/script>
-  </body></html>`;
-  const w = window.open("", "aal_print"); w.document.write(html); w.document.close();
+  const m = modelSupplierDari(sup, { jobs: jobsOverride, noDoc: noDocOverride, tgl: tglOverride, status });
+  if (!m) throw new Error("tidak ada data");
+  return dokGambar(m);
 }
 
 /* ── util ── */
@@ -492,7 +268,7 @@ export default function SupplierPage() {
   const [rekapWaBusy, setRekapWaBusy] = useState(false);
   const [formatChooser, setFormatChooser] = useState(null); // { jobs, noDoc, tgl } saat pilih format cetak
   const [ringkasanView, setRingkasanView] = useState(null);   // { jobs, noDoc, tgl } pratinjau Ringkasan Supplier (filter status + cetak/Excel/WA)
-  const buildRingkasan = useCallback((status, opt) => buildSupplierA4(selected, ringkasanView && ringkasanView.jobs, ringkasanView && ringkasanView.noDoc, ringkasanView && ringkasanView.tgl, { ...(opt || {}), status }), [selected, ringkasanView]);
+  const buatRingkasan = useCallback((f) => modelSupplierDari(selected, { ...(ringkasanView || {}), status: f.status }), [selected, ringkasanView]);
   const [rekapTgl, setRekapTgl] = useState("");             // tanggal laporan (bisa diubah manual)
   // Grup projek milik supplier (id projek + "_none" untuk unit tanpa projek), urut sesuai daftar projek.
   const groupIdsOf = (sup) => {
@@ -556,7 +332,7 @@ export default function SupplierPage() {
     try {
       const gHarga = jobs.reduce((s, j) => s + (j.total_harga || 0), 0);
       const noDoc = (rekapNo.trim() || supplierAutoDocNo());
-      const gBayar = buildSupplierA4(selected, jobs, noDoc, rekapTgl, { forImage: true }).gBayar;   // sama dengan Total Pembayaran di PDF (dari riwayat terfilter)
+      const gBayar = buildSupplierA4(selected, jobs, noDoc, rekapTgl).gBayar;   // sama dengan Total Pembayaran di PDF (dari riwayat terfilter)
       const suffix = rekapProjAll() ? "" : ` · ${rekapProjName()}`;
       await axios.post(`${API}/admin/doc-history`, {
         jenis: "supplier", no_dokumen: noDoc, customer: selected.nama || "",
@@ -2243,24 +2019,17 @@ export default function SupplierPage() {
             style={{ width: "100%", maxWidth: 460, background: C.card, borderRadius: "16px 16px 0 0", padding: "16px 16px 22px", boxShadow: "0 -8px 30px rgba(0,0,0,0.5)" }}>
             <div style={{ width: 40, height: 4, borderRadius: 4, background: C.line, margin: "0 auto 14px" }} />
             <div style={{ fontWeight: 900, fontSize: 16, color: C.ink, marginBottom: 3 }}>Pilih Format Laporan</div>
-            <div style={{ fontSize: 12, color: C.mute, marginBottom: 16 }}>Data sama persis — cuma tampilan PDF-nya beda.</div>
+            <div style={{ fontSize: 12, color: C.mute, marginBottom: 16 }}>Angkanya sama. Setelah dipilih, tampil pratinjau untuk PDF, cetak, Excel, dan WhatsApp.</div>
 
             <button data-testid="sup-format-perusahaan"
-              onClick={() => { setRingkasanView({ jobs: formatChooser.jobs, noDoc: formatChooser.noDoc, tgl: formatChooser.tgl }); setFormatChooser(null); }}
+              onClick={() => { setRingkasanView(formatChooser); setFormatChooser(null); }}
               style={{ width: "100%", textAlign: "left", display: "flex", gap: 12, alignItems: "center", padding: "14px 16px", marginBottom: 10, borderRadius: 12, border: `1px solid ${C.line}`, background: C.inpBg, color: C.ink, cursor: "pointer" }}>
               <span style={{ fontSize: 26, flexShrink: 0 }}>🏢</span>
               <span><div style={{ fontWeight: 800, fontSize: 14 }}>Perusahaan / Supplier</div><div style={{ fontSize: 11.5, color: C.mute, marginTop: 1 }}>Format formal untuk pelayaran &amp; perusahaan</div></span>
             </button>
 
-            <button data-testid="sup-format-hemat"
-              onClick={() => { printSupplierHemat(selected, formatChooser.jobs, formatChooser.noDoc, formatChooser.tgl); setFormatChooser(null); setRekapOpen(false); }}
-              style={{ width: "100%", textAlign: "left", display: "flex", gap: 12, alignItems: "center", padding: "14px 16px", marginBottom: 10, borderRadius: 12, border: `1px solid ${C.line}`, background: C.inpBg, color: C.ink, cursor: "pointer" }}>
-              <span style={{ fontSize: 26, flexShrink: 0 }}>📊</span>
-              <span><div style={{ fontWeight: 800, fontSize: 14 }}>Hemat Kertas (gaya Excel)</div><div style={{ fontSize: 11.5, color: C.mute, marginTop: 1 }}>Tabel rapat berbingkai, huruf kecil — muat di sedikit halaman A4</div></span>
-            </button>
-
             <button data-testid="sup-format-driver"
-              onClick={() => { printDriverRekapA4(selected, formatChooser.jobs, formatChooser.noDoc, formatChooser.tgl); setFormatChooser(null); setRekapOpen(false); }}
+              onClick={() => { setRingkasanView({ ...formatChooser, driver: true }); setFormatChooser(null); }}
               style={{ width: "100%", textAlign: "left", display: "flex", gap: 12, alignItems: "center", padding: "14px 16px", marginBottom: 14, borderRadius: 12, border: `1px solid ${C.gold}`, background: "#1a1400", color: C.ink, cursor: "pointer" }}>
               <span style={{ fontSize: 26, flexShrink: 0 }}>🚚</span>
               <span><div style={{ fontWeight: 800, fontSize: 14, color: C.gold }}>Kepala Rombongan / Driver</div><div style={{ fontSize: 11.5, color: C.mute, marginTop: 1 }}>Format sederhana dengan riwayat pembayaran</div></span>
@@ -2273,9 +2042,7 @@ export default function SupplierPage() {
       )}
 
       {ringkasanView && selected && (
-        <RingkasanSupplierModal build={buildRingkasan} nama={selected.nama || "Supplier"} flash={flash} onClose={() => setRingkasanView(null)}
-          onCetak={(st) => printSupplierA4(selected, ringkasanView.jobs, ringkasanView.noDoc, ringkasanView.tgl, st)}
-          onWa={async (st) => { const h = await imageSupplierA4(selected, ringkasanView.jobs, ringkasanView.noDoc, ringkasanView.tgl, st); if (h === "diunduh") flash("Gambar diunduh — kirim dari galeri/unduhan lewat WhatsApp"); }} />
+        <DokModal judul={`${ringkasanView.driver ? "Rekap Kepala Rombongan" : "Ringkasan Supplier"}, ${selected.nama || ""}`} buat={buatRingkasan} status={STATUS_BAYAR} onClose={() => setRingkasanView(null)} />
       )}
 
       {financeOpen && selected && (

@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import axios from "axios";
-import { printSelisihA4 } from "./selisihReport";
-import SelisihLaporanModal from "./SelisihLaporanModal";
+import DokModal, { STATUS_BAYAR } from "./DokModal";
+import { modelSelisih } from "./modelLaporan";
+import { susunSelisih } from "./selisihLaporan";
+import { selisihAutoDocNo } from "./selisihReport";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 const API = `${BACKEND_URL}/api`;
@@ -345,6 +347,7 @@ export default function SelisihPage() {
   };
 
   const [laporanOpen, setLaporanOpen] = useState(false);
+  const buatLaporan = useCallback((f) => modelSelisih(susunSelisih(selected, f), { noDok: selisihAutoDocNo() }), [selected]);
   const [ringkasanBusy, setRingkasanBusy] = useState(false);
   const downloadRingkasan = async () => {
     if (!selected) return;
@@ -363,7 +366,7 @@ export default function SelisihPage() {
       // responseType blob → pesan error server ada di dalam blob JSON; tampilkan apa adanya supaya penyebabnya jelas
       let detail = "";
       try { const t = await e?.response?.data?.text?.(); detail = JSON.parse(t || "{}").detail || ""; } catch (_) { /* abaikan */ }
-      flash(`Gagal buat ringkasan: ${detail || e?.message || "coba lagi"} — pakai 🖨️ Cetak A4 sebagai alternatif`);
+      flash(`Gagal buat ringkasan: ${detail || e?.message || "coba lagi"} — pakai tombol Laporan sebagai alternatif`);
     }
     finally { setRingkasanBusy(false); }
   };
@@ -404,7 +407,7 @@ export default function SelisihPage() {
         )}
       </div>
 
-      {selected && laporanOpen && <SelisihLaporanModal pic={selected} onClose={() => setLaporanOpen(false)} />}
+      {selected && laporanOpen && <DokModal judul={`Laporan Selisih Harga, ${selected.nama}`} buat={buatLaporan} status={STATUS_BAYAR} periode onClose={() => setLaporanOpen(false)} />}
 
       {selected && (
         <div style={{ background: "#161b22", border: "1px solid #21262d", borderRadius: 12, padding: 18 }}>
@@ -413,11 +416,8 @@ export default function SelisihPage() {
               <div style={{ fontWeight: 800, fontSize: 16 }}>{selected.nama}</div>
               <div style={{ fontSize: 11, color: "#8b949e" }}>PIC Purchasing {selected.no_hp && `· ${selected.no_hp}`}</div>
               <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                <button style={{ ...BTN, fontSize: 11, padding: "6px 12px" }} onClick={() => printSelisihA4(selected)} data-testid="sel-a4-print">
-                  🖨️ Cetak A4
-                </button>
                 <button style={{ ...BTN, background: "#2f81f7", color: "#fff", fontSize: 11, padding: "6px 12px" }} onClick={() => setLaporanOpen(true)} data-testid="sel-laporan-open">
-                  📊 Laporan (PDF / Excel)
+                  Laporan (PDF, cetak, Excel, WhatsApp)
                 </button>
                 <button style={{ ...BTN_GHOST, fontSize: 11, padding: "6px 12px" }} onClick={downloadRingkasan} disabled={ringkasanBusy} data-testid="sel-ringkasan-download">
                   {ringkasanBusy ? "⏳ Membuat..." : "📄 Download Ringkasan"}

@@ -42,7 +42,10 @@ import PermintaanHargaPage from "@/PermintaanHargaPage";
 import { htmlKePng, bagikanPng, printPenawaran, simpanPenawaranGambar } from "./PenawaranCetak";
 import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager, HistKosong, HistMemuat } from "./HistoriUi";
-import { AlertTriangle, Calculator, Download, FileText, Hash, Mail, MessageCircle, Pencil, Printer, RotateCw, Search, SlidersHorizontal, Stamp, Trash2, Upload, Wallet } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contact, CopyCheck, Diff, Download, FileChartColumn, FileText, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Mail, MessageCircle, Package, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RotateCw, Route, ScanSearch, Search, Settings, Ship, SlidersHorizontal, Stamp, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet } from "lucide-react";
+import DokModal from "./DokModal";
+import { dokUnduhXlsx, tgl as tglDok } from "./dokumen";
+import { modelRekapInvoice } from "./modelLaporan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
 import PermintaanHarga from "./PermintaanHarga";
 import SimpanKeKalkulator from "./SimpanKeKalkulator";
@@ -50,7 +53,6 @@ import { daftarDriverRows, daftarDriverCsv, kunciNamaDriver } from "./daftarDriv
 import { namaUntukLink, pesanLinkTugas } from "./pesanLinkTugas";
 import { htmlDaftarDriver, kirimGambarDaftarDriver } from "./daftarDriverDoc";
 import { DOC_BRAND, DOC_BANKS, docBank, DOC_BASE_CSS, docHeader, docFooter, terbilangRupiah, nextDocNo, DOC_ENTITIES, DEFAULT_ENTITY_ID, getActiveEntityId, setActiveEntityId, getEntity } from "@/docTheme";
-import { printReport, saveReportPNG } from "@/reportDoc";
 import "@/App.css";
 import "@/Driver.css";
 import "@/Admin.css";
@@ -1124,12 +1126,12 @@ const TONE = {
 /* Aksen tepi kartu pesanan (tema cerah) */
 const ORDER_BRIGHT_ACCENT = { NEW: "#0EA5E9", DISPATCHED: "#8B5CF6", ON_TRIP: "#84CC16", DELIVERED: "#10B981", CANCELLED: "#F43F5E" };
 const STATUS_TONE = { NEW: "orange", DISPATCHED: "blue", ON_TRIP: "purple", DELIVERED: "green", CANCELLED: "red" };
-const SIDEBAR_ICON = {
-  beranda: "🏠", "rekap-tagih": "💰", kontak: "📇",
-  pesanan: "▦", "route-leg": "🧭", drivers: "👤", supplier: "🌿", koordinator: "🧑‍💼",
-  kendaraan: "🚙", "master-kapal": "🚢", dokumen: "📄", histori: "🗂️", laporan: "📑", kalkulator: "🧮", selisih: "📊",
-  kompensasi: "🔄", "minta-harga": "📩", pengaturan: "⚙️", "pembayaran-vendor": "🏢", "rekap-supplier": "📊", "insentif-driver": "🎯", "kas-bank": "🏦", dana: "💸", "rekon-audit": "🔍",
-  biaya: "🧾", "laba-rugi": "📈", project: "📁", pengguna: "👥", "nama-kembar": "🧬", kpi: "🏅",
+const SIDEBAR_ICON = {   // ikon garis seragam (lucide), 18px
+  beranda: House, "rekap-tagih": Wallet, kontak: Contact, dashboard: LayoutDashboard,
+  pesanan: Package, "route-leg": Route, drivers: IdCard, supplier: Truck, koordinator: UserCog,
+  kendaraan: Car, "master-kapal": Ship, dokumen: FileText, histori: FolderClock, laporan: FileChartColumn, kalkulator: Calculator, selisih: Diff,
+  kompensasi: ArrowLeftRight, "minta-harga": Tags, pengaturan: Settings, "pembayaran-vendor": HandCoins, "rekap-supplier": Table2, "insentif-driver": Award, "kas-bank": Landmark, dana: PiggyBank, "rekon-audit": ScanSearch,
+  biaya: Receipt, "laba-rugi": TrendingUp, project: FolderKanban, "rekap-invoice": ReceiptText, pengguna: Users, "nama-kembar": CopyCheck, kpi: Activity,
 };
 
 /* ════════════════════════════════════════
@@ -1611,7 +1613,7 @@ const SIDEBAR_GROUPS = [
     { key: "beranda", label: "Beranda" },
   ] },
   { title: "Penjualan", items: [
-    { key: "pesanan", label: "Dashboard" },
+    { key: "pesanan", label: "Dashboard", ikon: "dashboard" },
     { key: "pesanan", label: "Pesanan" },
     { key: "route-leg", label: "Route Leg" },
     { key: "kontak", label: "Pelanggan & Kontak" },
@@ -1672,7 +1674,7 @@ function Sidebar({ activeTab, setActiveTab, open, onNavigate, role }) {
       onMouseEnter={(e) => { if (activeTab !== item.key) e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}
       onMouseLeave={(e) => { if (activeTab !== item.key) e.currentTarget.style.background = "transparent"; }}
     >
-      <span style={{ fontSize: 14, width: 18, textAlign: "center", flexShrink: 0, opacity: activeTab === item.key ? 1 : 0.75 }}>{SIDEBAR_ICON[item.key] || "•"}</span>
+      {(() => { const Ikon = SIDEBAR_ICON[item.ikon || item.key] || FileText; return <Ikon size={18} strokeWidth={1.75} aria-hidden="true" style={{ flexShrink: 0 }} />; })()}
       {item.label}
     </button>
   );
@@ -5156,64 +5158,10 @@ function RekapInvoiceDitagih({ headers }) {
     } catch (e) { flash("Gagal menghapus dari rekap"); }
   };
 
-  const buildRows = () => filtered.map((r, i) => [i + 1, fmtDMY(r.tanggal), r.no_invoice || "-", r.customer || "-", r.nominal, r.source, r.keterangan || ""]);
-
-  const exportExcel = () => {
-    if (!filtered.length) { flash("Tidak ada data untuk diexport"); return; }
-    const cols = ["No", "Tanggal", "No Invoice", "Nama Pelanggan", "Nominal", "Sumber", "Keterangan"];
-    const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const head = `<tr><td colspan="7"><b>REKAP INVOICE SUDAH DITAGIH — PT Alyssa Auto Logistik</b></td></tr>`
-      + `<tr><td colspan="7">Periode: ${periodeLabel} · Jumlah: ${filtered.length} invoice · Total: Rp ${total.toLocaleString("id-ID")}</td></tr><tr><td></td></tr>`;
-    const body = buildRows().map((row) => `<tr>${row.map((c, idx) => `<td>${idx === 4 ? Number(c) : esc(c)}</td>`).join("")}</tr>`).join("");
-    const html = `<html><head><meta charset="utf-8"></head><body><table border="1">${head}<tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr>${body}</table></body></html>`;
-    const blob = new Blob(["﻿" + html], { type: "application/vnd.ms-excel" });
-    const url = URL.createObjectURL(blob); const a = document.createElement("a");
-    a.href = url; a.download = `Rekap_Invoice_${dari}_sd_${sampai}.xls`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-    flash(`✓ ${filtered.length} baris diexport ke Excel`);
-  };
-
-  // ── Output dokumen resmi A4 (reusable report template, ikut entitas aktif) ──
+  // Laporan: pratinjau + PDF, cetak, Excel, WhatsApp dari data yang sedang tersaring; kop mengikuti entitas terpilih.
   const dmyFile = (iso) => { if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "-"; const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}-${m}-${y}`; };
-  const reportPayload = () => ({
-    entity: getEntity(entityId),
-    title: "REKAP INVOICE SUDAH DITAGIH",
-    periode: periodeLabel,
-    orientation: "portrait",
-    filename: `Rekap-Invoice-Ditagih_${dmyFile(dari)}_sd_${dmyFile(sampai)}`,
-    columns: [
-      { label: "No", align: "center", width: "32px" },
-      { label: "Tanggal", width: "78px" },
-      { label: "No. Invoice", width: "128px" },
-      { label: "Nama Pelanggan" },
-      { label: "Nominal", money: true, width: "120px" },
-      { label: "Keterangan" },
-    ],
-    rows: filtered.map((r, i) => [i + 1, fmtDMY(r.tanggal), r.no_invoice || "-", r.customer || "-", Number(r.nominal) || 0, r.keterangan || "-"]),
-    totalRow: [
-      { colspan: 4, text: `TOTAL (${filtered.length} invoice)`, align: "right" },
-      { money: true, value: total },
-      { text: "" },
-    ],
-    footNote: "Laporan invoice yang sudah ditagih pada periode di atas. Nominal dalam Rupiah. Dokumen ini dihasilkan otomatis dari Histori Dokumen.",
-  });
-
-  const cetakA4 = () => {
-    if (!filtered.length) { flash("Tidak ada data untuk dicetak"); return; }
-    if (!printReport(reportPayload())) flash("Popup diblokir — izinkan popup untuk cetak");
-  };
-  const simpanPDF = () => {
-    if (!filtered.length) { flash("Tidak ada data untuk disimpan"); return; }
-    if (!printReport(reportPayload())) { flash("Popup diblokir — izinkan popup untuk simpan PDF"); return; }
-    flash("Pada dialog cetak, pilih tujuan \"Simpan sebagai PDF\"");
-  };
-  const [pngBusy, setPngBusy] = useState(false);
-  const simpanPNG = async () => {
-    if (!filtered.length) { flash("Tidak ada data untuk disimpan"); return; }
-    setPngBusy(true);
-    try { const n = await saveReportPNG(reportPayload()); flash(`✓ Gambar tersimpan (${n} halaman)`); }
-    catch (e) { flash("Gagal membuat gambar"); }
-    finally { setPngBusy(false); }
-  };
+  const [lap, setLap] = useState(false);
+  const buatLaporan = () => modelRekapInvoice(filtered, { periode: periodeLabel, entitas: getEntity(entityId), berkas: `Rekap_Invoice_${dmyFile(dari)}_sd_${dmyFile(sampai)}` });
 
   const cardS = { background: "#11161f", border: "1px solid #232a36", borderRadius: 12, padding: 16 };
   const inpS = { background: "#0d1117", border: "1px solid #30363d", borderRadius: 8, color: "#e6edf3", padding: "8px 10px", fontSize: 13, boxSizing: "border-box", width: "100%" };
@@ -5241,7 +5189,6 @@ function RekapInvoiceDitagih({ headers }) {
             </button>
           )}
           <div style={{ flex: 1 }} />
-          <button style={btnS("none", "#238636", "#3fb950")} onClick={exportExcel} data-testid="rekap-excel">⬇ Export Excel</button>
         </div>
         {/* Output dokumen resmi A4 — kop mengikuti entitas terpilih */}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center", borderTop: "1px solid #232a36", paddingTop: 12 }}>
@@ -5255,9 +5202,8 @@ function RekapInvoiceDitagih({ headers }) {
             {Object.values(DOC_ENTITIES).map((en) => (<option key={en.id} value={en.id}>{en.name}</option>))}
           </select>
           <div style={{ flex: 1 }} />
-          <button style={btnS("none", "#1f6feb", "#58a6ff")} onClick={cetakA4} data-testid="rekap-cetak-a4">🖨️ Cetak A4</button>
-          <button style={btnS("none", "#8957e5", "#b083f0")} onClick={simpanPDF} data-testid="rekap-pdf">📄 Simpan PDF</button>
-          <button style={btnS("none", "#bb8009", "#e3b341")} onClick={simpanPNG} disabled={pngBusy} data-testid="rekap-png">{pngBusy ? "Membuat…" : "🖼️ Simpan Gambar (PNG)"}</button>
+          <button style={btnS("#1f6feb", "#1f6feb", "#fff")} onClick={() => setLap(true)} disabled={!filtered.length} data-testid="rekap-laporan">Laporan (PDF, cetak, Excel, WhatsApp)</button>
+          {lap && <DokModal judul="Rekap Invoice Ditagih" buat={buatLaporan} onClose={() => setLap(false)} />}
         </div>
       </div>
 
@@ -5432,20 +5378,15 @@ function TagihanHariIni({ headers, onBack }) {
     try { printInvoiceDoc(rec.lines, rec.meta?.withTax, { ...(rec.meta || {}), payments: rec.payments || [] }); } catch {}
   };
 
-  const exportExcel = (list) => {
+  const exportExcel = async (list) => {
     if (!list.length) return;
-    const cols = ["No", "Tanggal", "No Invoice", "No PO", "Customer", "Unit", "Nopol", "Asal", "Tujuan", "Qty", "Harga", "PPN", "PPh", "Total Tagihan", "Jatuh Tempo", "Metode Pembayaran", "Status"];
-    const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const body = list.map((r, i) => {
-      const t = invTotalFromRec(r); const info = rowInfoFromRec(r);
-      const cells = [i + 1, fmtDMY(effDay(r)), r.no_dokumen || "", poOf(r), r.customer || "", info.unit, info.nopol, info.asal, info.tujuan, info.qty, t.subtotal, t.ppn, t.pph, t.total, fmtDMY(r.meta?.jatuhTempo), r.meta?.metode || "", statusOf(r)];
-      return `<tr>${cells.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`;
-    }).join("");
-    const html = `<html><head><meta charset="utf-8"></head><body><table border="1"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></body></html>`;
-    const blob = new Blob(["﻿" + html], { type: "application/vnd.ms-excel" });
-    const url = URL.createObjectURL(blob); const a = document.createElement("a");
-    a.href = url; a.download = `Tagihan_${day}.xls`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-    flash(`✓ ${list.length} baris diexport ke Excel`);
+    const total = list.reduce((a, r) => a + invTotalFromRec(r).total, 0);
+    const kolom = [["No", "no"], ["Tanggal", "tgl"], ["No. Invoice", "teks"], ["No. PO", "teks"], ["Pelanggan", "teks"], ["No. Polisi", "teks"], ["Unit / Kendaraan", "teks"], ["Asal", "teks"], ["Tujuan", "teks"], ["Jumlah Unit", "pusat"], ["Harga", "uang"], ["PPN", "uang"], ["PPh 23", "uang"], ["Total Tagihan", "uang"], ["Jatuh Tempo", "tgl"], ["Metode", "teks"], ["Status", "teks"]].map(([t, j]) => ({ t, j, ...(j === "teks" ? { l: 2 } : {}) }));
+    const baris = list.map((r, i) => { const t = invTotalFromRec(r), f = rowInfoFromRec(r); return { s: [i + 1, tglDok(effDay(r)), r.no_dokumen, poOf(r), r.customer, f.nopol, f.unit, f.asal, f.tujuan, f.qty, t.subtotal, t.ppn, t.pph, t.total, tglDok(r.meta?.jatuhTempo), r.meta?.metode, statusOf(r)] }; });
+    try {
+      await dokUnduhXlsx({ judul: "Tagihan Harian", periode: fmtDayLabel, entitas: getEntity(), berkas: `Tagihan_${day}`, bagian: [{ judul: "Daftar tagihan", kolom, baris, total: ["", "Total", "", "", "", "", "", "", "", "", "", "", "", total, "", "", ""] }] });
+      flash(`${list.length} baris diekspor ke Excel`);
+    } catch { flash("Gagal membuat Excel"); }
   };
 
   return (
@@ -6478,7 +6419,7 @@ function HistoriDokumen({ headers }) {
         <LaporanPenjualanModal
           docs={filteredDocs}
           periode={fDari || fSampai ? `${fDari ? fDari.split("-").reverse().join("/") : "awal"} - ${fSampai ? fSampai.split("-").reverse().join("/") : "sekarang"}` : "Semua tanggal"}
-          helpers={{ tot: invTotalFromRec, pay: invPayFromRec, ket: ketSatuBaris, entityOf }}
+          helpers={{ tot: invTotalFromRec, pay: invPayFromRec, ket: ketSatuBaris, unit: parseKet, entityOf }}
           ambilKontak={ambilKontakPelanggan}
           onClose={() => setShowPPP(false)}
         />

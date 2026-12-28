@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import axios from "axios";
+import DokModal from "./DokModal";
+import { modelBiaya } from "./modelLaporan";
 import { DOC_ENTITIES, DEFAULT_ENTITY_ID } from "./docTheme";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
@@ -52,7 +54,7 @@ export default function ExpensesPage() {
   const load = useCallback(async () => {
     setBusy(true);
     try {
-      const params = { status: "active" };
+      const params = { status: "active", limit: 2000 };
       if (fEntity !== "all") params.entity_id = fEntity;
       if (fDari) params.date_from = fDari;
       if (fSampai) params.date_to = fSampai;
@@ -69,6 +71,9 @@ export default function ExpensesPage() {
 
   useEffect(() => { loadCats(); }, [loadCats]);
   useEffect(() => { load(); }, [load]);
+
+  const [lap, setLap] = useState(false);
+  const buatLaporan = useCallback(() => modelBiaya(items, { dari: fDari, sampai: fSampai, kategori: fKat, entityId: fEntity, namaEntitas: entityName }), [items, fDari, fSampai, fKat, fEntity]);
 
   const submit = async () => {
     const nominal = parseInt(onlyDigits(form.nominal) || "0", 10);
@@ -119,6 +124,8 @@ export default function ExpensesPage() {
         Terpisah dari HPP/Cost of Sales — tidak dihitung dobel.
       </div>
 
+      {lap && <DokModal judul="Laporan Biaya / Beban" buat={buatLaporan} onClose={() => setLap(false)} />}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}><button style={{ ...BTN_GHOST, minHeight: 40 }} onClick={() => setLap(true)} disabled={!items.length} data-testid="exp-laporan">Laporan sesuai filter (PDF, Excel, WhatsApp)</button></div>
       {/* Ringkasan */}
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
         <div style={{ flex: "1 1 180px", background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
