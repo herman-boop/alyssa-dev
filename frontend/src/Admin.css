@@ -81,6 +81,9 @@
   --mono:    "SF Mono","SFMono-Regular",ui-monospace,"Courier New",monospace;
 }
 
+/* Warna teks bawaan. Pop-up ditempel langsung ke body, jadi tanpa ini teks yang tidak diberi warna mengikuti body (hitam di atas gelap). */
+.adm-shell, .adm-vars, .adm-modal { color: var(--text); }
+
 /* ── Light mode ── */
 [data-theme="light"] .adm-root,
 [data-theme="light"] .adm-pin-wrap,
@@ -663,7 +666,7 @@
 .adm-btn-gold:hover:not(:disabled) { box-shadow: 0 5px 20px rgba(212,168,71,.45); }
 
 .adm-btn-blue {
-  background: linear-gradient(135deg, var(--blue) 0%, var(--blue-d) 100%);
+  background: linear-gradient(135deg, #2F6BE0 0%, #2563EB 100%);   /* cukup gelap untuk teks putih */
   color: #fff;
   box-shadow: 0 3px 12px rgba(37,99,235,.3);
 }
@@ -783,10 +786,9 @@
 }
 .adm-modal-sub {
   font-size: 12px;
-  color: var(--text-mute);
-  margin-top: 3px;
-  font-family: var(--mono);
-  font-weight: 500;
+  color: var(--text-2);
+  margin-top: 4px;
+  line-height: 1.5;
 }
 .adm-modal-close {
   background: var(--bg-3);
@@ -1351,7 +1353,7 @@
 /* ═══ MOBILE (≤640px): modal fullscreen + tombol aksi 48px. Desktop tetap. ═══ */
 @media (max-width: 640px) {
   /* Popup jadi FULLSCREEN (nutup layar penuh, no h-scroll, no popup > layar) */
-  .adm-modal-bg { padding: 0 !important; place-items: stretch !important; }
+  .adm-modal-bg { padding: 0 !important; place-items: stretch !important; z-index: 135; }   /* di atas menu bawah (130) supaya tombolnya tidak tertutup */
   .adm-modal {
     max-width: 100% !important;
     width: 100vw !important;
