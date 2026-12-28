@@ -6,6 +6,7 @@ import RekonMenempel from "./RekonMenempel";
 import LegSupplierFields from "./LegSupplierFields";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Trip360LegBastk from "./Trip360LegBastk";
+import ArsipDokumen from "./ArsipDokumen";
 import { createPortal } from "react-dom";
 import axios from "axios";
 import AisArmadaPanel from "./AisArmadaPanel";
@@ -739,7 +740,7 @@ function Dashboard({ pin, me, onLogout }) {
       )}
 
       {activeTab === "dokumen" && (
-        <ComingSoon icon="📄" title="Dokumen" note="Dokumen BASTK & resi bisa dilihat lewat tab Dokumen di dalam “Detail Pengiriman” tiap pesanan." />
+        <ArsipDokumen />
       )}
 
       {activeTab === "histori" && (
