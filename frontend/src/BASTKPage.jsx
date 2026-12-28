@@ -26,7 +26,10 @@ function readDriverMode() {
   // ?doc=1 memaksa dokumen penuh. Render PDF backend (Chromium desktop, pointer halus) tidak terpengaruh.
   let hpSentuh = false;
   try { hpSentuh = window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 820; } catch (_) { /* abaikan */ }
-  return { on: q.get("driver") === "1" || (hpSentuh && q.get("doc") !== "1"), back, tahap };
+  // Eksplisit: ?driver=1 = digital, ?doc=1 = dokumen kertas. Di HP tanpa keduanya, tampilkan layar PILIHAN
+  // (digital masih uji coba, jalur kertas/cetak tidak boleh hilang).
+  const eksplisit = q.get("driver") === "1" || q.get("doc") === "1";
+  return { on: q.get("driver") === "1", back, tahap, hp: hpSentuh, pilih: hpSentuh && !eksplisit };
 }
 
 function readBastkId() {
@@ -99,7 +102,13 @@ export default function BASTKPage() {
   const [vehicleType, setVehicleType] = useState("");
   const [activeCode, setActiveCode] = useState("RSK");
   const [marks, setMarks] = useState([]);
-  const driverMode = useMemo(readDriverMode, []);
+  const [driverMode, setDriverMode] = useState(readDriverMode);
+  const pilihCara = (cara) => {
+    const u = new URL(window.location.href);
+    if (cara === "digital") { u.searchParams.set("driver", "1"); u.searchParams.delete("doc"); } else { u.searchParams.set("doc", "1"); u.searchParams.delete("driver"); }
+    try { window.history.replaceState(null, "", u.toString()); } catch (_) { /* abaikan */ }
+    setDriverMode((m) => ({ ...m, on: cara === "digital", pilih: false }));
+  };
   const [finalizing, setFinalizing] = useState(false);
   const [finalDone, setFinalDone] = useState(false);
   const [asalSudahTTD, setAsalSudahTTD] = useState(false);   // TTD penyerah (asal) sudah tersimpan di server sebelum sesi ini
@@ -299,6 +308,34 @@ export default function BASTKPage() {
   const hpAsal = _hpOk(customer.penyerah_hp);
   const hpTujuan = _hpOk(customer.penerima_hp);
 
+  if (driverMode.pilih) {
+    const unit = [data?.nopol, data?.tipe_kendaraan || vehicleType].filter(Boolean).join(" · ");
+    return (
+      <div className="bk-root bk-pilih" data-testid="bk-pilih">
+        <div className="bk-pilih-wrap">
+          <img src="/logo.png" alt="" width={56} height={56} style={{ objectFit: "contain" }} />
+          <div className="bk-pilih-ttl">BASTK — Berita Acara Serah Terima</div>
+          {unit && <div className="bk-pilih-sub">{unit}</div>}
+          <div className="bk-pilih-hint">Pilih cara pengisian:</div>
+          <button type="button" className="bk-pilih-card digital" onClick={() => pilihCara("digital")} data-testid="bk-pilih-digital">
+            <span className="bk-pilih-ico">✍️</span>
+            <span className="bk-pilih-body">
+              <span className="bk-pilih-nm">Isi BASTK Digital <em>Uji coba</em></span>
+              <span className="bk-pilih-ds">Tandai kerusakan di sketsa, tulis catatan, tanda tangan pakai jari. Tanpa kertas.</span>
+            </span>
+          </button>
+          <button type="button" className="bk-pilih-card kertas" onClick={() => pilihCara("dokumen")} data-testid="bk-pilih-dokumen">
+            <span className="bk-pilih-ico">🖨️</span>
+            <span className="bk-pilih-body">
+              <span className="bk-pilih-nm">Cetak BASTK (kertas)</span>
+              <span className="bk-pilih-ds">Dokumen A4 untuk dicetak atau disimpan PDF, diisi dan ditandatangani manual.</span>
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (driverMode.on) {
     return (
       <BastkDriverView
@@ -309,7 +346,7 @@ export default function BASTKPage() {
         sigPenyerah={sigPenyerah} setSigPenyerah={setSigPenyerah} sigCustomer={sigCustomer} setSigCustomer={setSigCustomer} sigDriver={sigDriver} setSigDriver={setSigDriver}
         asalSudahTTD={asalSudahTTD} saving={saving} finalizing={finalizing} finalDone={finalDone} doneMode={doneMode}
         onSimpanAwal={simpanAwal} onFinalize={finalizeDigital} onKembali={kembaliKeDriver} toast={toast}
-        onLihatDokumen={() => { const u = new URL(window.location.href); u.searchParams.set("doc", "1"); u.searchParams.delete("driver"); window.location.href = u.toString(); }}
+        onLihatDokumen={() => pilihCara("dokumen")}
       />
     );
   }
@@ -323,6 +360,11 @@ export default function BASTKPage() {
           <div className="bk-toolbar-title">BASTK — Berita Acara Serah Terima</div>
         </div>
         <div className="bk-toolbar-actions">
+          {driverMode.hp && (
+            <button className="bk-btn bk-btn-ghost no-print" onClick={() => pilihCara("digital")} data-testid="btn-isi-digital">
+              ✍️ Isi digital
+            </button>
+          )}
           <button className="bk-btn bk-btn-ghost" onClick={saveBASTK} disabled={saving} data-testid="btn-save-bastk">
             {saving ? "Simpan..." : "Simpan"}
           </button>

@@ -536,6 +536,12 @@ export default function TaskPage() {
                   style={{ width: "100%", padding: 14, borderRadius: 12, border: "none", background: "#16A34A", color: "#fff", fontSize: 15, fontWeight: 800, cursor: "pointer" }}>
                   ✍️ {task.bastk_tahap === "asal" ? "Isi Checklist Awal & TTD" : task.bastk_tahap === "tujuan" ? "Lanjutkan BASTK & TTD Penerima" : "Isi BASTK Digital"}
                 </button>
+                <button
+                  data-testid="btn-bastk-kertas"
+                  onClick={() => { window.location.href = `/bastk/${encodeURIComponent(task.bastk_trip_id)}?doc=1&back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`; }}
+                  style={{ width: "100%", marginTop: 8, padding: 12, borderRadius: 12, border: `1.5px solid ${C.gold || "#c9973a"}`, background: "transparent", color: C.gold || "#e9c987", fontSize: 14, fontWeight: 800, cursor: "pointer" }}>
+                  🖨️ Cetak BASTK kertas (manual)
+                </button>
                 {task.bastk_tahap === "tujuan" && (
                   <a href={`${API}/trips/${encodeURIComponent(task.bastk_trip_id)}/bastk/pdf`} target="_blank" rel="noreferrer" data-testid="link-bastk-pdf"
                     style={{ display: "block", textAlign: "center", marginTop: 8, fontSize: 12.5, fontWeight: 700, color: C.mute, textDecoration: "underline" }}>

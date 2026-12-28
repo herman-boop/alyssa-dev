@@ -3377,7 +3377,13 @@ function DokumenScreen({ visible, onBack, trip, bastkList, resi, handoverDone, u
               style={{ width: "100%", padding: 18, borderRadius: 18, border: "none", background: "#16A34A", color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer" }}>
               ✍️ Mulai Checklist &amp; TTD Pelanggan
             </button>
-            <div style={{ fontSize: 12, color: "#64748B", marginTop: 12, textAlign: "center" }}>Atau pakai cara lama: scan kertas BASTK di bawah.</div>
+            <button
+              onClick={() => { window.location.href = `/bastk/${encodeURIComponent(trip.trip_id)}?doc=1&back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`; }}
+              data-testid="btn-bastk-kertas"
+              style={{ width: "100%", marginTop: 10, padding: 14, borderRadius: 16, border: "1.5px solid #c9973a", background: "transparent", color: "#e9c987", fontSize: 15, fontWeight: 800, cursor: "pointer" }}>
+              🖨️ Cetak BASTK kertas (manual)
+            </button>
+            <div style={{ fontSize: 12, color: "#64748B", marginTop: 12, textAlign: "center" }}>Cara kertas: cetak BASTK, isi manual, lalu scan di bawah.</div>
           </div>
         )}
 
