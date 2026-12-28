@@ -5,6 +5,7 @@ import LaporanPenjualanModal from "./LaporanPenjualanModal";
 import RekonMenempel from "./RekonMenempel";
 import LegSupplierFields from "./LegSupplierFields";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ProjectPage from "./ProjectPage";
 import Trip360LegBastk from "./Trip360LegBastk";
 import { createPortal } from "react-dom";
 import axios from "axios";
@@ -568,6 +569,7 @@ function Dashboard({ pin, me, onLogout }) {
     "kas-bank":   { title: "Kas & Bank", sub: "Saldo bank, kas, dan Saldo Flip; mutasi dan pindah saldo" },
     "dana":       { title: "Dana & Mutasi", sub: "Dana investor, pengajuan pindah dana antar rekening, ACC, dan laporan" },
     "rekon-audit": { title: "Rekon-Audit", sub: "Unggah rekening koran BCA (PDF), riwayat impor, dan cari transaksi bank — \"supplier ini sudah saya transfer belum\"" },
+    project:      { title: "Project", sub: "Catat nilai kontrak dan semua biaya per project untuk melihat margin" },
     "laba-rugi":  { title: "Laba Rugi", sub: "Pendapatan − HPP − Biaya per PT/CV & periode (dari transaksi aktual)" },
     "rekap-supplier": { title: "Rekap Supplier", sub: "Rekap per nomor invoice, riwayat pembayaran, alokasi transfer, rekonsiliasi saldo & PDF A4" },
     "pembayaran-vendor": { title: "Pembayaran Vendor", sub: "Bayar beberapa PO per vendor sekaligus (Keuangan)" },
@@ -704,6 +706,10 @@ function Dashboard({ pin, me, onLogout }) {
 
       {activeTab === "laba-rugi" && (
         <LabaRugiPage />
+      )}
+
+      {activeTab === "project" && (
+        <ProjectPage />
       )}
 
       {activeTab === "kompensasi" && (
@@ -1120,7 +1126,7 @@ const SIDEBAR_ICON = {
   pesanan: "▦", "route-leg": "🧭", drivers: "👤", supplier: "🌿", koordinator: "🧑‍💼",
   kendaraan: "🚙", "master-kapal": "🚢", dokumen: "📄", histori: "🗂️", laporan: "📑", kalkulator: "🧮", selisih: "📊",
   kompensasi: "🔄", "minta-harga": "📩", pengaturan: "⚙️", "pembayaran-vendor": "🏢", "rekap-supplier": "📊", "insentif-driver": "🎯", "kas-bank": "🏦", dana: "💸", "rekon-audit": "🔍",
-  biaya: "🧾", "laba-rugi": "📈", pengguna: "👥", "nama-kembar": "🧬", kpi: "🏅",
+  biaya: "🧾", "laba-rugi": "📈", project: "📁", pengguna: "👥", "nama-kembar": "🧬", kpi: "🏅",
 };
 
 /* ════════════════════════════════════════
@@ -1274,6 +1280,18 @@ function MobileHome({ stats, orders, onNav, onTrip, onSearchSubmit, onOpenSideba
           );
         })}
       </section>
+
+      {/* ── Project (nilai kontrak, biaya, margin) — hanya Pemilik/Keuangan ── */}
+      {roleCanInvoice() && (
+      <section className="mh-sec">
+        <div className="mh-sec-hd"><span className="mh-sec-title">Project</span></div>
+        <button className="mh-act" onClick={() => onNav("project")} data-testid="mh-project">
+          <span className="mh-act-ic">📁</span>
+          <span className="mh-act-body"><b>Project &amp; Margin</b><small>Catat biaya alat berat / kendaraan, lihat untung</small></span>
+          <span className="mh-act-arrow">›</span>
+        </button>
+      </section>
+      )}
 
       {/* ── Aksi Operasional ── */}
       <section className="mh-sec">
@@ -1572,7 +1590,7 @@ function CreateSheet({ onClose, onJadwalGab, onInvoiceGab, onInvoiceAsuransi, on
 let CURRENT_ROLE = null;
 let DOC_DEFAULT_STEMPEL = null;   // gambar TTD+stempel+materai bawaan (dimuat sekali oleh Dashboard)
 const roleCanInvoice = () => !CURRENT_ROLE || CURRENT_ROLE === "pemilik" || CURRENT_ROLE === "keuangan";
-const FINANCE_TABS = ["kas-bank", "dana", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "pembayaran-vendor", "rekap-supplier", "histori", "dokumen", "laporan"];
+const FINANCE_TABS = ["kas-bank", "dana", "project", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "pembayaran-vendor", "rekap-supplier", "histori", "dokumen", "laporan"];
 const OPS1_TABS = ["pesanan", "minta-harga", "supplier", "kalkulator", "kontak", "kpi"];
 const OPS2_TABS = ["pesanan", "route-leg", "drivers", "koordinator", "kendaraan", "master-kapal", "kontak", "kpi"];
 function tabAllowedForRole(role, key) {
@@ -1617,6 +1635,7 @@ const SIDEBAR_GROUPS = [
     { key: "dana", label: "Dana & Mutasi" },
     { key: "rekon-audit", label: "Rekon-Audit" },
     { key: "laba-rugi", label: "Laba Rugi" },
+    { key: "project", label: "Project" },
   ] },
   { title: "Kerja Saya", items: [
     { key: "kpi", label: "Aktivitas & KPI" },

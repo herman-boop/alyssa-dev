@@ -57,6 +57,7 @@ import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
 import rekon_bank  # Rekon Bank (port dari Felis): unggah rekening koran BCA (PDF), riwayat impor, pencarian transaksi
 import rekon_tautan  # Rekon-Audit Tahap 2: tautan transaksi bank -> supplier (hanya bukti)
 import rekon_laporan  # Rekon-Audit Tahap 3: laporan PDF mutasi rekening koran
+import project_biaya  # Project: nilai kontrak + biaya + margin (koleksi `projects`, terisolasi)
 import expenses as expenses_mod  # Biaya Umum & Administratif (Fase 3, isolated, terpisah dari HPP)
 import ledger_status  # status tagihan supplier (Belum/Sebagian/Lunas) dari ledger — pure
 import pnl  # Laporan Laba Rugi (Pendapatan − HPP − Biaya) — bagian pure/agregasi
@@ -256,6 +257,14 @@ async def _rekon_startup():
         await rekon_tautan.ensure_indexes(db)
     except Exception as e:
         logger.warning(f"[startup] gagal bikin index rekon bank: {e}")
+
+
+@app.on_event("startup")
+async def _project_startup():
+    try:
+        await project_biaya.ensure_indexes(db)
+    except Exception as e:
+        logger.warning(f"[startup] gagal init projects: {e}")
 
 
 @app.on_event("startup")
@@ -11141,6 +11150,47 @@ async def _laba_rugi(date_from=None, date_to=None, entity_id=None):
 async def report_laba_rugi(date_from: Optional[str] = None, date_to: Optional[str] = None, entity_id: Optional[str] = None):
     """Laporan Laba Rugi per entitas PT/CV + periode. Angka dari transaksi aktual."""
     return await _laba_rugi(date_from=date_from, date_to=date_to, entity_id=entity_id)
+
+
+# ════════════════════════════════════════════════════════
+# PROJECT — nilai kontrak, biaya per jenis, margin. Koleksi `projects` sendiri;
+# TIDAK mengubah Laba Rugi / Kas & Bank / supplier (tidak ada hitung ganda).
+# ════════════════════════════════════════════════════════
+@api_router.get("/admin/projects/opsi", dependencies=[Depends(require_admin_pin)])
+async def projects_opsi():
+    return {"kategori": project_biaya.KATEGORI,
+            "jenis_biaya": {k: [{"key": a, "label": b} for a, b in v] for k, v in project_biaya.JENIS_BIAYA.items()}}
+
+
+@api_router.get("/admin/projects", dependencies=[Depends(require_admin_pin)])
+async def projects_list(status: Optional[str] = None, q: Optional[str] = None):
+    return await project_biaya.list_projects(db, status=status, q=q)
+
+
+@api_router.post("/admin/projects", dependencies=[Depends(require_admin_pin)])
+async def projects_create(body: Dict[str, Any] = Body(...)):
+    try:
+        return await project_biaya.create_project(db, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@api_router.put("/admin/projects/{project_id}", dependencies=[Depends(require_admin_pin)])
+async def projects_update(project_id: str, body: Dict[str, Any] = Body(...)):
+    try:
+        return await project_biaya.update_project(db, project_id, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
+@api_router.delete("/admin/projects/{project_id}", dependencies=[Depends(require_admin_pin)])
+async def projects_void(project_id: str):
+    try:
+        return await project_biaya.void_project(db, project_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
 
 
 @api_router.post("/admin/expenses", dependencies=[Depends(require_admin_pin)])
