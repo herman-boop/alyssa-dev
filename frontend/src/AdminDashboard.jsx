@@ -5860,6 +5860,7 @@ function DupFakturModal({ headers, onClose, onDone }) {
   const [plan, setPlan] = useState({});      // no -> pratinjau
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
+  const kg = (g) => g.key || g.no_dokumen;   // satu kelompok = nomor + pelanggan
   const rp = (n) => "Rp " + (Number(n) || 0).toLocaleString("id-ID");
   const fmt = (iso) => { try { return new Date(iso).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); } catch { return iso || "—"; } };
   const load = useCallback(async () => {
@@ -5867,22 +5868,22 @@ function DupFakturModal({ headers, onClose, onDone }) {
       const r = await axios.get(`${API}/admin/doc-duplikat`, { headers });
       const gs = r.data.groups || [];
       setGroups(gs);
-      setKeep((k) => { const x = { ...k }; gs.forEach((g) => { if (!x[g.no_dokumen]) x[g.no_dokumen] = g.saran_pertahankan; }); return x; });
+      setKeep((k) => { const x = { ...k }; gs.forEach((g) => { if (!x[kg(g)]) x[kg(g)] = g.saran_pertahankan; }); return x; });
     } catch (e) { setErr(e.response?.data?.detail || "Gagal memuat"); setGroups([]); }
   }, [headers]); // eslint-disable-line
   useEffect(() => { load(); }, [load]);
   const call = async (g, dry) => {
-    setBusy(g.no_dokumen); setErr("");
+    setBusy(kg(g)); setErr("");
     try {
-      const r = await axios.post(`${API}/admin/doc-duplikat/bereskan`, { no_dokumen: g.no_dokumen, keep_id: keep[g.no_dokumen], dry_run: dry }, { headers });
-      if (dry) setPlan((p) => ({ ...p, [g.no_dokumen]: r.data }));
-      else { setPlan((p) => { const x = { ...p }; delete x[g.no_dokumen]; return x; }); await load(); onDone(); }
+      const r = await axios.post(`${API}/admin/doc-duplikat/bereskan`, { no_dokumen: g.no_dokumen, keep_id: keep[kg(g)], dry_run: dry }, { headers });
+      if (dry) setPlan((p) => ({ ...p, [kg(g)]: r.data }));
+      else { setPlan((p) => { const x = { ...p }; delete x[kg(g)]; return x; }); await load(); onDone(); }
     } catch (e) { setErr(e.response?.data?.detail || "Gagal"); } finally { setBusy(""); }
   };
   const apply = (g) => {
-    const p = plan[g.no_dokumen];
+    const p = plan[kg(g)];
     if (!p) return;
-    if (window.confirm(`Pertahankan 1 faktur ${g.no_dokumen} dan pindahkan ${p.dihapus} lainnya ke cadangan?`)) call(g, false);
+    if (window.confirm(`Pertahankan 1 faktur ${g.no_dokumen} (${g.customer || "tanpa nama"}) dan pindahkan ${p.dihapus} lainnya ke cadangan?`)) call(g, false);
   };
   return createPortal((
     <div className="adm-vars"><div className="adm-modal-bg" onClick={onClose} data-testid="adm-dup-modal">
@@ -5890,7 +5891,7 @@ function DupFakturModal({ headers, onClose, onDone }) {
         <div className="adm-modal-head">
           <div>
             <div className="adm-modal-title">⚠️ Nomor Faktur Dobel</div>
-            <div className="adm-modal-sub">Pilih yang dipertahankan. Sisanya dipindah ke cadangan, bukan dihapus permanen.</div>
+            <div className="adm-modal-sub">Nomor sama untuk pelanggan yang sama. Pilih yang dipertahankan. Sisanya dipindah ke cadangan, bukan dihapus permanen.</div>
           </div>
           <button className="adm-modal-close" onClick={onClose} aria-label="Tutup">✕</button>
         </div>
@@ -5899,12 +5900,12 @@ function DupFakturModal({ headers, onClose, onDone }) {
           {groups === null ? <div>Memuat…</div> : null}
           {groups && groups.length === 0 ? <div style={{ color: "#3fb950", fontWeight: 700 }}>✓ Tidak ada nomor faktur yang dobel.</div> : null}
           {(groups || []).map((g) => (
-            <div key={g.no_dokumen} style={{ border: "1px solid var(--border, #30363d)", borderRadius: 10, padding: 10, marginBottom: 10 }}>
-              <div style={{ fontWeight: 800, marginBottom: 6 }}>{g.no_dokumen} · {g.items.length} salinan</div>
+            <div key={kg(g)} style={{ border: "1px solid var(--border, #30363d)", borderRadius: 10, padding: 10, marginBottom: 10 }}>
+              <div style={{ fontWeight: 800, marginBottom: 6 }}>{g.no_dokumen} · {g.customer || "tanpa nama"} · {g.items.length} salinan</div>
               {g.items.map((it) => (
                 <label key={it.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderTop: "1px solid var(--border, #30363d)", cursor: "pointer", fontSize: 12.5 }}>
-                  <input type="radio" name={`keep-${g.no_dokumen}`} checked={keep[g.no_dokumen] === it.id}
-                    onChange={() => { setKeep({ ...keep, [g.no_dokumen]: it.id }); setPlan((p) => { const x = { ...p }; delete x[g.no_dokumen]; return x; }); }} data-testid={`adm-dup-keep-${it.id}`} />
+                  <input type="radio" name={`keep-${kg(g)}`} checked={keep[kg(g)] === it.id}
+                    onChange={() => { setKeep({ ...keep, [kg(g)]: it.id }); setPlan((p) => { const x = { ...p }; delete x[kg(g)]; return x; }); }} data-testid={`adm-dup-keep-${it.id}`} />
                   <span style={{ flex: 1 }}>
                     <b>{fmt(it.created_at)}</b> · {it.customer || "—"}<br />
                     {it.baris} baris · subtotal {rp(it.subtotal)}
@@ -5915,8 +5916,8 @@ function DupFakturModal({ headers, onClose, onDone }) {
                 </label>
               ))}
               <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                <button className="adm-btn adm-btn-sm" disabled={busy === g.no_dokumen} onClick={() => call(g, true)}>🔍 Pratinjau</button>
-                {plan[g.no_dokumen] ? <button className="adm-btn adm-btn-sm adm-btn-gold" disabled={busy === g.no_dokumen} onClick={() => apply(g)} data-testid={`adm-dup-apply-${g.no_dokumen}`}>✅ Rapikan ({plan[g.no_dokumen].dihapus} dipindah ke cadangan)</button> : null}
+                <button className="adm-btn adm-btn-sm" disabled={busy === kg(g)} onClick={() => call(g, true)}>🔍 Pratinjau</button>
+                {plan[kg(g)] ? <button className="adm-btn adm-btn-sm adm-btn-gold" disabled={busy === kg(g)} onClick={() => apply(g)} data-testid={`adm-dup-apply-${g.no_dokumen}`}>✅ Rapikan ({plan[kg(g)].dihapus} dipindah ke cadangan)</button> : null}
               </div>
             </div>
           ))}
@@ -6087,10 +6088,11 @@ function HistoriDokumen({ headers }) {
   };
 
   const isPrice = filter === "__pricelist";
-  // Nomor faktur yang tersimpan lebih dari sekali (untuk lencana & banner; tampilan saja).
+  // Nomor faktur yang tersimpan lebih dari sekali untuk pelanggan yang SAMA (nomor dihitung per pelanggan; aturan = doc_duplikat.py).
+  const kunciDobel = (r) => `${String(r.no_dokumen || "").trim()}|${String(r.customer || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().replace(/^((PT|CV|UD)\s+)+/, "").replace(/ /g, "")}`;
   const dupCount = useMemo(() => {
     const c = {};
-    items.forEach((r) => { if (r.jenis === "invoice" && r.no_dokumen) c[r.no_dokumen] = (c[r.no_dokumen] || 0) + 1; });
+    items.forEach((r) => { if (r.jenis === "invoice" && r.no_dokumen) { const k = kunciDobel(r); c[k] = (c[k] || 0) + 1; } });
     return c;
   }, [items]);
   const dupNomor = Object.values(dupCount).filter((n) => n > 1).length;
@@ -6444,14 +6446,14 @@ function HistoriDokumen({ headers }) {
         <>
           {dupNomor > 0 ? (
             <div className="hd-awas" role="status"><AlertTriangle size={18} aria-hidden="true" />
-              <span><b>{dupNomor} nomor invoice</b> tersimpan lebih dari sekali.</span>
+              <span><b>{dupNomor} nomor invoice</b> tersimpan lebih dari sekali untuk pelanggan yang sama.</span>
               <button type="button" className="hd-btn" onClick={() => setShowDup(true)} data-testid="dochist-dup-btn">Periksa</button></div>
           ) : null}
           <div className="hd-ringkas" ref={atasDaftar} data-testid="dochist-count"><span><b>{filteredDocs.length.toLocaleString("id-ID")}</b> dokumen ditemukan</span>{totalPages > 1 ? <span>Halaman {pageSafe} dari {totalPages}</span> : null}</div>
           <div className="hd-list">
             {pageItems.map((rec) => (
               <HistRow key={rec.id} kind={rec.jenis} badge={DOC_HIST_BADGE[rec.jenis] || rec.jenis_label || rec.jenis} no={rec.no_dokumen}
-                dobel={rec.jenis === "invoice" ? dupCount[rec.no_dokumen] : 0} nama={rec.customer}
+                dobel={rec.jenis === "invoice" ? dupCount[kunciDobel(rec)] : 0} nama={rec.customer}
                 status={rec.jenis === "invoice" ? statusBayar(invPayFromRec(rec)) : null}
                 waktu={fmtWhen(rec.created_at)} isi={[countUnits(rec), rec.order_ids?.length > 1 ? `${rec.order_ids.length} PO` : ""].filter(Boolean).join(" · ")}>
                 {aksiBaris(rec)}
