@@ -104,7 +104,7 @@ export default function BastkDriverView(p) {
           </div>
         </header>
 
-        <button type="button" className="bkd-doc-link" onClick={p.onLihatDokumen} data-testid="bkd-lihat-dokumen">Lihat dokumen lengkap (untuk admin)</button>
+        <button type="button" className="bkd-doc-btn" onClick={p.onLihatDokumen} data-testid="bkd-lihat-dokumen">🖨️ Cetak BASTK kertas (manual)</button>
 
         {p.asalSudahTTD && tahap !== "asal" && (
           <div className="bk-driver-note" data-testid="bk-asal-note">Checklist dan TTD dari asal sudah tersimpan. Tandai hanya kerusakan <b>baru</b> yang ditemukan saat tiba (ditandai garis putus-putus).</div>
