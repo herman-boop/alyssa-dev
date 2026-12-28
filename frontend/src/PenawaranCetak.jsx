@@ -146,10 +146,10 @@ export async function buildPenawaran(rows, meta, forImage) {
   // kolom banyak (Unit + Premi + Jumlah) → halaman lebih lebar supaya Rute & Moda tidak terlalu turun baris.
   const pageMm = 210;   // A4 portrait (sesuai desain navy-gold)
   const contW = Math.round((pageMm - 10) * 3.78) + 48;   // lebar kontainer saat dirender jadi gambar (isi = lebar halaman PDF)
-  const padat = ncols >= 8;                 // kasus terpadat (Unit + Premi + Jumlah): font 13px, kolom angka lebih ramping
-  const fs = padat ? 13 : 14;
+  const padat = ncols >= 8;                 // kasus terpadat (Unit + Premi + Jumlah): font 12px, kolom lain lebih ramping supaya Rute tetap lega
+  const fs = padat ? 12 : 14;
   // Lebar kolom (px, table-layout fixed): Rute = sisa. Kolom angka cukup lebar supaya "Rp 20.000.000" tidak meluber.
-  const colW = (m365 && !draftIns) ? [34, null, 126, 150, 132] : (m365 && draftIns) ? [34, null, 108, 104, 98, 114, 124] : draftIns ? [34, null, 92, 98, 108, 124, 112] : [34, null, padat ? 88 : 112, padat ? 84 : 116].concat(showQty ? [40] : [], [padat ? 108 : 132], perRow ? [padat ? 132 : 170] : [], showQty ? [padat ? 112 : 134] : []);
+  const colW = (m365 && !draftIns) ? [34, null, 126, 150, 132] : (m365 && draftIns) ? [34, null, 108, 104, 98, 114, 124] : draftIns ? [34, null, 92, 98, 108, 124, 112] : [padat ? 30 : 34, null, padat ? 74 : 112, padat ? 80 : 116].concat(showQty ? [padat ? 36 : 40] : [], [padat ? 104 : 132], perRow ? [padat ? 116 : 170] : [], showQty ? [padat ? 110 : 134] : []);
   const colgroup = `<colgroup>${colW.map((w) => (w ? `<col style="width:${w}px">` : "<col>")).join("")}</colgroup>`;
   // Tiap rute = 1 <tbody> supaya 1 rute tidak pecah antar-halaman & tetap 1 item.
   const body = (rows || []).map((e, i) => {
@@ -241,7 +241,7 @@ export async function buildPenawaran(rows, meta, forImage) {
       background:var(--lb); }
     .ph-total .lbl { font-size:18px; font-weight:800; color:var(--navy); }
     .ph-total .val { font-size:28px; font-weight:800; color:var(--ink); padding:12px 22px; white-space:nowrap; }
-    .ph-sec { font-size:18px; font-weight:800; color:var(--navy); text-transform:uppercase; margin:16px 0 8px; line-height:1.1; }
+    .ph-sec { font-size:18px; font-weight:800; color:var(--navy); text-transform:uppercase; margin:16px 0 8px; line-height:1.1; break-after:avoid; page-break-after:avoid; }
     table.ph { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; border:1px solid var(--ln); border-radius:4px; overflow:hidden; }
     table.ph thead { display:table-header-group; }        /* header diulang tiap halaman */
     table.ph th, table.ph td { padding:12px 8px; border-bottom:1px solid var(--ln); border-right:1px solid var(--ln); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
@@ -269,7 +269,7 @@ export async function buildPenawaran(rows, meta, forImage) {
     .ph-sum .row .k { color:var(--ink); font-weight:500; }
     .ph-sum .row .v { font-weight:700; color:var(--ink); white-space:nowrap; }
     .ph-sum .row.minus .v { color:#b45309; }
-    .ph-grand { margin-top:14px; border-radius:5px; padding:0 0 0 22px; min-height:62px; display:flex; justify-content:space-between; align-items:center; gap:12px; overflow:hidden;
+${padat && !m365 ? "    table.ph th, table.ph td { padding-left:6px; padding-right:6px; } table.ph th { font-size:12px; } table.ph .ph-note { font-size:11px; }\n" : ""}    .ph-grand { break-before:avoid; page-break-before:avoid; break-inside:avoid; page-break-inside:avoid; margin-top:14px; border-radius:5px; padding:0 0 0 22px; min-height:62px; display:flex; justify-content:space-between; align-items:center; gap:12px; overflow:hidden;
       background:var(--navy); }
     .ph-grand .k { font-size:20px; font-weight:800; color:#ffffff; text-transform:uppercase; }
     .ph-grand .v { font-size:28px; font-weight:800; color:#fff; white-space:nowrap; padding:12px 22px; }
