@@ -41,6 +41,8 @@ import MobileVendorPayment from "@/MobileVendorPayment";
 import PermintaanHargaPage from "@/PermintaanHargaPage";
 import { htmlKePng, bagikanPng, printPenawaran, simpanPenawaranGambar } from "./PenawaranCetak";
 import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
+import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager, HistKosong, HistMemuat } from "./HistoriUi";
+import { AlertTriangle, Calculator, Download, FileText, Hash, Mail, MessageCircle, Pencil, Printer, RotateCw, Search, SlidersHorizontal, Stamp, Trash2, Upload, Wallet } from "lucide-react";
 import DaftarHargaGrid from "./DaftarHargaGrid";
 import PermintaanHarga from "./PermintaanHarga";
 import SimpanKeKalkulator from "./SimpanKeKalkulator";
@@ -581,7 +583,7 @@ function Dashboard({ pin, me, onLogout }) {
     "route-leg":  { title: "Route Leg", sub: "Rute & leg pengiriman per order" },
     kendaraan:    { title: "Kendaraan", sub: "Daftar kendaraan yang pernah dikirim" },
     dokumen:      { title: "Dokumen", sub: "BASTK, resi, dan dokumen pengiriman" },
-    histori:      { title: "Histori Dokumen", sub: "Arsip Invoice & Jadwal yang pernah dicetak — cetak ulang atau hapus" },
+    histori:      { title: "Histori Dokumen", sub: "Arsip semua dokumen yang pernah dicetak atau dipindai" },
     "rekap-invoice": { title: "Rekap Invoice Ditagih", sub: "Tarik invoice yang sudah ditagih per periode — sumber Histori Dokumen" },
   };
   const section = SECTION_META[activeTab] || SECTION_META.pesanan;
@@ -5615,16 +5617,11 @@ const DOC_HIST_FILTERS = [
   { key: "jadwal", label: "Jadwal Pengiriman" },
   { key: "jadwal_gabungan", label: "Jadwal Gabungan" },
   { key: "scan", label: "Scan / BASTK" },
-  { key: "__pricelist", label: "💰 Daftar Harga" },
+  { key: "__pricelist", label: "Daftar Harga" },
 ];
-const DOC_HIST_BADGE = {
-  invoice: { txt: "Invoice", bg: "rgba(91,141,239,0.18)", fg: "#9dbcff" },
-  supplier: { txt: "Rekap Supplier", bg: "rgba(201,151,58,0.20)", fg: "#e6c375" },
-  penawaran: { txt: "Penawaran", bg: "rgba(44,179,219,0.18)", fg: "#7fd6ef" },
-  permohonan_bayar: { txt: "Surat Permohonan", bg: "rgba(238,130,200,0.18)", fg: "#f3a6dc" },
-  jadwal: { txt: "Jadwal", bg: "rgba(51,181,124,0.18)", fg: "#7ee0af" },
-  jadwal_gabungan: { txt: "Jadwal Gabungan", bg: "rgba(201,151,58,0.20)", fg: "#e6c375" },
-  scan: { txt: "Scan / BASTK", bg: "rgba(45,212,191,0.18)", fg: "#5eead4" },
+const DOC_HIST_BADGE = {   // warna per jenis: HistoriDokumen.css (data-kind)
+  invoice: "Invoice", supplier: "Rekap Supplier", penawaran: "Penawaran", permohonan_bayar: "Surat Permohonan",
+  jadwal: "Jadwal", jadwal_gabungan: "Jadwal Gabungan", scan: "Scan / BASTK",
 };
 
 /* ── Terima Pembayaran per Faktur ──
@@ -6012,7 +6009,7 @@ function StempelModal({ rec, headers, onClose, onDone }) {
             </div>
           ) : null}
           <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--text-mute)" }}>
-            Mau cetak <b>tanpa</b> TTD/stempel (untuk stempel basah)? Pakai tombol <b>📄 Polos</b> di daftar histori, gambar tetap tersimpan di faktur.
+            Mau cetak <b>tanpa</b> TTD/stempel (untuk stempel basah)? Pakai <b>Cetak polos</b> di panah tombol Cetak pada daftar histori, gambar tetap tersimpan di faktur.
           </div>
           {err ? <div style={{ color: "#f85149", fontSize: 13, marginTop: 10 }}>{err}</div> : null}
         </div>
@@ -6052,6 +6049,10 @@ function HistoriDokumen({ headers }) {
   const [suratRec, setSuratRec] = useState(null);     // faktur yang lagi dibuka modal Surat Permohonan Pembayaran
   const [showDup, setShowDup] = useState(false);      // modal nomor faktur dobel
   const [showPPP, setShowPPP] = useState(false);      // laporan penjualan per pelanggan
+  const [delRec, setDelRec] = useState(null);         // dokumen yang menunggu konfirmasi hapus
+  const atasDaftar = useRef(null);
+  const [filterBuka, setFilterBuka] = useState(false); // HP: panel filter dibuka
+  const [counts, setCounts] = useState({});           // jumlah per tab, dari data yang sudah dimuat (tanpa permintaan tambahan)
 
   // Unduh Excel unit PO pelanggan yang belum masuk invoice di Histori Dokumen.
   const belumDitagihExcel = async () => {
@@ -6111,7 +6112,18 @@ function HistoriDokumen({ headers }) {
         const params = { limit: 1000 };
         if (filter) params.jenis = filter;
         const { data } = await axios.get(`${API}/admin/doc-history`, { headers, params });
-        setItems(data.items || []);
+        const xs = data.items || [], penuh = xs.length >= params.limit;
+        setItems(xs);
+        setCounts((c) => {
+          if (filter) return { ...c, [filter]: { n: xs.length, lebih: penuh } };
+          const n = { "": { n: xs.length, lebih: penuh } };
+          DOC_HIST_FILTERS.forEach((f) => {
+            if (!f.key || f.key === "__pricelist") return;
+            // Data terpotong batas muat: angka dari tab yang pernah dibuka lebih lengkap, jadi dipertahankan.
+            n[f.key] = penuh && c[f.key] ? c[f.key] : { n: xs.filter((r) => r.jenis === f.key).length, lebih: penuh };
+          });
+          return n;
+        });
       }
     } catch (e) {
       setErr(filter === "__pricelist" ? "Gagal memuat daftar harga." : "Gagal memuat histori dokumen.");
@@ -6274,7 +6286,7 @@ function HistoriDokumen({ headers }) {
   };
 
   const del = async (rec) => {
-    if (!window.confirm(`Hapus dokumen ini dari histori?\n\n${rec.no_dokumen || rec.jenis_label}\n${rec.customer || ""}`)) return;
+    setDelRec(null);   // sudah dikonfirmasi di dialog HistHapus
     // optimistic
     setItems((xs) => xs.filter((x) => x.id !== rec.id));
     try {
@@ -6299,188 +6311,158 @@ function HistoriDokumen({ headers }) {
       : rec.jenis === "penawaran" ? `${rec.meta?.jumlah_rute ?? (rec.units || []).length} rute · ${rec.meta?.mode === "draft" ? "Opsi Harga" : "Resmi"}`
       : rec.jenis === "permohonan_bayar" ? `Rp ${(Number(rec.meta?.nominal) || 0).toLocaleString("id-ID")} · Inv ${rec.meta?.invoice_no || "-"}`
       : rec.jenis === "scan" ? `${rec.meta?.file_name || "berkas"}${rec.meta?.nopol ? ` · ${rec.meta.nopol}` : ""}`
-      : `${(rec.units || []).length} unit`;
+      : Array.isArray(rec.units) ? `${rec.units.length} unit` : "";   // daftar dari server tidak membawa units (hanya detail)
+
+  const lengkap = async (rec) => { try { const r = await axios.get(`${API}/admin/doc-history/${rec.id}`, { headers }); if (r.data) return r.data; } catch {} return rec; };
+  const nFilter = [fEntity !== "all", fCust, fDari || fSampai].filter(Boolean).length;
+  const now = new Date();
+  const bulanAktif = fSampai === isoToday() && fDari === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const tahunAktif = fSampai === isoToday() && fDari === `${now.getFullYear()}-01-01`;
+  const statusBayar = (ip) => (ip.status === "Belum Bayar" ? { tone: "kuning", teks: "Belum ada pembayaran" }
+    : ip.status === "Sebagian" ? { tone: "kuning", teks: `Dibayar Rp ${ip.diterima.toLocaleString("id-ID")}, sisa Rp ${ip.sisa.toLocaleString("id-ID")}` }
+    : ip.status === "Lunas" ? { tone: "hijau", teks: "Lunas" }
+    : { tone: "merah", teks: `Lebih bayar Rp ${Math.abs(ip.sisa).toLocaleString("id-ID")}` });
+  const ik = { size: 16, "aria-hidden": true };
+  const waTeks = (rec, ...sfx) => (sfx.some((x) => fakturWaBusy === rec.id + x) ? "Membuat…" : "WhatsApp");
+
+  // Aksi per jenis: paling banyak 3 tombol di baris, sisanya di menu titik tiga.
+  const aksiBaris = (rec) => {
+    const hapus = { key: "del", label: "Hapus dari histori", icon: <Trash2 {...ik} />, danger: true, onClick: () => setDelRec(rec), tid: "dochist-del" };
+    const nama = rec.no_dokumen || rec.customer || "dokumen ini";
+    const cetak = <button type="button" className="hd-btn" onClick={() => reprint(rec)} data-testid="dochist-print"><Printer {...ik} />Cetak</button>;
+    if (rec.jenis === "invoice") return (
+      <>
+        <button type="button" className="hd-btn" onClick={() => setPayRec(rec)} data-testid="dochist-pay"><Wallet {...ik} />Bayar</button>
+        <HistSplit onClick={() => reprint(rec)} tid="dochist-print" menuLabel="Pilihan cetak" menuTid="dochist-print-menu" items={[
+          { key: "ttd", label: "Cetak biasa", note: "Dengan TTD dan stempel kalau terpasang", icon: <Printer {...ik} />, onClick: () => reprint(rec), tid: "dochist-print-ttd" },
+          { key: "polos", label: "Cetak polos", note: "Tanpa TTD dan stempel, untuk stempel basah", icon: <FileText {...ik} />, onClick: () => reprint(rec, { polos: true }), tid: "dochist-print-polos" },
+          { key: "dot", label: "Cetak dot matrix", note: "Format seperti Jurnal Mekari", icon: <Printer {...ik} />, onClick: () => reprint(rec, { dotmatrix: true }), tid: "dochist-dotmatrix" },
+        ]}><Printer {...ik} />Cetak</HistSplit>
+        <HistMenu label="Kirim lewat WhatsApp" busy={!!fakturWaBusy} tid="dochist-wa-menu" items={[
+          { key: "s", label: "Kirim dengan stempel", note: "Gambar faktur dengan TTD dan stempel", icon: <Stamp {...ik} />, onClick: () => kirimWaFaktur(rec, false), tid: "dochist-wa-stempel" },
+          { key: "p", label: "Kirim polos", note: "Gambar faktur tanpa TTD dan stempel", icon: <FileText {...ik} />, onClick: () => kirimWaFaktur(rec, true), tid: "dochist-wa-polos" },
+        ]}><MessageCircle {...ik} />{waTeks(rec, ":s", ":p")}</HistMenu>
+        <HistLain nama={nama} items={[
+          { key: "edit", label: "Edit atau tambah unit", icon: <Pencil {...ik} />, onClick: async () => setEditRec(await lengkap(rec)), tid: "dochist-edit" },
+          { key: "no", label: "Ubah nomor", icon: <Hash {...ik} />, onClick: () => ubahNomor(rec), tid: "dochist-nomor" },
+          { key: "ttd", label: "TTD, stempel, materai", icon: <Stamp {...ik} />, onClick: () => setStempelRec(rec), tid: "dochist-stempel" },
+          ...(roleCanInvoice() ? [{ key: "surat", label: "Surat permohonan bayar", icon: <Mail {...ik} />, onClick: async () => setSuratRec(await lengkap(rec)), tid: "dochist-surat" }] : []),
+          hapus,
+        ]} />
+      </>
+    );
+    if (rec.jenis === "scan") return (
+      <>
+        {rec.meta?.file_url && <a className="hd-btn" href={rec.meta.file_url} target="_blank" rel="noreferrer" data-testid="dochist-scan-buka"><FileText {...ik} />Buka</a>}
+        {rec.meta?.file_url && <a className="hd-btn" href={rec.meta.file_url} download={rec.meta.file_name || "scan.pdf"} data-testid="dochist-scan-unduh"><Download {...ik} />Unduh</a>}
+        <HistLain nama={nama} items={[hapus]} />
+      </>
+    );
+    return (
+      <>
+        {cetak}
+        {rec.jenis === "penawaran" && <button type="button" className="hd-btn" disabled={!!fakturWaBusy} onClick={() => kirimWaPenawaran(rec)} data-testid="dochist-wa-penawaran"><MessageCircle {...ik} />{waTeks(rec, ":pnw")}</button>}
+        {rec.jenis === "supplier" && <button type="button" className="hd-btn" disabled={!!fakturWaBusy} onClick={() => kirimWaSupplier(rec)} data-testid="dochist-wa-supplier"><MessageCircle {...ik} />{waTeks(rec, ":sup")}</button>}
+        <HistLain nama={nama} items={[
+          ...(rec.jenis === "penawaran" ? [{ key: "kalk", label: "Simpan ke Kalkulator HPP", note: "Beri nama pelanggan dan moda, lalu simpan rute dan harga", icon: <Calculator {...ik} />, onClick: async () => setSimpanKalk(await lengkap(rec)), tid: "dochist-simpan-kalk" }] : []),
+          hapus,
+        ]} />
+      </>
+    );
+  };
 
   return (
-    <div className="adm-dochist" data-testid="adm-dochist">
+    <div className="hd hd-vars" data-testid="adm-dochist">
       {simpanKalk && <SimpanKeKalkulator rec={simpanKalk} headers={headers} onClose={() => setSimpanKalk(null)} onDone={() => load()} />}
-      <div className="adm-dochist-filters">
-        {DOC_HIST_FILTERS.map((f) => (
-          <button key={f.key || "all"}
-            className={`adm-dochist-chip${filter === f.key ? " active" : ""}`}
-            onClick={() => setFilter(f.key)} data-testid={`dochist-filter-${f.key || "all"}`}>
-            {f.label}
-          </button>
-        ))}
-        {filter === "scan" && (
-          <button className="adm-dochist-chip" onClick={imporScanLama} disabled={imporBusy} title="Masukkan berkas Scan Berkas lama (sebelum fitur ini) ke Histori" data-testid="dochist-impor-scan" style={{ marginLeft: "auto" }}>{imporBusy ? "Memproses…" : "📥 Impor scan lama"}</button>
-        )}
-        <button className="adm-dochist-chip" onClick={load} title="Muat ulang" style={filter === "scan" ? undefined : { marginLeft: "auto" }}>↻</button>
+      <div className="hd-top">
+        <HistTabs tabs={DOC_HIST_FILTERS} active={filter} counts={counts} onPick={setFilter} />
+        <button type="button" className="hd-btn hd-btn-icon hd-btn-quiet" onClick={load} title="Muat ulang" aria-label="Muat ulang" data-testid="dochist-reload"><RotateCw size={17} aria-hidden="true" /></button>
       </div>
 
-      {!isPrice && (() => {
-        const inpS = { background: "#0d1117", border: "1px solid #30363d", borderRadius: 8, color: "#e6edf3", padding: "7px 9px", fontSize: 13, width: "100%", boxSizing: "border-box" };
-        const lblS = { fontSize: 10.5, color: "#8b949e", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 3, display: "block" };
-        const btnS = { padding: "7px 12px", borderRadius: 8, border: "1px solid #30363d", background: "none", color: "#e6edf3", cursor: "pointer", fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap" };
-        return (
-          <div data-testid="dochist-filterbar" style={{ background: "#11161f", border: "1px solid #232a36", borderRadius: 10, padding: 10, margin: "8px 0 12px" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8 }}>
-              <div>
-                <label style={lblS}>Entitas</label>
-                <select style={inpS} value={fEntity} onChange={(e) => setFEntity(e.target.value)} data-testid="dochist-entity">
-                  <option value="all">Semua Entitas</option>
+      {!isPrice && (
+        <>
+          <div data-testid="dochist-filterbar">
+            <div className="hd-cari-baris">
+              <div className="hd-cari"><Search size={17} aria-hidden="true" />
+                <input type="search" className="hd-in" value={fQ} onChange={(e) => setFQ(e.target.value)} aria-label="Cari dokumen" placeholder="Cari nomor, nama, PO, nopol, atau 4 angka akhir rangka" data-testid="dochist-q" /></div>
+              <button type="button" className="hd-btn hd-togel" aria-expanded={filterBuka} onClick={() => setFilterBuka((v) => !v)} data-testid="dochist-filter-togel"><SlidersHorizontal {...ik} />Filter{nFilter ? ` (${nFilter})` : ""}</button>
+            </div>
+            <div className="hd-filter" data-buka={filterBuka ? "1" : "0"}>
+              <div><label htmlFor="hd-ent">Entitas</label>
+                <select id="hd-ent" className="hd-in" value={fEntity} onChange={(e) => setFEntity(e.target.value)} data-testid="dochist-entity">
+                  <option value="all">Semua entitas</option>
                   {Object.values(DOC_ENTITIES).map((en) => (<option key={en.id} value={en.id}>{en.name}</option>))}
-                </select>
-              </div>
-              <div>
-                <label style={lblS}>Pelanggan</label>
-                <select style={inpS} value={fCust} onChange={(e) => setFCust(e.target.value)} data-testid="dochist-cust">
-                  <option value="">Semua Pelanggan</option>
+                </select></div>
+              <div><label htmlFor="hd-cust">Pelanggan atau supplier</label>
+                <select id="hd-cust" className="hd-in" value={fCust} onChange={(e) => setFCust(e.target.value)} data-testid="dochist-cust">
+                  <option value="">Semua nama</option>
                   {custOptions.map((o) => (<option key={o.key} value={o.key}>{o.label} ({o.n})</option>))}
-                </select>
+                </select></div>
+              <fieldset><legend>Rentang tanggal</legend>
+                <div className="hd-tgl">
+                  <input type="date" className="hd-in" aria-label="Dari tanggal" value={fDari} onChange={(e) => setFDari(e.target.value)} data-testid="dochist-dari" /><span>sampai</span>
+                  <input type="date" className="hd-in" aria-label="Sampai tanggal" value={fSampai} onChange={(e) => setFSampai(e.target.value)} data-testid="dochist-sampai" />
+                </div></fieldset>
+              <div className="hd-duo">
+                <button type="button" className="hd-btn hd-btn-main" onClick={load} title="Ambil data terbaru dari server. Filter sendiri langsung berlaku saat diubah." data-testid="dochist-apply">Terapkan</button>
+                <button type="button" className="hd-btn hd-btn-quiet" onClick={resetFilter} data-testid="dochist-reset">Reset</button>
               </div>
-              <div><label style={lblS}>Dari Tanggal</label><input type="date" style={inpS} value={fDari} onChange={(e) => setFDari(e.target.value)} data-testid="dochist-dari" /></div>
-              <div><label style={lblS}>Sampai Tanggal</label><input type="date" style={inpS} value={fSampai} onChange={(e) => setFSampai(e.target.value)} data-testid="dochist-sampai" /></div>
-              <div><label style={lblS}>Cari (No. Dok / Customer / PO / Nopol / No. Rangka)</label><input type="text" style={inpS} value={fQ} onChange={(e) => setFQ(e.target.value)} placeholder="cth: INV-000123 / PT Maju / B 1234 XYZ / 4 angka belakang no. rangka" data-testid="dochist-q" /></div>
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
-              <button style={btnS} onClick={quickBulan} data-testid="dochist-bulan">Bulan ini</button>
-              <button style={btnS} onClick={quickTahun} data-testid="dochist-tahun">Tahun ini</button>
-              <button style={{ ...btnS, borderColor: "#3fb950", color: "#3fb950" }} onClick={() => setShowPPP(true)} data-testid="dochist-ppp">📊 Laporan Penjualan per Pelanggan</button>
-              <button style={{ ...btnS, borderColor: "#58a6ff", color: "#58a6ff" }} onClick={belumDitagihExcel} data-testid="dochist-belum-tagih">⬇ PO Belum Ditagih (Excel)</button>
-              <div style={{ flex: 1 }} />
-              <button style={{ ...btnS, borderColor: "#1f6feb", color: "#58a6ff" }} onClick={load} data-testid="dochist-apply">Terapkan Filter</button>
-              <button style={btnS} onClick={resetFilter} data-testid="dochist-reset">Reset Filter</button>
-            </div>
-            <div style={{ fontSize: 11.5, color: "#8b949e", marginTop: 8 }}>Filter berlaku langsung saat diubah. <b style={{ color: "#3fb950" }}>Terapkan Filter</b> = tarik data terbaru dari server. Filter ini hanya untuk tampilan — tidak mengubah dokumen.</div>
           </div>
-        );
-      })()}
+          <div className="hd-alat">
+            <div>
+              <button type="button" className="hd-btn hd-pil" aria-pressed={bulanAktif} onClick={quickBulan} data-testid="dochist-bulan">Bulan ini</button>
+              <button type="button" className="hd-btn hd-pil" aria-pressed={tahunAktif} onClick={quickTahun} data-testid="dochist-tahun">Tahun ini</button>
+            </div>
+            <div>
+              {filter === "scan" && <button type="button" className="hd-btn hd-btn-line" onClick={imporScanLama} disabled={imporBusy} title="Masukkan berkas Scan Berkas lama (sebelum fitur ini) ke Histori" data-testid="dochist-impor-scan"><Upload {...ik} />{imporBusy ? "Memproses…" : "Impor scan lama"}</button>}
+              <button type="button" className="hd-btn hd-btn-line" onClick={() => setShowPPP(true)} data-testid="dochist-ppp"><FileText {...ik} />Laporan penjualan</button>
+              <button type="button" className="hd-btn hd-btn-line" onClick={belumDitagihExcel} data-testid="dochist-belum-tagih"><Download {...ik} />PO belum ditagih</button>
+            </div>
+          </div>
+        </>
+      )}
 
-      {loading ? (
-        <div className="adm-dochist-empty">Memuat…</div>
-      ) : err ? (
-        <div className="adm-dochist-empty" style={{ color: "#e06b6b" }}>{err}</div>
+      {loading ? <HistMemuat /> : err ? (
+        <HistKosong alert judul={err} teks="Periksa koneksi, lalu coba lagi."><button type="button" className="hd-btn" onClick={load}>Coba lagi</button></HistKosong>
       ) : isPrice ? (
         <div>
-          <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-            {[["jual", "💰 Harga Jual (sudah ditagih)"], ["beli", "🚚 Harga Beli (supplier lunas)"]].map(([k, lb]) => (
-              <button key={k} className={"adm-btn " + (priceMode === k ? "adm-btn-gold" : "adm-btn-ghost")} onClick={() => setPriceMode(k)} data-testid={`pricelist-mode-${k}`}>{lb}</button>
+          <div className="hd-segmen" role="group" aria-label="Jenis harga">
+            {[["jual", "Harga jual (sudah ditagih)"], ["beli", "Harga beli (supplier lunas)"]].map(([k, lb]) => (
+              <button key={k} type="button" className="hd-btn" aria-pressed={priceMode === k} onClick={() => setPriceMode(k)} data-testid={`pricelist-mode-${k}`}>{lb}</button>
             ))}
           </div>
-          {priceFail[priceMode] && <div style={{ color: "#e06b6b", fontSize: 12.5, marginBottom: 8 }}>Sebagian data gagal dimuat. Tekan ↻ untuk coba lagi.</div>}
+          {priceFail[priceMode] && <div role="alert" style={{ color: "var(--hd-red)", fontSize: 13, marginBottom: 10 }}>Sebagian data gagal dimuat. Tekan tombol muat ulang untuk coba lagi.</div>}
           <PermintaanHarga headers={headers} />
           <DaftarHargaGrid rows={priceMode === "jual" ? priceJual : priceRows} mode={priceMode} />
         </div>
       ) : filteredDocs.length === 0 ? (
-        <div className="adm-dochist-empty">
-          {items.length === 0 ? (
-            <>
-              <div style={{ fontSize: 30, marginBottom: 8 }}>🗂️</div>
-              Belum ada dokumen tersimpan.<br />
-              <span style={{ fontSize: 12, opacity: 0.75 }}>Setiap kali kamu cetak Invoice atau Jadwal Pengiriman, otomatis muncul di sini.</span>
-            </>
-          ) : (
-            <>
-              <div style={{ fontSize: 30, marginBottom: 8 }}>🔎</div>
-              Tidak ada dokumen yang cocok dengan filter.<br />
-              <span style={{ fontSize: 12, opacity: 0.75 }}>Coba ubah entitas / tanggal / kata kunci, atau klik Reset Filter.</span>
-            </>
-          )}
-        </div>
+        items.length === 0
+          ? <HistKosong judul="Belum ada dokumen di sini" teks="Dokumen muncul otomatis setelah mencetak invoice, jadwal, atau dokumen lain." />
+          : <HistKosong judul="Tidak ada dokumen yang cocok" teks="Coba ganti kata kunci, nama, atau rentang tanggalnya."><button type="button" className="hd-btn" onClick={resetFilter} data-testid="dochist-reset-kosong">Reset filter</button></HistKosong>
       ) : (
         <>
-        <div style={{ fontSize: 12.5, color: "#8b949e", margin: "0 2px 8px" }} data-testid="dochist-count">
-          {dupNomor > 0 ? <button className="adm-btn adm-btn-sm adm-btn-gold" style={{ marginRight: 10 }} onClick={() => setShowDup(true)} data-testid="dochist-dup-btn">⚠ {dupNomor} nomor dobel · Bereskan</button> : null}
-          <b style={{ color: "#3fb950" }}>{filteredDocs.length}</b> dokumen ditemukan{totalPages > 1 ? ` · halaman ${pageSafe} dari ${totalPages}` : ""}
-        </div>
-        <div className="adm-dochist-list">
-          {pageItems.map((rec) => {
-            const badge = DOC_HIST_BADGE[rec.jenis] || { txt: rec.jenis_label || rec.jenis, bg: "rgba(255,255,255,0.08)", fg: "#cbd5e1" };
-            const ip = rec.jenis === "invoice" ? invPayFromRec(rec) : null;
-            const ipColor = ip ? (ip.status === "Lunas" ? "#3fb950" : ip.status === "Sebagian" ? "#e3a008" : ip.status === "Lebih Bayar" ? "#f85149" : "#8b949e") : "";
-            return (
-              <div key={rec.id} className="adm-dochist-row" data-testid="dochist-row">
-                <span className="adm-dochist-badge" style={{ background: badge.bg, color: badge.fg }}>{badge.txt}</span>
-                <div className="adm-dochist-main">
-                  <div className="adm-dochist-no">{rec.no_dokumen || "(tanpa nomor)"}
-                    {rec.jenis === "invoice" && dupCount[rec.no_dokumen] > 1 ? <span title="Nomor ini tersimpan lebih dari sekali" style={{ marginLeft: 8, fontSize: 10.5, color: "#EF9F27", fontWeight: 800 }} data-testid="dochist-dobel">⚠ dobel ×{dupCount[rec.no_dokumen]}</span> : null}
-                  </div>
-                  <div className="adm-dochist-sub">
-                    {rec.customer || "—"} · {countUnits(rec)}
-                    {rec.order_ids?.length > 1 ? ` · ${rec.order_ids.length} PO` : ""}
-                  </div>
-                  {ip && (
-                    <div style={{ fontSize: 11.5, fontWeight: 800, marginTop: 2, color: ipColor }} data-testid="dochist-paystatus">
-                      {ip.status === "Belum Bayar" ? "Belum ada pembayaran"
-                        : ip.status === "Sebagian" ? `Dibayar Rp ${ip.diterima.toLocaleString("id-ID")} · sisa Rp ${ip.sisa.toLocaleString("id-ID")}`
-                        : ip.status === "Lunas" ? "Lunas"
-                        : `Lebih bayar Rp ${Math.abs(ip.sisa).toLocaleString("id-ID")}`}
-                    </div>
-                  )}
-                </div>
-                <div className="adm-dochist-when">{fmtWhen(rec.created_at)}</div>
-                <div className="adm-dochist-actions">
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => setPayRec(rec)} title="Pembayaran" data-testid="dochist-pay">💰 Bayar</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => setStempelRec(rec)} title="TTD / Stempel / Materai" data-testid="dochist-stempel">🖋️ TTD</button>
-                  )}
-                  {rec.jenis === "invoice" && roleCanInvoice() && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={async () => { let full = rec; try { const r = await axios.get(`${API}/admin/doc-history/${rec.id}`, { headers }); if (r.data) full = r.data; } catch {} setSuratRec(full); }} title="Surat Permohonan Pembayaran (data dari invoice ini)" data-testid="dochist-surat">📄 Surat Bayar</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => ubahNomor(rec)} title="Ubah nomor faktur" data-testid="dochist-nomor">🔢 No.</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={async () => { let full = rec; try { const r = await axios.get(`${API}/admin/doc-history/${rec.id}`, { headers }); if (r.data) full = r.data; } catch {} setEditRec(full); }} title="Edit / Tambah Unit" data-testid="dochist-edit">✏️ Edit</button>
-                  )}
-                  {rec.jenis === "scan" && rec.meta?.file_url && (
-                    <a className="adm-btn adm-btn-ghost adm-dochist-btn" href={rec.meta.file_url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }} title="Buka berkas scan" data-testid="dochist-scan-buka">📄 Buka</a>
-                  )}
-                  {rec.jenis === "scan" && rec.meta?.file_url && (
-                    <a className="adm-btn adm-btn-ghost adm-dochist-btn" href={rec.meta.file_url} download={rec.meta.file_name || "scan.pdf"} style={{ textDecoration: "none" }} title="Unduh berkas scan" data-testid="dochist-scan-unduh">📥 Unduh</a>
-                  )}
-                  {rec.jenis !== "scan" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => reprint(rec)} title="Cetak ulang (dengan TTD/stempel kalau terpasang)" data-testid="dochist-print">🖨️ Cetak</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => reprint(rec, { dotmatrix: true })} title="Lihat / cetak format dot matrix (seperti Jurnal Mekari)" data-testid="dochist-dotmatrix">🔲 Dot Matrix</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={() => reprint(rec, { polos: true })} title="Cetak polos tanpa TTD/stempel (untuk stempel basah)" data-testid="dochist-print-polos">📄 Polos</button>
-                  )}
-                  {rec.jenis === "penawaran" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" onClick={async () => { let r2 = rec; try { const x = await axios.get(`${API}/admin/doc-history/${rec.id}`, { headers }); if (x.data) r2 = x.data; } catch {} setSimpanKalk(r2); }} title="Beri nama pelanggan + moda, simpan rute dan harga ke Kalkulator HPP" data-testid="dochist-simpan-kalk">💾 Kalkulator HPP</button>
-                  )}
-                  {rec.jenis === "penawaran" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" disabled={!!fakturWaBusy} onClick={() => kirimWaPenawaran(rec)} title="Kirim penawaran lewat WhatsApp (gambar tajam)" data-testid="dochist-wa-penawaran">{fakturWaBusy === rec.id + ":pnw" ? "Membuat…" : "📲 WhatsApp"}</button>
-                  )}
-                  {rec.jenis === "supplier" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" disabled={!!fakturWaBusy} onClick={() => kirimWaSupplier(rec)} title="Kirim rekap supplier lewat WhatsApp (gambar tajam)" data-testid="dochist-wa-supplier">{fakturWaBusy === rec.id + ":sup" ? "Membuat…" : "📲 WhatsApp"}</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" disabled={!!fakturWaBusy} onClick={() => kirimWaFaktur(rec, false)} title="Kirim lewat WhatsApp — faktur dengan TTD/stempel" data-testid="dochist-wa-stempel">{fakturWaBusy === rec.id + ":s" ? "Membuat…" : "📲 WA + Stempel"}</button>
-                  )}
-                  {rec.jenis === "invoice" && (
-                    <button className="adm-btn adm-btn-ghost adm-dochist-btn" disabled={!!fakturWaBusy} onClick={() => kirimWaFaktur(rec, true)} title="Kirim lewat WhatsApp — faktur polos tanpa TTD/stempel" data-testid="dochist-wa-polos">{fakturWaBusy === rec.id + ":p" ? "Membuat…" : "📲 WA Polos"}</button>
-                  )}
-                  <button className="adm-btn adm-dochist-btn adm-dochist-del" onClick={() => del(rec)} title="Hapus" data-testid="dochist-del">🗑️</button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {totalPages > 1 && (
-          <div style={{ display: "flex", gap: 10, justifyContent: "center", alignItems: "center", marginTop: 12 }} data-testid="dochist-pager">
-            <button className="adm-btn adm-btn-ghost adm-dochist-btn" disabled={pageSafe <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>← Sebelumnya</button>
-            <span style={{ fontSize: 12.5, color: "#8b949e" }}>Halaman {pageSafe} / {totalPages}</span>
-            <button className="adm-btn adm-btn-ghost adm-dochist-btn" disabled={pageSafe >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Berikutnya →</button>
+          {dupNomor > 0 ? (
+            <div className="hd-awas" role="status"><AlertTriangle size={18} aria-hidden="true" />
+              <span><b>{dupNomor} nomor invoice</b> tersimpan lebih dari sekali.</span>
+              <button type="button" className="hd-btn" onClick={() => setShowDup(true)} data-testid="dochist-dup-btn">Periksa</button></div>
+          ) : null}
+          <div className="hd-ringkas" ref={atasDaftar} data-testid="dochist-count"><span><b>{filteredDocs.length.toLocaleString("id-ID")}</b> dokumen ditemukan</span>{totalPages > 1 ? <span>Halaman {pageSafe} dari {totalPages}</span> : null}</div>
+          <div className="hd-list">
+            {pageItems.map((rec) => (
+              <HistRow key={rec.id} kind={rec.jenis} badge={DOC_HIST_BADGE[rec.jenis] || rec.jenis_label || rec.jenis} no={rec.no_dokumen}
+                dobel={rec.jenis === "invoice" ? dupCount[rec.no_dokumen] : 0} nama={rec.customer}
+                status={rec.jenis === "invoice" ? statusBayar(invPayFromRec(rec)) : null}
+                waktu={fmtWhen(rec.created_at)} isi={[countUnits(rec), rec.order_ids?.length > 1 ? `${rec.order_ids.length} PO` : ""].filter(Boolean).join(" · ")}>
+                {aksiBaris(rec)}
+              </HistRow>
+            ))}
           </div>
-        )}
+          {totalPages > 1 && <HistPager page={pageSafe} total={totalPages} jumlah={filteredDocs.length} dari={(pageSafe - 1) * HIST_PAGE_SIZE + 1} sampai={(pageSafe - 1) * HIST_PAGE_SIZE + pageItems.length}
+            onPage={(n) => { setPage(n); if (atasDaftar.current) atasDaftar.current.scrollIntoView({ block: "start" }); }} />}
         </>
       )}
+      {delRec && <HistHapus rec={delRec} jenis={DOC_HIST_BADGE[delRec.jenis] || delRec.jenis_label || "Dokumen"} onBatal={() => setDelRec(null)} onHapus={() => del(delRec)} />}
       {editRec && (
         <InvoiceEditModal
           rec={editRec}

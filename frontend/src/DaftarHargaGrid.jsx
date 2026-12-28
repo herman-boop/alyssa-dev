@@ -100,41 +100,41 @@ export function rowsKePenawaran(rows, selIdx, mode, marginPct, moda) {
 }
 
 const CSS = `
-.dhg-wrap{border:1px solid #30363d;border-radius:12px;overflow:hidden;background:#0d1117}
+.dhg-wrap{border:1px solid var(--hd-line-2,#30363d);border-radius:12px;overflow:hidden;background:var(--hd-card,#0d1117)}
 .dhg-scroll{overflow:auto;max-height:68vh;-webkit-overflow-scrolling:touch}
-.dhg-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;color:#e6edf3;font-variant-numeric:tabular-nums}
-.dhg-table th,.dhg-table td{padding:8px 8px;border-bottom:1px solid #1c2433;white-space:nowrap;text-align:left}
-.dhg-table thead th{position:sticky;background:#111826;z-index:2}
-.dhg-th{top:0;height:34px;line-height:18px;box-sizing:border-box;font-weight:800;font-size:11.5px;letter-spacing:.4px;text-transform:uppercase;color:#9fb0c8;cursor:pointer;user-select:none}
-.dhg-th:hover{color:#fff}
-.dhg-flt{top:34px;height:42px;box-sizing:border-box;padding:5px 6px!important;border-bottom:2px solid #EF9F27!important}
-.dhg-flt input{width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;font-size:12px;outline:none}
-.dhg-flt input:focus{border-color:#EF9F27}
-.dhg-table tbody tr:nth-child(even){background:rgba(255,255,255,.025)}
+.dhg-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;color:var(--hd-ink,#e6edf3);font-variant-numeric:tabular-nums}
+.dhg-table th,.dhg-table td{padding:8px 8px;border-bottom:1px solid var(--hd-line,#1c2433);white-space:nowrap;text-align:left}
+.dhg-table thead th{position:sticky;background:var(--hd-raise,#111826);z-index:2}
+.dhg-th{top:0;height:34px;line-height:18px;box-sizing:border-box;font-weight:800;font-size:11.5px;letter-spacing:.4px;text-transform:uppercase;color:var(--hd-mute,#9fb0c8);cursor:pointer;user-select:none}
+.dhg-th:hover{color:var(--hd-ink,#fff)}
+.dhg-flt{top:34px;height:42px;box-sizing:border-box;padding:5px 6px!important;border-bottom:2px solid var(--hd-gold,#EF9F27)!important}
+.dhg-flt input{width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid var(--hd-line-2,#30363d);background:var(--hd-card,#0d1117);color:var(--hd-ink,#e6edf3);font-size:12px;outline:none}
+.dhg-flt input:focus{border-color:var(--hd-gold,#EF9F27)}
+.dhg-table tbody tr:nth-child(even){background:transparent}
 .dhg-table tbody tr:hover{background:rgba(239,159,39,.10)}
 .dhg-r{text-align:right!important}
 .dhg-ck{width:38px;min-width:38px;text-align:center!important;padding:6px 4px!important}
-.dhg-ck input{width:16px;height:16px;accent-color:#EF9F27;cursor:pointer}
+.dhg-ck input{width:16px;height:16px;accent-color:var(--hd-gold,#EF9F27);cursor:pointer}
 .dhg-table tbody tr.dhg-on{background:rgba(239,159,39,.16)}
-.dhg-s0,.dhg-s1,.dhg-s2{position:sticky;background:#0d1117}
+.dhg-s0,.dhg-s1,.dhg-s2{position:sticky;background:var(--hd-card,#0d1117)}
 .dhg-s0{left:0;width:38px;min-width:38px;max-width:38px;box-sizing:border-box}
 .dhg-s1,.dhg-s2{width:110px;min-width:110px;max-width:110px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
 .dhg-s1{left:38px}
-.dhg-s2{left:148px;border-right:1px solid #30363d}
+.dhg-s2{left:148px;border-right:1px solid var(--hd-line-2,#30363d)}
 .dhg-table tbody td.dhg-s0,.dhg-table tbody td.dhg-s1,.dhg-table tbody td.dhg-s2{z-index:1}
-.dhg-table tbody tr:nth-child(even) td.dhg-s0,.dhg-table tbody tr:nth-child(even) td.dhg-s1,.dhg-table tbody tr:nth-child(even) td.dhg-s2{background:#11161d}
-.dhg-table tbody tr:hover td.dhg-s0,.dhg-table tbody tr:hover td.dhg-s1,.dhg-table tbody tr:hover td.dhg-s2{background:#1d1a10}
-.dhg-table tbody tr.dhg-on td.dhg-s0,.dhg-table tbody tr.dhg-on td.dhg-s1,.dhg-table tbody tr.dhg-on td.dhg-s2{background:#241c0a}
-.dhg-table thead th.dhg-s0,.dhg-table thead th.dhg-s1,.dhg-table thead th.dhg-s2{background:#111826;z-index:4}
-.dhg-act{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px;border-bottom:1px solid #EF9F27;background:#1a1405}
-.dhg-act input.dhg-in{padding:7px 9px;border-radius:6px;border:1px solid #5a4a1a;background:#0d1117;color:#e6edf3;font-size:12.5px;outline:none;min-width:180px}
-.dhg-price{font-weight:800;color:#f5f7fb}
-.dhg-sum{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border-bottom:1px solid #1c2433;background:#0b1220}
-.dhg-chip{background:#111826;border:1px solid #22304a;border-radius:10px;padding:6px 12px;min-width:92px}
-.dhg-chip b{display:block;font-size:14px;color:#f5f7fb}.dhg-chip span{font-size:10.5px;color:#8b98ad;text-transform:uppercase;letter-spacing:.4px}
+.dhg-table tbody tr:nth-child(even) td.dhg-s0,.dhg-table tbody tr:nth-child(even) td.dhg-s1,.dhg-table tbody tr:nth-child(even) td.dhg-s2{background:var(--hd-card,#11161d)}
+.dhg-table tbody tr:hover td.dhg-s0,.dhg-table tbody tr:hover td.dhg-s1,.dhg-table tbody tr:hover td.dhg-s2{background:var(--hd-hover,#1d1a10)}
+.dhg-table tbody tr.dhg-on td.dhg-s0,.dhg-table tbody tr.dhg-on td.dhg-s1,.dhg-table tbody tr.dhg-on td.dhg-s2{background:var(--hd-hover,#241c0a)}
+.dhg-table thead th.dhg-s0,.dhg-table thead th.dhg-s1,.dhg-table thead th.dhg-s2{background:var(--hd-raise,#111826);z-index:4}
+.dhg-act{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px;border-bottom:1px solid var(--hd-gold,#EF9F27);background:var(--hd-raise,#1a1405)}
+.dhg-act input.dhg-in{padding:7px 9px;border-radius:6px;border:1px solid var(--hd-line-2,#5a4a1a);background:var(--hd-card,#0d1117);color:var(--hd-ink,#e6edf3);font-size:12.5px;outline:none;min-width:180px}
+.dhg-price{font-weight:800;color:var(--hd-ink,#f5f7fb)}
+.dhg-sum{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border-bottom:1px solid var(--hd-line,#1c2433);background:var(--hd-card,#0b1220)}
+.dhg-chip{background:var(--hd-raise,#111826);border:1px solid var(--hd-line,#22304a);border-radius:10px;padding:6px 12px;min-width:92px}
+.dhg-chip b{display:block;font-size:14px;color:var(--hd-ink,#f5f7fb)}.dhg-chip span{font-size:10.5px;color:var(--hd-mute,#8b98ad);text-transform:uppercase;letter-spacing:.4px}
 .dhg-bar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px;flex-wrap:wrap}
-.dhg-btn{background:#111826;border:1px solid #30363d;color:#e6edf3;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
-.dhg-btn:hover{border-color:#EF9F27}
+.dhg-btn{background:var(--hd-raise,#111826);border:1px solid var(--hd-line-2,#30363d);color:var(--hd-ink,#e6edf3);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.dhg-btn:hover{border-color:var(--hd-gold,#EF9F27)}
 `;
 
 export default function DaftarHargaGrid({ rows, mode }) {
@@ -176,32 +176,32 @@ export default function DaftarHargaGrid({ rows, mode }) {
       </div>
       {pilih.size > 0 && (
         <div className="dhg-act" data-testid="dhg-act">
-          <b style={{ color: "#EF9F27", fontSize: 13 }} data-testid="dhg-picked">{pilih.size} dicentang</b>
+          <b style={{ color: "var(--hd-gold,#EF9F27)", fontSize: 13 }} data-testid="dhg-picked">{pilih.size} dicentang</b>
           <input className="dhg-in" placeholder="Kepada (nama pelanggan)" value={kepada} onChange={(e) => setKepada(e.target.value)} data-testid="dhg-kepada" />
-          <label style={{ fontSize: 12, color: "#d9c58a", display: "flex", alignItems: "center", gap: 6 }}>Moda
+          <label style={{ fontSize: 12, color: "var(--hd-ink-2,#d9c58a)", display: "flex", alignItems: "center", gap: 6 }}>Moda
             <select className="dhg-in" style={{ minWidth: 0 }} value={moda} onChange={(e) => setModa(e.target.value)} data-testid="dhg-moda">
               <option value="">(isi nanti di form)</option>
               {METODE_LIST.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </label>
           {mode === "beli" && (
-            <label style={{ fontSize: 12, color: "#d9c58a", display: "flex", alignItems: "center", gap: 6 }}>Margin %
+            <label style={{ fontSize: 12, color: "var(--hd-ink-2,#d9c58a)", display: "flex", alignItems: "center", gap: 6 }}>Margin %
               <input className="dhg-in" style={{ minWidth: 0, width: 64 }} inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value.replace(/[^0-9.]/g, ""))} data-testid="dhg-margin" />
             </label>
           )}
           <span data-testid="dhg-penawaran-wrap"><PenawaranCetakButton rows={entriPenawaran} namaPt={kepada} style={{ padding: "8px 14px", fontSize: 12 }} /></span>
           <button className="dhg-btn" onClick={() => setPilih(new Set())} data-testid="dhg-kosongkan">Kosongkan centang</button>
-          <span style={{ fontSize: 11.5, color: "#a89868", flexBasis: "100%" }}>
+          <span style={{ fontSize: 11.5, color: "var(--hd-mute,#a89868)", flexBasis: "100%" }}>
             {mode === "beli" ? "Harga Beli + margin dijadikan harga penawaran. " : "Harga yang pernah ditagih dipakai sebagai harga penawaran. "}
             {entriPenawaran.length} rute akan masuk ke form penawaran (entri kembar digabung); moda, harga, jumlah unit, dan asuransi masih bisa diubah di sana.
           </span>
         </div>
       )}
       <div className="dhg-bar">
-        <span style={{ fontSize: 12, color: "#8b98ad" }}>{aktif ? "Filter aktif" : "Ketik di baris filter untuk menyaring"} · klik judul kolom untuk mengurutkan</span>
+        <span style={{ fontSize: 12, color: "var(--hd-mute,#8b98ad)" }}>{aktif ? "Filter aktif" : "Ketik di baris filter untuk menyaring"} · klik judul kolom untuk mengurutkan</span>
         <span style={{ display: "flex", gap: 8 }}>
           {aktif && <button className="dhg-btn" onClick={() => { setFilters({}); setLimit(200); }} data-testid="dhg-reset">Reset filter</button>}
-          <button className="dhg-btn" onClick={unduh} data-testid="dhg-csv">⬇ CSV (hasil filter)</button>
+          <button className="dhg-btn" onClick={unduh} data-testid="dhg-csv">Unduh CSV (hasil filter)</button>
         </span>
       </div>
       <div className="dhg-scroll">
@@ -231,12 +231,12 @@ export default function DaftarHargaGrid({ rows, mode }) {
                 })}
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan={cols.length + 1} style={{ textAlign: "center", padding: 28, color: "#8b98ad" }}>{(rows || []).length ? "Tidak ada baris yang cocok dengan filter." : "Belum ada data harga."}</td></tr>}
+            {!shown.length && <tr><td colSpan={cols.length + 1} style={{ textAlign: "center", padding: 28, color: "var(--hd-mute,#8b98ad)" }}>{(rows || []).length ? "Tidak ada baris yang cocok dengan filter." : "Belum ada data harga."}</td></tr>}
           </tbody>
         </table>
       </div>
       {shown.length > limit && (
-        <div style={{ padding: 10, textAlign: "center", borderTop: "1px solid #1c2433" }}>
+        <div style={{ padding: 10, textAlign: "center", borderTop: "1px solid var(--hd-line,#1c2433)" }}>
           <button className="dhg-btn" onClick={() => setLimit((l) => l + 300)} data-testid="dhg-more">Tampilkan {Math.min(300, shown.length - limit)} baris lagi ({limit.toLocaleString("id-ID")} dari {shown.length.toLocaleString("id-ID")})</button>
         </div>
       )}
