@@ -248,26 +248,17 @@ code {
 .adm-bottomnav { display: none; }
 @media (max-width: 640px) {
   .adm-bottomnav {
-    display: flex; align-items: flex-end; justify-content: space-around;
+    display: grid; grid-template-columns: repeat(5, 1fr);
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 130;
-    background: rgba(12,18,28,.96); backdrop-filter: blur(10px);
-    border-top: 1px solid var(--mh-line);
-    padding: 8px 6px calc(env(safe-area-inset-bottom) + 8px);
+    background: #0c121c; border-top: 1px solid var(--mh-line);
+    padding: 4px 6px calc(env(safe-area-inset-bottom) + 4px);
   }
-  .adm-bnav-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
-    border: none; background: none; color: #7b8698; cursor: pointer; padding: 4px 0; }
-  .adm-bnav-item.active { color: var(--mh-gold); }
-  .adm-bnav-ic { font-size: 19px; line-height: 1; }
-  .adm-bnav-lbl { font-size: 10px; font-weight: 600; }
-  .adm-bnav-center { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 3px;
-    border: none; background: none; cursor: pointer; margin-top: -20px; }
-  .adm-bnav-plus { width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-    font-size: 25px; color: #fff; background: linear-gradient(135deg,#3f7ae0,#1f4fb0);
-    border: 3px solid var(--mh-bg); box-shadow: 0 8px 20px rgba(31,79,176,.5); transition: transform .12s; }
-  .adm-bnav-center:active .adm-bnav-plus { transform: scale(.94); }
-  .adm-bnav-center.active .adm-bnav-plus { background: linear-gradient(135deg,#f2ad3c,#e0891a); box-shadow: 0 8px 20px rgba(224,137,26,.5); }
-  .adm-bnav-center .adm-bnav-lbl { font-size: 10px; font-weight: 800; color: var(--mh-blue); }
-  .adm-bnav-center.active .adm-bnav-lbl { color: var(--mh-gold); }
+  /* lima tombol seragam dan datar, termasuk Home di tengah */
+  .adm-bnav-item, .adm-bnav-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 52px; min-width: 0; padding: 4px 0; border: none; background: none; color: #93a1b5; font-family: inherit; cursor: pointer; }
+  .adm-bnav-item.active, .adm-bnav-center.active { color: #4cc3d3; }
+  .adm-bnav-ic { display: flex; line-height: 1; }
+  .adm-bnav-lbl { font-size: 11.5px; font-weight: 600; line-height: 1.2; }
 
   /* Konten normal (pesanan dll) kasih ruang bawah biar nggak ketutup bottom nav */
   .adm-content-wrap { padding-bottom: 92px !important; }
