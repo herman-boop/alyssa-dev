@@ -68,15 +68,16 @@ export function rasioSisi(pts) {
   return h > 0 ? w / h : 0;
 }
 
-export async function luruskanKartu(bmp, quad, outW = 1200, q = 0.92, margin = 0) {
+/* rasioAsli = true: bukan kartu ID-1 (mis. STNK), bentuknya mengikuti sisi yang terukur. */
+export async function luruskanKartu(bmp, quad, outW = 1200, q = 0.92, margin = 0, rasioAsli = false) {
   if (!Array.isArray(quad) || quad.length !== 4) return null;
   const [W0, H0] = dims(bmp);
   const k0 = Math.min(1, 2600 / Math.max(W0, H0));                 // batasi memori
   const W = Math.round(W0 * k0), H = Math.round(H0 * k0);
   const pts = sudutPiksel(quad, W, H);
   const ratio = rasioSisi(pts);                                      // sudut berurutan menurut teks kartu -> lebar > tinggi (sekitar 1,59)
-  if (!(ratio >= 1.15 && ratio <= 2.2)) return null;
-  const oW = outW, oH = Math.round(outW / RASIO_KARTU);
+  if (rasioAsli ? !(ratio > 0.25 && ratio < 4) : !(ratio >= 1.15 && ratio <= 2.2)) return null;
+  const oW = rasioAsli ? Math.round(outW * Math.min(1, ratio)) : outW, oH = Math.round(oW / (rasioAsli ? ratio : RASIO_KARTU));   // outW = sisi terpanjang bila rasioAsli
   const src = document.createElement("canvas"); src.width = W; src.height = H;
   const sctx = src.getContext("2d"); sctx.drawImage(bmp, 0, 0, W, H);
   const sd = sctx.getImageData(0, 0, W, H).data;
