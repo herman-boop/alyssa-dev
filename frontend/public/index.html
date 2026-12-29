@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -17,7 +17,9 @@
             try {
               var s = localStorage.getItem('aal-theme');
               var d = window.matchMedia('(prefers-color-scheme: dark)').matches;
-              if (s === 'dark' || (!s && d)) {
+              // halaman pelanggan (beranda dan form pesanan) terang secara bawaan; pilihan pengguna tetap dihormati
+              var pel = /^\/(order\/?)?$/.test(location.pathname);
+              if (s === 'dark' || (!s && d && !pel)) {
                 document.documentElement.setAttribute('data-theme','dark');
               }
             } catch(e){}

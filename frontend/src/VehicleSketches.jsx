@@ -771,6 +771,18 @@ function resolveSketchType(type) {
   return guessSketchType(type) || type;
 }
 
+/* Kelompok untuk pilihan tipe di form pelanggan, diturunkan dari sketsanya supaya tipe custom ikut terkelompok sendiri. */
+export const KATEGORI_KENDARAAN = ["MPV / SUV", "Sedan", "Niaga / Box", "Alat Berat", "Lainnya"];
+const FILE_ALAT_BERAT = ["excavator", "wheel-loader", "grader", "dozer", "vibro", "forklift", "dump-crawler"];
+export function kategoriKendaraan(type) {
+  const r = resolveSketchType(type), f = TYPE_TO_FILENAME[r];
+  if (f === "mpv-suv" || f === "hiace-commuter.png") return "MPV / SUV";
+  if (f === "sedan") return "Sedan";
+  if (FILE_ALAT_BERAT.includes(f)) return "Alat Berat";
+  if (f === "motor" || !(f || VEHICLE_SKETCH_MAP[r])) return "Lainnya";
+  return "Niaga / Box";
+}
+
 /* Apakah tipe ini punya sketsa (foto/SVG) — langsung atau hasil tebakan kata kunci? */
 export function hasVehicleSketch(type) {
   const r = resolveSketchType(type);

@@ -1,126 +1,78 @@
-import { useMemo, useState, useCallback, useEffect } from "react";
+import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Copy, Flag, MapPin, MessageCircle, Package, Plus, Send, Trash2, Truck, User } from "lucide-react";
+import OrderTipe from "./OrderTipe";
+import { IK, Merek, TombolTema } from "./PelangganUi";
+import { useVehicleTypes, shortVehicleLabel } from "./VehicleSketches";
 import "./Order.css";
-import { VEHICLE_TYPE_LIST, VehicleSketch, useVehicleTypes, shortVehicleLabel, hasVehicleSketch } from "./VehicleSketches";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
 const STEPS = [
-  { key: "kendaraan", label: "Kendaraan" },
-  { key: "asal",      label: "Penjemputan" },
-  { key: "tujuan",    label: "Tujuan" },
-  { key: "konfirmasi",label: "Konfirmasi" },
+  { key: "kendaraan", label: "Unit", judul: "Apa yang mau dikirim?", sub: "Pilih kategori, lalu lengkapi data unit atau barangnya." },
+  { key: "rute", label: "Rute", judul: "Dari mana ke mana?", sub: "Kota asal dan kota tujuan pengiriman." },
+  { key: "lokasi", label: "Lokasi", judul: "Penjemputan dan tujuan", sub: "Boleh dikosongkan dulu kalau belum pasti. Tim kami akan mengonfirmasi." },
+  { key: "konfirmasi", label: "Ringkasan", judul: "Data pemesan dan ringkasan", sub: "Periksa lagi sebelum pesanan dikirim." },
 ];
-
 const KONDISI_OPTIONS = ["Bekas", "Baru"];
-
-// F1 — Unit Master (multi-unit per PO)
-const MAX_UNITS = 20;
+const ASURANSI = ["Perlu", "Tidak perlu"];
+const MAX_UNITS = 20;     // sama dengan batas backend per pengiriman form
+const MAX_CATATAN = 400;  // sisa ruang catatan 500 karakter dipakai No. PO dan asuransi
 const emptyUnit = () => ({ vehicle_type: "", tipe_model: "", nopol: "", no_rangka: "", warna: "", kondisi: "", catatan: "" });
+const strip = (v) => String(v == null ? "" : v).trim() || "-";
+const tglId = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v.split("-").reverse().join("/") : "");
 
-/* ── Dark mode ── */
-function useDarkMode() {
-  const [dark, setDark] = useState(
-    () => document.documentElement.getAttribute("data-theme") === "dark"
-  );
-  const toggle = useCallback(() => {
-    const next = !dark;
-    document.documentElement.setAttribute("data-theme", next ? "dark" : "light");
-    try { localStorage.setItem("aal-theme", next ? "dark" : "light"); } catch (_) {}
-    setDark(next);
-  }, [dark]);
-  return [dark, toggle];
+/* No. PO dan asuransi belum punya kolom sendiri di pesanan, jadi dititipkan di awal catatan supaya admin tetap membacanya. */
+export const susunCatatan = (d) => [d.no_po.trim() && `NO. PO: ${d.no_po.trim()}`, d.asuransi && `ASURANSI: ${d.asuransi.toUpperCase()}`, d.catatan.trim()].filter(Boolean).join(" | ").slice(0, 500);
+
+/* Aturan wajib isi per langkah. id = elemen yang difokuskan. */
+export function kesalahan(step, d, jenis) {
+  const e = {};
+  if (step === 0) {
+    if (jenis === "cargo") { if (!d.isi_kiriman.trim()) e["isi_kiriman"] = "Isi nama atau jenis barangnya."; }
+    else d.units.forEach((u, i) => { if (!u.vehicle_type) e[`u${i}-tipe`] = "Pilih tipe kendaraan."; if (!u.kondisi) e[`u${i}-kondisi`] = "Pilih kondisi unit, karena dicatat di berita acara serah terima."; });
+  }
+  if (step === 1) { if (!d.asal_kota.trim()) e.asal_kota = "Isi kota asal."; if (!d.tujuan_kota.trim()) e.tujuan_kota = "Isi kota tujuan."; }
+  if (step === 3) { if (!d.customer_nama.trim()) e.customer_nama = "Isi nama atau perusahaan."; if (!d.customer_hp.trim()) e.customer_hp = "Isi nomor HP atau WhatsApp."; }
+  return e;
 }
 
-/* ── Icons ── */
-const IcoSun = () => (
-  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <circle cx="12" cy="12" r="5"/>
-    <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-    <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-  </svg>
-);
-const IcoMoon = () => (
-  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-  </svg>
-);
-const IcoCheck = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-    <polyline points="20 6 9 17 4 12"/>
-  </svg>
-);
-const IcoArrow = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-    <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
-  </svg>
-);
-const IcoBack = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-    <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
-  </svg>
-);
-const IcoTruck = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="1" y="3" width="15" height="13" rx="1"/><path d="M16 8h4l3 5v3h-7V8z"/>
-    <circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>
-  </svg>
-);
-const IcoPin = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
-    <circle cx="12" cy="10" r="3"/>
-  </svg>
-);
-const IcoFlag = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>
-  </svg>
-);
-const IcoDoc = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-    <polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
-  </svg>
-);
-const IcoSend = () => (
-  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-  </svg>
-);
-const IcoCircleCheck = () => (
-  <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-    <circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/>
-  </svg>
-);
-
-const STEP_ICONS = [<IcoTruck />, <IcoPin />, <IcoFlag />, <IcoDoc />];
-
-/* ── Logo ── */
-const Logo = ({ size = 56 }) => (
-  <img src="/logo.png" alt="PT Alyssa Auto Logistik" width={size} height={size} style={{ objectFit: "contain" }} />
-);
-
-/* ── Field wrapper ── */
-function Field({ label, children, required, hint, full }) {
+const Salah = ({ id, teks }) => (teks ? <div className="of-salah" id={id}><AlertCircle size={16} strokeWidth={2} aria-hidden="true" />{teks}</div> : null);
+function Field({ id, label, wajib, hint, full, err, children }) {
   return (
-    <div className={`of-field${full ? " of-field--full" : ""}`}>
-      <label className="of-label">
-        {label}{required && <span className="of-req"> *</span>}
-      </label>
-      {children}
-      {hint && <div className="of-hint">{hint}</div>}
-    </div>
-  );
+    <div className={`of-field${full ? " of-full" : ""}`}>
+      <label htmlFor={id}>{label}{!wajib && <i> (opsional)</i>}</label>
+      {cloneElement(children, { id, className: "of-inp", "aria-required": wajib || undefined, "aria-invalid": err ? true : undefined, "aria-describedby": err ? `${id}-salah` : hint ? `${id}-ket` : undefined })}
+      {hint && <div className="of-hint" id={`${id}-ket`}>{hint}</div>}
+      <Salah id={`${id}-salah`} teks={err} />
+    </div>);
+}
+function Pilihan({ id, label, wajib, opsi, value, onPilih, err, testid, bisaKosong }) {
+  return (
+    <div className="of-field"><span className="of-lbl" id={`${id}-lbl`}>{label}{!wajib && <i> (opsional)</i>}</span>
+      <div className={`of-pilih${err ? " salah" : ""}`} role="radiogroup" aria-labelledby={`${id}-lbl`} aria-describedby={err ? `${id}-salah` : undefined} data-testid={testid}>
+        {opsi.map((k, n) => <button key={k} id={n ? undefined : id} type="button" role="radio" aria-checked={value === k} onClick={() => onPilih(bisaKosong && value === k ? "" : k)}>{k}</button>)}
+      </div><Salah id={`${id}-salah`} teks={err} /></div>);
+}
+const SRow = ({ k, v }) => <div className="of-srow"><dt>{k}</dt><dd>{typeof v === "string" || v == null ? strip(v) : v}</dd></div>;
+
+function Rincian({ d, jenis, lengkap }) {
+  const jadwal = [tglId(d.pickup_date), d.pickup_time].filter(Boolean).join(" "), gab = (...xs) => xs.map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+  return (
+    <dl className="of-dl" data-testid="ord-rincian">
+      {jenis === "kendaraan" ? <><SRow k="Total unit" v={`${d.units.length} unit`} />{d.units.map((u, i) => <SRow key={i} k={`Unit ${i + 1}`} v={gab(shortVehicleLabel(u.vehicle_type), u.tipe_model, u.nopol, u.warna, u.kondisi)} />)}</>
+        : <><SRow k="Barang" v={d.isi_kiriman} /><SRow k="Ukuran (cm)" v={d.panjang || d.lebar || d.tinggi ? [d.panjang, d.lebar, d.tinggi].map(strip).join(" x ") : ""} /></>}
+      {(lengkap || d.jumlah_colly) && <SRow k="Jumlah colly" v={d.jumlah_colly} />}
+      <SRow k="Asal" v={gab(d.asal_kota, d.asal_alamat)} /><SRow k="Tujuan" v={gab(d.tujuan_kota, d.tujuan_alamat)} />
+      <SRow k="Jadwal jemput" v={jadwal} />
+      {lengkap && <><SRow k="PIC jemput" v={gab(d.pickup_pic, d.pickup_hp)} /><SRow k="Penerima" v={gab(d.delivery_pic, d.delivery_hp)} /></>}
+      <SRow k="Asuransi" v={d.asuransi} /><SRow k="No. PO" v={d.no_po} />
+    </dl>);
 }
 
-/* ── Main component ── */
 export default function CustomerOrderForm() {
   const { types: vehicleTypes } = useVehicleTypes();
-  const [dark, toggleDark] = useDarkMode();
   const [step, setStep] = useState(0);
   const [shipmentType, setShipmentType] = useState("kendaraan"); // "kendaraan" | "cargo"
   const [data, setData] = useState({
@@ -128,551 +80,185 @@ export default function CustomerOrderForm() {
     panjang: "", lebar: "", tinggi: "", isi_kiriman: "", jumlah_colly: "",
     asal_kota: "", asal_alamat: "", pickup_date: "", pickup_time: "", pickup_pic: "", pickup_hp: "",
     tujuan_kota: "", tujuan_alamat: "", delivery_pic: "", delivery_hp: "",
-    customer_nama: "", customer_hp: "", customer_email: "", catatan: "",
-    units: [emptyUnit()],   // F1 — multi-unit
+    customer_nama: "", customer_hp: "", customer_email: "", catatan: "", no_po: "", asuransi: "",
+    units: [emptyUnit()],
   });
-  const [openUnit, setOpenUnit] = useState(0); // index card yang lagi kebuka
+  const [openUnit, setOpenUnit] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
-  const [files, setFiles] = useState([]);  // berkas scan (PDF/gambar)
+  const [files, setFiles] = useState([]);
+  const [dicek, setDicek] = useState(false);      // kesalahan baru ditampilkan setelah tombol Lanjut/Kirim ditekan
+  const [ringkas, setRingkas] = useState(false);
+  const judulRef = useRef(null), awal = useRef(true);
 
-  // Semua input teks otomatis KAPITAL biar rapi — kecuali email (case-sensitive)
-  // & vehicle_type (nilai dropdown yang harus persis cocok).
-  const upc = (k, v) => (typeof v === "string" && k !== "customer_email" && k !== "vehicle_type" && k !== "kondisi") ? v.toUpperCase() : v;
+  // Semua isian teks otomatis KAPITAL, kecuali email dan nilai pilihan yang harus persis cocok.
+  const upc = (k, v) => (typeof v === "string" && !["customer_email", "vehicle_type", "kondisi", "asuransi"].includes(k) ? v.toUpperCase() : v);
   const set = (k, v) => setData((d) => ({ ...d, [k]: upc(k, v) }));
-  const setUnit = (i, k, v) => setData((d) => ({ ...d, units: d.units.map((u, x) => x === i ? { ...u, [k]: upc(k, v) } : u) }));
-  const addUnit = () => setData((d) => {
-    if (d.units.length >= MAX_UNITS) return d;
-    setOpenUnit(d.units.length);
-    return { ...d, units: [...d.units, emptyUnit()] };
-  });
-  const removeUnit = (i) => setData((d) => {
-    if (d.units.length <= 1) return d;
-    const units = d.units.filter((_, x) => x !== i);
-    setOpenUnit((o) => Math.max(0, Math.min(o, units.length - 1)));
-    return { ...d, units };
-  });
+  const setUnit = (i, k, v) => setData((d) => ({ ...d, units: d.units.map((u, x) => (x === i ? { ...u, [k]: upc(k, v) } : u)) }));
+  const penuh = data.units.length >= MAX_UNITS;
+  const addUnit = () => { if (penuh) return; setData((d) => ({ ...d, units: [...d.units, emptyUnit()] })); setOpenUnit(data.units.length); setDicek(false); };
+  // Salinan tanpa nopol dan no. rangka, karena keduanya milik satu kendaraan saja.
+  const salinUnit = (i) => { if (penuh) return; setData((d) => ({ ...d, units: [...d.units.slice(0, i + 1), { ...d.units[i], nopol: "", no_rangka: "" }, ...d.units.slice(i + 1)] })); setOpenUnit(i + 1); };
+  const removeUnit = (i) => {
+    const u = data.units[i];
+    if (data.units.length <= 1 || ((u.vehicle_type || u.nopol || u.no_rangka) && !window.confirm(`Hapus Unit ${i + 1}?`))) return;
+    setData((d) => ({ ...d, units: d.units.filter((_, x) => x !== i) }));
+    setOpenUnit((o) => (o === i ? Math.max(0, i - 1) : o > i ? o - 1 : o));
+  };
 
-  const stepValid = useMemo(() => {
-    if (step === 0) {
-      return shipmentType === "kendaraan"
-        ? (data.units.length > 0 && data.units.every((u) => !!u.vehicle_type && !!u.kondisi))
-        : !!data.isi_kiriman.trim();
-    }
-    if (step === 1) return !!data.asal_kota.trim();
-    if (step === 2) return !!data.tujuan_kota.trim();
-    if (step === 3) return !!data.customer_nama.trim() && !!data.customer_hp.trim();
-    return true;
-  }, [step, data, shipmentType]);
-
-  const goNext = () => { if (stepValid && step < STEPS.length - 1) setStep(step + 1); };
-  const goPrev = () => { if (step > 0) setStep(step - 1); };
+  const salah = useMemo(() => (dicek ? kesalahan(step, data, shipmentType) : {}), [dicek, step, data, shipmentType]);
+  useEffect(() => { if (awal.current) { awal.current = false; return; } window.scrollTo(0, 0); judulRef.current?.focus(); }, [step]);
+  const pindah = (n) => { setDicek(false); setError(""); setRingkas(false); setStep(n); };
+  const tunjuk = (e) => {
+    const id = Object.keys(e)[0], m = id.match(/^u(\d+)-/);
+    setDicek(true); if (m) setOpenUnit(Number(m[1]));
+    setTimeout(() => { const el = document.getElementById(id); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: "center" }); }, 60);
+  };
+  const goNext = () => { const e = kesalahan(step, data, shipmentType); if (Object.keys(e).length) tunjuk(e); else pindah(step + 1); };
 
   const submit = async () => {
+    for (let n = 0; n < STEPS.length; n += 1) {
+      const e = kesalahan(n, data, shipmentType);
+      if (Object.keys(e).length) { if (n !== step) setStep(n); tunjuk(e); return; }
+    }
     setError(""); setSubmitting(true);
     try {
-      // Kondisi order (dipakai BASTK via customer_data.kondisi) diambil dari unit pertama.
-      // Wajib dipilih di step Kendaraan — tidak ada default diam-diam "Bekas".
-      const primaryKondisi = shipmentType === "kendaraan" ? (data.units?.[0]?.kondisi || "") : "";
-      if (shipmentType === "kendaraan" && data.units.some((u) => !u.kondisi)) {
-        setStep(0); setOpenUnit(data.units.findIndex((u) => !u.kondisi));
-        setError("Pilih Kondisi (Baru / Bekas) untuk setiap unit dulu — wajib biar BASTK ga salah.");
-        setSubmitting(false);
-        return;
-      }
-      const payload = { ...data, kondisi: primaryKondisi, units: shipmentType === "kendaraan" ? data.units : [] };
+      // Kondisi order (dipakai BASTK) diambil dari unit pertama; wajib dipilih, tidak ada bawaan diam-diam.
+      const { no_po, asuransi, ...isi } = data;
+      const payload = { ...isi, catatan: susunCatatan(data), kondisi: shipmentType === "kendaraan" ? data.units[0].kondisi : "", units: shipmentType === "kendaraan" ? data.units : [] };
       const r = await axios.post(`${API}/orders`, payload);
-      // Backend memecah tiap unit jadi PO terpisah → upload berkas ke SEMUA order
-      const orderIds = (r.data?.orders_created && r.data.orders_created.length)
-        ? r.data.orders_created
-        : (r.data?.order_id ? [r.data.order_id] : []);
-      // Upload berkas scan (kalau ada) — best-effort, order tetap jadi walau upload gagal
-      if (orderIds.length && files.length) {
-        for (const orderId of orderIds) {
-          for (const f of files) {
-            try {
-              const fd = new FormData();
-              fd.append("file", f);
-              await axios.post(`${API}/orders/${orderId}/attachment`, fd);
-            } catch (_) { /* skip file gagal */ }
-          }
+      // Backend memecah tiap unit jadi PO terpisah, jadi berkas diunggah ke semua order.
+      const orderIds = (r.data?.orders_created && r.data.orders_created.length) ? r.data.orders_created : (r.data?.order_id ? [r.data.order_id] : []);
+      for (const orderId of orderIds) {
+        for (const f of files) {
+          try { const fd = new FormData(); fd.append("file", f); await axios.post(`${API}/orders/${orderId}/attachment`, fd); } catch (_) { /* pesanan tetap jadi walau satu berkas gagal */ }
         }
       }
       setResult(r.data);
     } catch (e) {
-      setError(e?.response?.data?.detail || "Gagal mengirim pesanan. Coba lagi.");
+      const d = e?.response?.data?.detail;
+      setError(typeof d === "string" ? d : "Gagal mengirim pesanan. Periksa koneksi lalu coba lagi.");
     } finally { setSubmitting(false); }
   };
 
   const addAnother = () => {
-    // Reset hanya data kendaraan, sisanya (asal/tujuan/customer) tetap
-    setData(d => ({ ...d, vehicle_type: "", nopol: "", warna: "", tahun: "", km: "", kondisi: "", no_rangka: "", panjang: "", lebar: "", tinggi: "", isi_kiriman: "", jumlah_colly: "", units: [emptyUnit()] }));
-    setOpenUnit(0);
-    setShipmentType("kendaraan");
-    setFiles([]);
-    setResult(null);
-    setStep(0);
+    // Hanya data kendaraan yang dikosongkan; asal, tujuan, dan pemesan tetap.
+    setData((d) => ({ ...d, vehicle_type: "", nopol: "", warna: "", tahun: "", km: "", kondisi: "", no_rangka: "", panjang: "", lebar: "", tinggi: "", isi_kiriman: "", jumlah_colly: "", units: [emptyUnit()] }));
+    setOpenUnit(0); setShipmentType("kendaraan"); setFiles([]); setResult(null); setDicek(false); setStep(0);
   };
 
   if (result) return <SuccessScreen order={result} prevData={data} onAddAnother={addAnother} />;
+  const kar = data.units.length, rute = data.asal_kota.trim() || data.tujuan_kota.trim() ? `${strip(data.asal_kota)} → ${strip(data.tujuan_kota)}` : "Rute -";
+  const inp = (k, extra = {}) => ({ value: data[k], onChange: (e) => set(k, e.target.value), ...extra });
+  const angka = (k, pola, extra) => ({ value: data[k], onChange: (e) => set(k, e.target.value.replace(pola, "")), ...extra });
 
   return (
-    <div className="of-root" data-testid="ord-root">
+    <div className="plg of-root" data-testid="ord-root">
+      <div className="of-atas"><div className="of-w">
+        <header className="of-hdr"><Merek size={42} /><TombolTema /></header>
+        <ol className="of-steps" aria-label="Langkah pemesanan" data-testid="ord-stepper">
+          {STEPS.map((s, i) => <li key={s.key} className={i === step ? "kini" : i < step ? "beres" : ""}><button type="button" disabled={i >= step || submitting} aria-current={i === step ? "step" : undefined} onClick={() => pindah(i)} data-testid={`ord-step-${s.key}`}>{i < step && <Check size={15} strokeWidth={2.4} aria-hidden="true" />}{s.label}</button></li>)}
+        </ol>
+      </div></div>
 
-      {/* ── Header ── */}
-      <header className="of-hdr">
-        <div className="of-hdr-inner">
-          <a href="/" className="of-brand">
-            <Logo size={48} />
-            <div className="of-brand-text">
-              <div className="of-brand-name">PT Alyssa Auto Logistik</div>
-              <div className="of-brand-sub">Form Pemesanan Pengiriman Kendaraan</div>
-            </div>
-          </a>
-          <button className="of-theme" onClick={toggleDark} aria-label="Ganti tema">
-            {dark ? <IcoSun /> : <IcoMoon />}
-          </button>
-        </div>
-      </header>
+      <main className="of-w of-isi">
+        <h1 ref={judulRef} tabIndex={-1}>{STEPS[step].judul}</h1><p className="of-sub">{STEPS[step].sub}</p>
+        {error && <div className="of-gagal" role="alert" data-testid="ord-error"><AlertCircle {...IK} />{error}</div>}
 
-      {/* ── Stepper ── */}
-      <div className="of-stepper" data-testid="ord-stepper">
-        <div className="of-stepper-inner">
-          {STEPS.map((s, i) => (
-            <button
-              key={s.key}
-              type="button"
-              className={`of-step${i === step ? " of-step--active" : ""}${i < step ? " of-step--done" : ""}`}
-              onClick={() => { if (i < step) setStep(i); }}
-              data-testid={`ord-step-${s.key}`}
-            >
-              <span className="of-step-num">
-                {i < step ? <IcoCheck /> : STEP_ICONS[i]}
-              </span>
-              <span className="of-step-label">{s.label}</span>
-              {i < STEPS.length - 1 && <span className="of-step-line" />}
-            </button>
-          ))}
-        </div>
-      </div>
+        {step === 0 && (<div data-testid="ord-card-kendaraan">
+          <div className="of-kat" role="radiogroup" aria-label="Kategori kiriman">
+            {[["kendaraan", Truck, "Kendaraan / Alat Berat", "Mobil, truk, motor, excavator, dan sejenisnya"], ["cargo", Package, "Cargo / Barang", "Barang umum yang dikemas atau dipalet"]].map(([k, Ik, a, b]) => (
+              <button key={k} type="button" role="radio" aria-checked={shipmentType === k} onClick={() => { setShipmentType(k); setDicek(false); }} data-testid={`ord-shiptype-${k}`}><Ik size={26} strokeWidth={1.6} aria-hidden="true" /><b>{a}</b><small>{b}</small>{shipmentType === k && <CheckCircle2 className="cek" size={22} strokeWidth={1.9} aria-hidden="true" />}</button>))}
+          </div>
 
-      {/* ── Body ── */}
-      <div className="of-body">
-        <div className="of-body-inner">
-
-          {/* Step 0 — Kendaraan */}
-          {step === 0 && (
-            <div className="of-card" key="kendaraan" data-testid="ord-card-kendaraan">
-              <div className="of-card-hd">
-                <span className="of-card-ico"><IcoTruck /></span>
-                <div>
-                  <div className="of-card-title">Data Kiriman</div>
-                  <div className="of-card-sub">Kendaraan/alat berat, atau barang/cargo biasa?</div>
-                </div>
-              </div>
-
-              <div className="of-shiptype-toggle" style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-                <button type="button"
-                  className={`of-shiptype-btn${shipmentType === "kendaraan" ? " of-shiptype-btn--active" : ""}`}
-                  onClick={() => setShipmentType("kendaraan")}
-                  data-testid="ord-shiptype-kendaraan"
-                  style={{
-                    flex: 1, padding: "12px 10px", borderRadius: 12, cursor: "pointer",
-                    border: shipmentType === "kendaraan" ? "2px solid #D4A847" : "1px solid var(--of-border, #e5e7eb)",
-                    background: shipmentType === "kendaraan" ? "#FDF6E6" : "#fff",
-                    fontWeight: 700, fontSize: 14,
-                  }}>
-                  🚗 Kendaraan / Alat Berat
-                </button>
-                <button type="button"
-                  className={`of-shiptype-btn${shipmentType === "cargo" ? " of-shiptype-btn--active" : ""}`}
-                  onClick={() => setShipmentType("cargo")}
-                  data-testid="ord-shiptype-cargo"
-                  style={{
-                    flex: 1, padding: "12px 10px", borderRadius: 12, cursor: "pointer",
-                    border: shipmentType === "cargo" ? "2px solid #D4A847" : "1px solid var(--of-border, #e5e7eb)",
-                    background: shipmentType === "cargo" ? "#FDF6E6" : "#fff",
-                    fontWeight: 700, fontSize: 14,
-                  }}>
-                  📦 Cargo / Barang
-                </button>
-              </div>
-
-              {shipmentType === "kendaraan" && (
-                <div data-testid="ord-units">
-                  {data.units.map((u, i) => {
-                    const open = openUnit === i;
-                    const label = u.vehicle_type ? `${u.vehicle_type}${u.tipe_model ? ` · ${u.tipe_model}` : ""}${u.nopol ? ` · ${u.nopol}` : ""}` : "Belum dipilih";
-                    return (
-                      <div key={i} className="of-unit-card" data-testid={`ord-unit-${i}`}>
-                        <button type="button" className="of-unit-hd" onClick={() => setOpenUnit(open ? -1 : i)} data-testid={`ord-unit-toggle-${i}`}>
-                          <span className="of-unit-badge">Unit {i + 1}</span>
-                          <span className="of-unit-label">{label}</span>
-                          <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-                            {data.units.length > 1 && (
-                              <span role="button" tabIndex={0} className="of-unit-del"
-                                onClick={(e) => { e.stopPropagation(); removeUnit(i); }}
-                                onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); removeUnit(i); } }}
-                                data-testid={`ord-unit-remove-${i}`} title="Hapus unit">✕</span>
-                            )}
-                            <span className="of-unit-chev">{open ? "▲" : "▼"}</span>
-                          </span>
-                        </button>
-                        {open && (
-                          <div className="of-unit-body">
-                            <div className="of-grid">
-                              <Field label="Tipe Kendaraan" required full>
-                                <div className="of-radio-list" role="radiogroup" data-testid={`ord-vehicle-type-${i}`}>
-                                  {vehicleTypes.map((v) => (
-                                    <label key={v} className={`of-radio-item${u.vehicle_type === v ? " of-radio-item--on" : ""}`}>
-                                      <input type="radio" name={`vt-${i}`} value={v} checked={u.vehicle_type === v}
-                                        onChange={() => setUnit(i, "vehicle_type", v)}
-                                        data-testid={`ord-vehicle-type-${i}-opt`} />
-                                      <span>{shortVehicleLabel(v)}</span>
-                                    </label>
-                                  ))}
-                                </div>
-                              </Field>
-                              {u.vehicle_type && hasVehicleSketch(u.vehicle_type) && (
-                                <div className="of-field--full" style={{ marginTop: 4 }}>
-                                  <div style={{ border: "1px solid var(--of-border, #e5e7eb)", borderRadius: 12, background: "#fff", padding: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                                    <VehicleSketch type={u.vehicle_type} style={{ width: "100%", height: 180 }} />
-                                    <div style={{ fontSize: 12, color: "#6b7280", fontWeight: 600 }}>Sketsa referensi — {u.vehicle_type}</div>
-                                  </div>
-                                </div>
-                              )}
-                              <Field label="Tipe / Model">
-                                <input type="text" className="of-inp" value={u.tipe_model}
-                                  onChange={(e) => setUnit(i, "tipe_model", e.target.value)}
-                                  placeholder="Cth: Dozer D6R XL" data-testid={`ord-tipe-model-${i}`} />
-                              </Field>
-                              <Field label="No. Polisi">
-                                <input type="text" className="of-inp" value={u.nopol}
-                                  onChange={(e) => setUnit(i, "nopol", e.target.value.toUpperCase())}
-                                  placeholder="B 1234 ABC" data-testid={`ord-nopol-${i}`} />
-                              </Field>
-                              <Field label="No. Rangka">
-                                <input type="text" className="of-inp" value={u.no_rangka}
-                                  onChange={(e) => setUnit(i, "no_rangka", e.target.value.toUpperCase())}
-                                  placeholder="MHFE1CD1XXXXX" data-testid={`ord-rangka-${i}`} />
-                              </Field>
-                              <Field label="Warna">
-                                <input type="text" className="of-inp" value={u.warna}
-                                  onChange={(e) => setUnit(i, "warna", e.target.value)}
-                                  placeholder="Hitam" data-testid={`ord-warna-${i}`} />
-                              </Field>
-                              <Field label="Kondisi" required hint="Wajib dipilih — dipakai di BASTK. Salah pilih bikin komplain (mobil baru ketulis bekas).">
-                                <select className={`of-inp${!u.kondisi ? " of-inp--invalid" : ""}`} value={u.kondisi || ""}
-                                  onChange={(e) => setUnit(i, "kondisi", e.target.value)}
-                                  data-testid={`ord-kondisi-${i}`}
-                                  style={{ colorScheme: "light", color: "#111827", ...(!u.kondisi ? { borderColor: "#fdba74", background: "#fff7ed" } : { background: "#ffffff" }) }}>
-                                  <option value="" disabled style={{ color: "#6b7280", background: "#ffffff" }}>— Pilih Baru / Bekas —</option>
-                                  {KONDISI_OPTIONS.map((k) => <option key={k} value={k} style={{ color: "#111827", background: "#ffffff" }}>{k}</option>)}
-                                </select>
-                              </Field>
-                              <Field label="Catatan Unit" full hint="Opsional — kondisi khusus / kelengkapan unit ini.">
-                                <input type="text" className="of-inp" value={u.catatan}
-                                  onChange={(e) => setUnit(i, "catatan", e.target.value)}
-                                  placeholder="Cth: kunci ada di dalam kabin" data-testid={`ord-unit-catatan-${i}`} />
-                              </Field>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <button type="button" className="of-add-unit" onClick={addUnit}
-                    disabled={data.units.length >= MAX_UNITS} data-testid="ord-add-unit">
-                    + Tambah Unit {data.units.length >= MAX_UNITS ? `(maks ${MAX_UNITS})` : ""}
-                  </button>
-                  {data.units.length >= MAX_UNITS && (
-                    <div style={{ fontSize: 11.5, color: "#8a6d3b", marginTop: 8 }}>Maksimal {MAX_UNITS} unit lewat form. Lebih dari itu, hubungi admin PT Alyssa.</div>
-                  )}
-                  {(() => {
-                    const missing = data.units
-                      .map((u, i) => (!u.vehicle_type || !u.kondisi) ? (i + 1) : null)
-                      .filter(Boolean);
-                    if (!missing.length) return null;
-                    return (
-                      <div data-testid="ord-unit-missing" style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "flex-start", background: "#fff7ed", border: "1px solid #fdba74", borderRadius: 12, padding: "10px 12px", color: "#c2410c", fontSize: 12.5, fontWeight: 600, lineHeight: 1.5 }}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" style={{ flexShrink: 0, marginTop: 1 }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                        <span>Lengkapi <b>Tipe Kendaraan</b> &amp; <b>Kondisi (Baru/Bekas)</b> di Unit {missing.join(", ")} dulu — wajib biar BASTK ga salah.</span>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {shipmentType === "cargo" && (
-                <div className="of-grid">
-                  <Field label="Deskripsi Barang / Isi Kiriman" required full hint="Muncul di kolom Isi Menurut Pengirim di Surat Jalan.">
-                    <input type="text" className="of-inp" value={data.isi_kiriman}
-                      onChange={(e) => set("isi_kiriman", e.target.value)}
-                      placeholder="Cth: 5 dus mesin cuci" maxLength={200} data-testid="ord-isi-kiriman" />
-                  </Field>
-                  <Field label="Panjang (cm)">
-                    <input type="text" inputMode="decimal" className="of-inp" value={data.panjang}
-                      onChange={(e) => set("panjang", e.target.value.replace(/[^0-9.]/g, ""))}
-                      placeholder="120" data-testid="ord-panjang" />
-                  </Field>
-                  <Field label="Lebar (cm)">
-                    <input type="text" inputMode="decimal" className="of-inp" value={data.lebar}
-                      onChange={(e) => set("lebar", e.target.value.replace(/[^0-9.]/g, ""))}
-                      placeholder="80" data-testid="ord-lebar" />
-                  </Field>
-                  <Field label="Tinggi (cm)">
-                    <input type="text" inputMode="decimal" className="of-inp" value={data.tinggi}
-                      onChange={(e) => set("tinggi", e.target.value.replace(/[^0-9.]/g, ""))}
-                      placeholder="100" data-testid="ord-tinggi" />
-                  </Field>
-                </div>
-              )}
-
-              <div className="of-grid" style={{ marginTop: 4 }}>
-                <Field label="Jumlah Colly" hint="Jumlah jenis kemasan/koli — muncul di kolom Jml Jns Colly di Surat Jalan.">
-                  <input type="text" inputMode="numeric" className="of-inp" value={data.jumlah_colly}
-                    onChange={(e) => set("jumlah_colly", e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder="Cth: 3" data-testid="ord-jumlah-colly" />
-                </Field>
-              </div>
-            </div>
-          )}
-
-          {/* Step 1 — Asal */}
-          {step === 1 && (
-            <div className="of-card" key="asal" data-testid="ord-card-asal">
-              <div className="of-card-hd">
-                <span className="of-card-ico"><IcoPin /></span>
-                <div>
-                  <div className="of-card-title">Lokasi Penjemputan</div>
-                  <div className="of-card-sub">Dari mana kendaraan akan dijemput?</div>
-                </div>
-              </div>
-              <div className="of-grid">
-                <Field label="Kota Asal" required>
-                  <input type="text" className="of-inp" value={data.asal_kota}
-                    onChange={(e) => set("asal_kota", e.target.value)}
-                    placeholder="Jakarta" data-testid="ord-asal-kota" />
-                </Field>
-                <Field label="Nama Jalan & Kecamatan" full hint={`Cukup nama jalan & kecamatan, alamat detail diminta driver di lokasi · ${data.asal_alamat.length}/60`}>
-                  <textarea className="of-inp of-textarea" rows={2} value={data.asal_alamat} maxLength={60}
-                    onChange={(e) => set("asal_alamat", e.target.value)}
-                    placeholder="Jl. Sudirman, Kec. Tebet"
-                    data-testid="ord-asal-alamat" />
-                </Field>
-                <div className="of-field--full" style={{ margin: "2px 0 2px" }}>
-                  <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#FDF6E6", border: "1px solid #D4A847", borderRadius: 12, padding: "10px 12px" }}>
-                    <span style={{ fontSize: 18, lineHeight: 1 }}>🕒</span>
-                    <div style={{ fontSize: 12.5, color: "#7a5b12", fontWeight: 600, lineHeight: 1.5 }}>
-                      <b>Kapan driver harus sampai di lokasi jemput?</b><br/>
-                      Isi tanggal &amp; jam di bawah. Kami jadwalkan driver tiba sesuai waktu ini. Kalau belum pasti, isi perkiraan — nanti bisa dikonfirmasi ulang oleh tim kami.
-                    </div>
+          {shipmentType === "kendaraan" && (<div data-testid="ord-units">
+            {data.units.map((u, i) => {
+              const open = openUnit === i, eT = salah[`u${i}-tipe`], eK = salah[`u${i}-kondisi`], fld = (k, label, ph, extra = {}) => <Field id={`u${i}-${k}`} label={label} full={extra.full}><input type="text" value={u[k]} onChange={(e) => setUnit(i, k, e.target.value)} placeholder={ph} autoComplete="off" data-testid={extra.t || `ord-${k}-${i}`} /></Field>;
+              return (
+                <section key={i} className={`of-unit${eT || eK ? " salah" : ""}`} data-testid={`ord-unit-${i}`}>
+                  <div className="of-unit-hd">
+                    <button type="button" className="of-unit-tg" aria-expanded={open} onClick={() => setOpenUnit(open ? -1 : i)} data-testid={`ord-unit-toggle-${i}`}><span><b>Unit {i + 1}</b><small>{[shortVehicleLabel(u.vehicle_type), u.nopol, u.kondisi].filter(Boolean).join(", ") || "Belum diisi"}</small></span><ChevronDown {...IK} /></button>
+                    <button type="button" className="p-ikon" onClick={() => salinUnit(i)} disabled={penuh} aria-label={`Duplikat Unit ${i + 1}`} title="Duplikat unit" data-testid={`ord-unit-copy-${i}`}><Copy {...IK} /></button>
+                    {kar > 1 && <button type="button" className="p-ikon" onClick={() => removeUnit(i)} aria-label={`Hapus Unit ${i + 1}`} title="Hapus unit" data-testid={`ord-unit-remove-${i}`}><Trash2 {...IK} /></button>}
                   </div>
-                </div>
-                <Field label="Tanggal driver di lokasi" hint="Tanggal driver diharapkan tiba di lokasi jemput.">
-                  <input type="date" className="of-inp" value={data.pickup_date}
-                    onChange={(e) => set("pickup_date", e.target.value)}
-                    data-testid="ord-pickup-date" />
-                </Field>
-                <Field label="Jam driver di lokasi" hint="Jam driver diharapkan tiba.">
-                  <input type="time" className="of-inp" value={data.pickup_time}
-                    onChange={(e) => set("pickup_time", e.target.value)}
-                    data-testid="ord-pickup-time" />
-                </Field>
-                <Field label="PIC Penjemputan">
-                  <input type="text" className="of-inp" value={data.pickup_pic}
-                    onChange={(e) => set("pickup_pic", e.target.value)}
-                    placeholder="Bpk. Andi" data-testid="ord-pickup-pic" />
-                </Field>
-                <Field label="No. HP PIC">
-                  <input type="tel" className="of-inp" value={data.pickup_hp}
-                    onChange={(e) => set("pickup_hp", e.target.value)}
-                    placeholder="0818-1234" data-testid="ord-pickup-hp" />
-                </Field>
-              </div>
-            </div>
-          )}
+                  {open && (<div className="of-unit-isi of-grid">
+                    <div className="of-field of-full"><span className="of-lbl">Tipe kendaraan</span>
+                      <OrderTipe key={`${i}-${kar}`} i={i} types={vehicleTypes} value={u.vehicle_type} onPilih={(v) => setUnit(i, "vehicle_type", v)} salah={!!eT} idSalah={`u${i}-tipe-salah`} /><Salah id={`u${i}-tipe-salah`} teks={eT} /></div>
+                    <Pilihan id={`u${i}-kondisi`} label="Kondisi" wajib opsi={KONDISI_OPTIONS} value={u.kondisi} onPilih={(v) => setUnit(i, "kondisi", v)} err={eK} testid={`ord-kondisi-${i}`} />
+                    {fld("tipe_model", "Tipe / model", "Contoh: Dozer D6R XL", { t: `ord-tipe-model-${i}` })}
+                    {fld("nopol", "No. polisi", "B 1234 ABC")}
+                    {fld("no_rangka", "No. rangka", "MHFE1CD1XXXXX", { t: `ord-rangka-${i}` })}
+                    {fld("warna", "Warna", "Hitam")}
+                    {fld("catatan", "Catatan unit", "Contoh: kunci ada di dalam kabin", { t: `ord-unit-catatan-${i}` })}
+                  </div>)}
+                </section>);
+            })}
+            <button type="button" className="p-btn of-tambah" onClick={addUnit} disabled={penuh} data-testid="ord-add-unit"><Plus {...IK} />Tambah Unit</button>
+            {penuh && <div className="of-hint">Maksimal {MAX_UNITS} unit lewat form ini. Lebih dari itu, hubungi admin kami.</div>}
+          </div>)}
 
-          {/* Step 2 — Tujuan */}
-          {step === 2 && (
-            <div className="of-card" key="tujuan" data-testid="ord-card-tujuan">
-              <div className="of-card-hd">
-                <span className="of-card-ico"><IcoFlag /></span>
-                <div>
-                  <div className="of-card-title">Lokasi Pengiriman</div>
-                  <div className="of-card-sub">Ke mana kendaraan akan dikirimkan?</div>
-                </div>
-              </div>
-              <div className="of-grid">
-                <Field label="Kota Tujuan" required>
-                  <input type="text" className="of-inp" value={data.tujuan_kota}
-                    onChange={(e) => set("tujuan_kota", e.target.value)}
-                    placeholder="Surabaya" data-testid="ord-tujuan-kota" />
-                </Field>
-                <Field label="Nama Jalan & Kecamatan" full hint={`Cukup nama jalan & kecamatan, alamat detail diminta driver di lokasi · ${data.tujuan_alamat.length}/60`}>
-                  <textarea className="of-inp of-textarea" rows={2} value={data.tujuan_alamat} maxLength={60}
-                    onChange={(e) => set("tujuan_alamat", e.target.value)}
-                    placeholder="Jl. Pemuda, Kec. Gubeng"
-                    data-testid="ord-tujuan-alamat" />
-                </Field>
-                <Field label="PIC Penerima">
-                  <input type="text" className="of-inp" value={data.delivery_pic}
-                    onChange={(e) => set("delivery_pic", e.target.value)}
-                    placeholder="Ibu Siti" data-testid="ord-delivery-pic" />
-                </Field>
-                <Field label="No. HP Penerima">
-                  <input type="tel" className="of-inp" value={data.delivery_hp}
-                    onChange={(e) => set("delivery_hp", e.target.value)}
-                    placeholder="0818-5678" data-testid="ord-delivery-hp" />
-                </Field>
-              </div>
-            </div>
-          )}
+          <div className="of-kartu" style={{ marginTop: 14 }}><div className="of-grid">
+            {shipmentType === "cargo" && (<>
+              <Field id="isi_kiriman" label="Isi kiriman" wajib full err={salah.isi_kiriman} hint="Tercetak di Surat Jalan."><input type="text" {...inp("isi_kiriman")} maxLength={200} placeholder="Contoh: 5 dus mesin cuci" data-testid="ord-isi-kiriman" /></Field>
+              {[["panjang", "Panjang (cm)", "120"], ["lebar", "Lebar (cm)", "80"], ["tinggi", "Tinggi (cm)", "100"]].map(([k, l, ph]) => <Field key={k} id={k} label={l}><input type="text" {...angka(k, /[^0-9.]/g, { inputMode: "decimal", placeholder: ph })} data-testid={`ord-${k}`} /></Field>)}
+            </>)}
+            <Field id="jumlah_colly" label="Jumlah colly" hint="Jumlah kemasan atau koli, tercetak di Surat Jalan."><input type="text" {...angka("jumlah_colly", /[^0-9]/g, { inputMode: "numeric", placeholder: "Contoh: 3" })} data-testid="ord-jumlah-colly" /></Field>
+          </div></div>
+        </div>)}
 
-          {/* Step 3 — Konfirmasi */}
-          {step === 3 && (
-            <div className="of-card" key="konfirmasi" data-testid="ord-card-konfirmasi">
-              <div className="of-card-hd">
-                <span className="of-card-ico"><IcoDoc /></span>
-                <div>
-                  <div className="of-card-title">Konfirmasi Pesanan</div>
-                  <div className="of-card-sub">Isi data pemesan dan cek ringkasan</div>
-                </div>
-              </div>
-              <div className="of-grid">
-                <Field label="Nama / PT" required>
-                  <input type="text" className="of-inp" value={data.customer_nama}
-                    onChange={(e) => set("customer_nama", e.target.value)}
-                    placeholder="PT Logistik Jaya" data-testid="ord-customer-nama" />
-                </Field>
-                <Field label="No. HP / WhatsApp" required>
-                  <input type="tel" className="of-inp" value={data.customer_hp}
-                    onChange={(e) => set("customer_hp", e.target.value)}
-                    placeholder="0818-9876" data-testid="ord-customer-hp" />
-                </Field>
-                <Field label="Email" full>
-                  <input type="email" className="of-inp" value={data.customer_email}
-                    onChange={(e) => set("customer_email", e.target.value)}
-                    placeholder="purchasing@perusahaan.com" data-testid="ord-customer-email" />
-                </Field>
-                <Field label="Catatan Tambahan" full hint="Maks. 500 karakter">
-                  <textarea className="of-inp of-textarea" rows={3} value={data.catatan} maxLength={500}
-                    onChange={(e) => set("catatan", e.target.value)}
-                    placeholder="Cth: tolong dijemput sore, kunci ada di security."
-                    data-testid="ord-catatan" />
-                </Field>
-                <Field label="Upload Berkas / Scan (opsional)" full hint="PDF atau foto — mis. STNK, surat jalan, dokumen ekspedisi. Bisa lebih dari satu.">
-                  <input
-                    type="file"
-                    className="of-inp"
-                    multiple
-                    accept=".pdf,image/*"
-                    onChange={(e) => setFiles(Array.from(e.target.files || []))}
-                    data-testid="ord-berkas"
-                  />
-                  {files.length > 0 && (
-                    <div style={{ marginTop: 6, fontSize: 13, color: "#2563eb" }}>
-                      {files.map((f, i) => <div key={i}>📎 {f.name}</div>)}
-                    </div>
-                  )}
-                </Field>
-              </div>
+        {step === 1 && (<div className="of-kartu of-rute" data-testid="ord-card-rute">
+          <Field id="asal_kota" label="Kota asal" wajib err={salah.asal_kota}><input type="text" {...inp("asal_kota")} placeholder="Jakarta" data-testid="ord-asal-kota" /></Field>
+          <Field id="tujuan_kota" label="Kota tujuan" wajib err={salah.tujuan_kota}><input type="text" {...inp("tujuan_kota")} placeholder="Surabaya" data-testid="ord-tujuan-kota" /></Field>
+        </div>)}
 
-              {/* Summary */}
-              <div className="of-summary">
-                <div className="of-summary-hd">Ringkasan Pesanan</div>
-                <div className="of-summary-body">
-                  <SRow k="Pemesan"      v={`${data.customer_nama || "—"} ${data.customer_hp ? `· ${data.customer_hp}` : ""}`.trim()} />
-                  {shipmentType === "kendaraan" ? (
-                    <>
-                      <SRow k="Jumlah Unit" v={<b>{data.units.length} unit</b>} />
-                      {data.units.map((u, i) => (
-                        <SRow key={i} k={`Unit ${i + 1}`} v={`${u.vehicle_type || "—"}${u.tipe_model ? ` · ${u.tipe_model}` : ""}${u.nopol ? ` · ${u.nopol}` : ""}${u.warna ? ` · ${u.warna}` : ""}`} />
-                      ))}
-                    </>
-                  ) : (
-                    <SRow k="Barang / Cargo" v={data.isi_kiriman || "—"} />
-                  )}
-                  {(data.panjang || data.lebar || data.tinggi) && (
-                    <SRow k="Dimensi (P×L×T cm)" v={`${data.panjang || "—"} × ${data.lebar || "—"} × ${data.tinggi || "—"}`} />
-                  )}
-                  {data.jumlah_colly && <SRow k="Jumlah Colly" v={data.jumlah_colly} />}
-                  <SRow k="Asal"         v={`${data.asal_kota}${data.asal_alamat ? ` — ${data.asal_alamat}` : ""}`} />
-                  <SRow k="Jadwal"       v={`${data.pickup_date || "—"} ${data.pickup_time || ""}`.trim()} />
-                  <SRow k="Tujuan"       v={`${data.tujuan_kota}${data.tujuan_alamat ? ` — ${data.tujuan_alamat}` : ""}`} />
-                  <SRow k="PIC Penerima" v={`${data.delivery_pic || "—"} ${data.delivery_hp ? `· ${data.delivery_hp}` : ""}`.trim()} />
-                </div>
-              </div>
+        {step === 2 && (<>
+          <section className="of-kartu" data-testid="ord-card-asal"><h2><MapPin {...IK} />Penjemputan di {strip(data.asal_kota)}</h2><div className="of-grid">
+            <Field id="asal_alamat" label="Nama jalan dan kecamatan" full hint={`Alamat detail ditanyakan driver di lokasi. ${data.asal_alamat.length}/60`}><textarea rows={2} maxLength={60} {...inp("asal_alamat")} placeholder="Jl. Sudirman, Kec. Tebet" data-testid="ord-asal-alamat" /></Field>
+            <p className="of-info of-full"><Clock {...IK} /><span>Kapan driver harus sampai di lokasi jemput? Kalau belum pasti, isi perkiraannya.</span></p>
+            <Field id="pickup_date" label="Tanggal jemput"><input type="date" {...inp("pickup_date")} data-testid="ord-pickup-date" /></Field>
+            <Field id="pickup_time" label="Jam jemput"><input type="time" {...inp("pickup_time")} data-testid="ord-pickup-time" /></Field>
+            <Field id="pickup_pic" label="PIC penjemputan"><input type="text" {...inp("pickup_pic")} placeholder="Bpk. Andi" data-testid="ord-pickup-pic" /></Field>
+            <Field id="pickup_hp" label="No. HP PIC"><input type="tel" {...inp("pickup_hp")} placeholder="0818xxxxxxxx" data-testid="ord-pickup-hp" /></Field>
+          </div></section>
+          <section className="of-kartu" data-testid="ord-card-tujuan"><h2><Flag {...IK} />Tujuan di {strip(data.tujuan_kota)}</h2><div className="of-grid">
+            <Field id="tujuan_alamat" label="Nama jalan dan kecamatan" full hint={`Alamat detail ditanyakan driver di lokasi. ${data.tujuan_alamat.length}/60`}><textarea rows={2} maxLength={60} {...inp("tujuan_alamat")} placeholder="Jl. Pemuda, Kec. Gubeng" data-testid="ord-tujuan-alamat" /></Field>
+            <Field id="delivery_pic" label="PIC penerima"><input type="text" {...inp("delivery_pic")} placeholder="Ibu Siti" data-testid="ord-delivery-pic" /></Field>
+            <Field id="delivery_hp" label="No. HP penerima"><input type="tel" {...inp("delivery_hp")} placeholder="0818xxxxxxxx" data-testid="ord-delivery-hp" /></Field>
+          </div></section>
+        </>)}
 
-              {!stepValid && (
-                <div className="of-error" data-testid="ord-missing" style={{ background:"#fff7ed", borderColor:"#fdba74", color:"#c2410c" }}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  Lengkapi dulu data pemesan: {[
-                    !data.customer_nama.trim() && "Nama / PT",
-                    !data.customer_hp.trim() && "No. HP / WhatsApp",
-                  ].filter(Boolean).join(" & ")} — wajib diisi sebelum kirim.
-                </div>
-              )}
+        {step === 3 && (<div data-testid="ord-card-konfirmasi">
+          <section className="of-kartu"><h2><User {...IK} />Data pemesan</h2><div className="of-grid">
+            <Field id="customer_nama" label="Nama / PT" wajib err={salah.customer_nama}><input type="text" {...inp("customer_nama")} autoComplete="organization" placeholder="PT Logistik Jaya" data-testid="ord-customer-nama" /></Field>
+            <Field id="customer_hp" label="No. HP / WhatsApp" wajib err={salah.customer_hp} hint="Kode resi dikirim ke nomor ini."><input type="tel" {...inp("customer_hp")} autoComplete="tel" placeholder="0818xxxxxxxx" data-testid="ord-customer-hp" /></Field>
+            <Field id="customer_email" label="Email"><input type="email" {...inp("customer_email")} autoComplete="email" placeholder="purchasing@perusahaan.com" data-testid="ord-customer-email" /></Field>
+            <Field id="no_po" label="No. PO perusahaan"><input type="text" {...inp("no_po")} maxLength={50} placeholder="Contoh: 012/PO/XII/2026" data-testid="ord-no-po" /></Field>
+            <Pilihan id="asuransi" label="Asuransi" opsi={ASURANSI} value={data.asuransi} onPilih={(v) => set("asuransi", v)} testid="ord-asuransi" bisaKosong />
+            <Field id="catatan" label="Catatan tambahan" full hint={`${data.catatan.length}/${MAX_CATATAN}`}><textarea rows={3} maxLength={MAX_CATATAN} {...inp("catatan")} placeholder="Contoh: tolong dijemput sore, kunci ada di security." data-testid="ord-catatan" /></Field>
+            <Field id="berkas" label="Berkas atau foto" full hint={files.length ? files.map((f) => f.name).join(", ") : "PDF atau foto, misalnya STNK atau surat jalan. Boleh lebih dari satu."}><input type="file" multiple accept=".pdf,image/*" onChange={(e) => setFiles(Array.from(e.target.files || []))} data-testid="ord-berkas" /></Field>
+          </div></section>
+          <section className="of-kartu"><h2>Ringkasan pesanan</h2><Rincian d={data} jenis={shipmentType} lengkap /></section>
+        </div>)}
+      </main>
 
-              {error && (
-                <div className="of-error" data-testid="ord-error">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  {error}
-                </div>
-              )}
-            </div>
-          )}
+      <div className="of-bawah"><div className="of-w">
+        {step < 3 && (<>
+          {ringkas && <div className="of-ring-isi" id="ord-ring"><Rincian d={data} jenis={shipmentType} /></div>}
+          <button type="button" className="of-ring" aria-expanded={ringkas} aria-controls="ord-ring" onClick={() => setRingkas((r) => !r)} data-testid="ord-ringkas"><b>{shipmentType === "kendaraan" ? `${kar} unit` : "Cargo"}</b><span>{rute}</span><ChevronUp {...IK} /></button>
+        </>)}
+        <div className="of-nav">
+          <button type="button" className="p-btn" onClick={() => pindah(step - 1)} disabled={step === 0 || submitting} data-testid="ord-btn-prev"><ArrowLeft {...IK} />Kembali</button>
+          {step < 3 ? <button type="button" className="p-btn p-btn--u" onClick={goNext} data-testid="ord-btn-next">Lanjut<ArrowRight {...IK} /></button>
+            : <button type="button" className="p-btn p-btn--u" onClick={submit} disabled={submitting} data-testid="ord-btn-submit">{submitting ? <><span className="of-putar" />Mengirim…</> : <><Send {...IK} />Kirim pesanan</>}</button>}
         </div>
-      </div>
-
-      {/* ── Bottom nav ── */}
-      <div className="of-nav">
-        <div className="of-nav-inner">
-          <button type="button" className="of-btn of-btn--ghost"
-            onClick={goPrev} disabled={step === 0 || submitting}
-            data-testid="ord-btn-prev">
-            <IcoBack /> Kembali
-          </button>
-
-          {step < STEPS.length - 1 ? (
-            <button type="button" className="of-btn of-btn--primary"
-              onClick={goNext} disabled={!stepValid}
-              data-testid="ord-btn-next">
-              Lanjut <IcoArrow />
-            </button>
-          ) : (
-            <button type="button" className="of-btn of-btn--primary"
-              onClick={submit} disabled={!stepValid || submitting}
-              data-testid="ord-btn-submit">
-              {submitting
-                ? <><span className="of-spinner" /> Mengirim...</>
-                : <><IcoSend /> Kirim Pesanan</>
-              }
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+      </div></div>
+    </div>);
 }
-
-function SRow({ k, v }) {
-  return (
-    <div className="of-srow">
-      <div className="of-sk">{k}</div>
-      <div className="of-sv">{v || "—"}</div>
-    </div>
-  );
-}
-
-const IcoPlus = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-  </svg>
-);
 
 function SuccessScreen({ order, prevData, onAddAnother }) {
+  const judul = useRef(null);
+  useEffect(() => { window.scrollTo(0, 0); judul.current?.focus(); }, []);
   const orderIds = (order.orders_created && order.orders_created.length) ? order.orders_created : [order.order_id];
   const resiText = orderIds.join(", ");
   const trackUrl = `${window.location.origin}/?track=${order.order_id}`;
@@ -715,105 +301,39 @@ function SuccessScreen({ order, prevData, onAddAnother }) {
     } finally { setResending(false); }
   };
 
-  const waView = (() => {
-    const s = wa.wa_status;
-    if (!wa.wa_valid) return { color: "#f0a742", bg: "#2a1f0d", border: "#7a5b12", txt: `Nomor WhatsApp tidak valid — pesan tidak dikirim. Pastikan format 08xx / 62xx.` };
-    if (s === "terkirim" || s === "dikirim_ulang") return { color: "#3fb950", bg: "#0f2d1f", border: "#2ea043", txt: `Pesan tracking telah dikirim ke ${wa.wa_to_masked || "nomor Anda"} lewat WhatsApp.` };
-    if (s === "gagal") return { color: "#f85149", bg: "#2d1214", border: "#f85149", txt: `Gagal mengirim WhatsApp ke ${wa.wa_to_masked || "nomor Anda"}. Silakan kirim ulang.` };
-    return { color: "#58a6ff", bg: "#0d1b2a", border: "#1f6feb", txt: `Mengirim pesan tracking ke ${wa.wa_to_masked || "nomor Anda"} lewat WhatsApp…` };
-  })();
+  const tujuan = wa.wa_to_masked || "nomor Anda", s = wa.wa_status;
+  const waTeks = !wa.wa_valid ? "Nomor WhatsApp tidak valid, jadi kode resi tidak terkirim. Simpan kode resi di bawah."
+    : s === "terkirim" || s === "dikirim_ulang" ? `Kode resi sudah dikirim ke ${tujuan} lewat WhatsApp.`
+      : s === "gagal" ? `Gagal mengirim WhatsApp ke ${tujuan}. Silakan kirim ulang.` : `Mengirim kode resi ke ${tujuan} lewat WhatsApp…`;
+  const waSalah = !wa.wa_valid || s === "gagal";
 
   return (
-    <div className="of-root">
-      <header className="of-hdr">
-        <div className="of-hdr-inner">
-          <a href="/" className="of-brand">
-            <Logo size={44} />
-            <div className="of-brand-text">
-              <div className="of-brand-name">PT Alyssa Auto Logistik</div>
-            </div>
-          </a>
-        </div>
-      </header>
-      <div className="of-success" data-testid="ord-success">
-        <div className="of-success-ico"><IcoCircleCheck /></div>
-        <h1 className="of-success-title">Pesanan Berhasil Dikirim</h1>
-        <p className="of-success-sub">
-          Tim Alyssa Auto Logistik akan menghubungi Anda dalam 1×24 jam untuk konfirmasi jadwal penjemputan.
-        </p>
-        <div className="of-success-card">
-          <div className="of-success-card-hd">Detail Pesanan</div>
-          {order.jumlah_pesanan > 1 ? (
-            <>
-              <SRow k="Jumlah PO" v={<b data-testid="ord-success-count">{order.jumlah_pesanan} PO terpisah (1 unit / PO)</b>} />
-              <SRow k="ID Pesanan" v={<span className="of-mono" data-testid="ord-success-id">{(order.orders_created || [order.order_id]).join(", ")}</span>} />
-            </>
-          ) : (
-            <SRow k="ID Pesanan" v={<span className="of-mono" data-testid="ord-success-id">{order.order_id}</span>} />
-          )}
-          <SRow k="Status"     v={<span className="of-chip">{order.status}</span>} />
-          <SRow k="Rute"       v={`${order.asal_kota} → ${order.tujuan_kota}`} />
-          <SRow k="Kontak"     v={`${order.customer_nama} · ${order.customer_hp}`} />
-        </div>
-
-        {/* ── Status WhatsApp + aksi resi/tracking ── */}
-        <div style={{ background: waView.bg, border: `1px solid ${waView.border}`, borderRadius: 14, padding: "16px 18px", margin: "16px 0", textAlign: "left" }} data-testid="ord-success-wa">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <span style={{ fontSize: 18 }}>💬</span>
-            <div style={{ fontSize: 13, fontWeight: 800, color: waView.color }} data-testid="ord-wa-status">{waView.txt}</div>
+    <div className="plg of-root">
+      <div className="of-atas"><div className="of-w"><header className="of-hdr"><Merek size={42} /><TombolTema /></header></div></div>
+      <main className="of-w of-ok" data-testid="ord-success">
+        <CheckCircle2 size={44} strokeWidth={1.5} aria-hidden="true" />
+        <h1 ref={judul} tabIndex={-1}>Pesanan berhasil dikirim</h1>
+        <p className="of-sub">Tim kami menghubungi Anda dalam 1x24 jam untuk konfirmasi jadwal penjemputan.</p>
+        <section className="of-kartu"><h2>Detail pesanan</h2><dl className="of-dl">
+          {order.jumlah_pesanan > 1 && <SRow k="Jumlah PO" v={<span data-testid="ord-success-count">{order.jumlah_pesanan} PO terpisah (1 unit per PO)</span>} />}
+          <SRow k="Kode resi" v={<span className="of-mono" data-testid="ord-success-id">{resiText}</span>} />
+          <SRow k="Status" v={order.status} /><SRow k="Rute" v={`${strip(order.asal_kota)} → ${strip(order.tujuan_kota)}`} /><SRow k="Kontak" v={[order.customer_nama, order.customer_hp].filter(Boolean).join(", ")} />
+        </dl></section>
+        <section className="of-kartu" data-testid="ord-success-wa">
+          <p className="of-wa" role="status" style={waSalah ? { color: "var(--p-salah)" } : undefined} data-testid="ord-wa-status"><MessageCircle {...IK} />{waTeks}</p>
+          <div className="of-aksi">
+            <button type="button" className="p-btn" onClick={copyResi} data-testid="ord-copy-resi">{copied ? <Check {...IK} /> : <Copy {...IK} />}{copied ? "Tersalin" : "Salin kode resi"}</button>
+            <a className="p-btn" href={trackUrl} target="_blank" rel="noreferrer" data-testid="ord-open-track"><MapPin {...IK} />Buka pelacakan</a>
+            <button type="button" className="p-btn" onClick={resendWa} disabled={resending || !wa.wa_valid} data-testid="ord-resend-wa"><Send {...IK} />{resending ? "Mengirim…" : "Kirim ulang WhatsApp"}</button>
           </div>
-          <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 12 }}>
-            Nomor Resi: <b style={{ color: "#e6edf3" }} className="of-mono">{resiText}</b>
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="of-btn of-btn--secondary" onClick={copyResi} data-testid="ord-copy-resi" style={{ flex: "1 1 140px", justifyContent: "center" }}>
-              {copied ? "✓ Tersalin" : "📋 Salin Nomor Resi"}
-            </button>
-            <a className="of-btn of-btn--secondary" href={trackUrl} target="_blank" rel="noreferrer" data-testid="ord-open-track" style={{ flex: "1 1 140px", justifyContent: "center" }}>
-              📍 Buka Halaman Tracking
-            </a>
-            <button type="button" className="of-btn of-btn--primary" onClick={resendWa} disabled={resending || !wa.wa_valid} data-testid="ord-resend-wa" style={{ flex: "1 1 140px", justifyContent: "center" }}>
-              {resending ? "Mengirim…" : "🔁 Kirim Ulang WhatsApp"}
-            </button>
-          </div>
+        </section>
+        {onAddAnother && (<section className="of-kartu"><h2>Kirim kendaraan lain?</h2><p className="of-sub" style={{ margin: 0 }}>Rute {strip(prevData?.asal_kota)} → {strip(prevData?.tujuan_kota)} dan data pemesan masih tersimpan.</p>
+          <div className="of-aksi"><button type="button" className="p-btn" onClick={onAddAnother} data-testid="ord-success-lagi"><Plus {...IK} />Tambah ke rute yang sama</button></div></section>)}
+        <div className="of-aksi">
+          <a className="p-btn p-btn--u" href={`/status/${order.order_id}`} data-testid="ord-success-status">Cek status pesanan</a>
+          <a className="p-btn" href="?order=1" data-testid="ord-success-new">Pesanan baru, rute lain</a>
         </div>
-
-        {/* Tambah kendaraan lain — tujuan sama */}
-        {onAddAnother && (
-          <div style={{ background: "linear-gradient(135deg,#0f2d1f,#1a4a2a)", border: "1px solid #2ea043", borderRadius: 14, padding: "18px 20px", margin: "16px 0", textAlign: "left" }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: "#56d364", marginBottom: 4 }}>🚗 Kirim Kendaraan Lain?</div>
-            <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 12 }}>
-              Data pickup &amp; tujuan sudah tersimpan — tinggal isi data kendaraan berikutnya.
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-              {[
-                { ico: "📍", val: `${prevData?.asal_kota || "—"}` },
-                { ico: "🏁", val: `${prevData?.tujuan_kota || "—"}` },
-                { ico: "📅", val: `${prevData?.pickup_date || "—"} ${prevData?.pickup_time || ""}`.trim() },
-              ].map((item, i) => (
-                <span key={i} style={{ fontSize: 11, padding: "4px 10px", borderRadius: 8, background: "#0d1117", border: "1px solid #30363d", color: "#e6edf3" }}>
-                  {item.ico} {item.val}
-                </span>
-              ))}
-            </div>
-            <button onClick={onAddAnother} className="of-btn of-btn--primary" style={{ width: "100%", justifyContent: "center" }}>
-              <IcoPlus /> Tambah Kendaraan Lain ke Tujuan yang Sama
-            </button>
-          </div>
-        )}
-
-        <div className="of-success-actions">
-          <a className="of-btn of-btn--primary" href={`/status/${order.order_id}`} data-testid="ord-success-status">
-            Cek Status Pesanan <IcoArrow />
-          </a>
-          <a className="of-btn of-btn--ghost" href="?order=1" data-testid="ord-success-new">
-            Buat Pesanan Baru (Tujuan Berbeda)
-          </a>
-        </div>
-        <p className="of-success-meta">
-          Simpan ID pesanan untuk referensi. Hubungi <strong>0818 631 135</strong> untuk bantuan.
-        </p>
-      </div>
-    </div>
-  );
+        <p className="of-hint" style={{ marginTop: 18 }}>Butuh bantuan? Hubungi 0818 631 135.</p>
+      </main>
+    </div>);
 }
