@@ -1,6 +1,8 @@
 // Tampilan BASTK khusus HP driver (?driver=1): cek kendaraan dengan MENARIK ikon kerusakan ke panel,
 // catatan, lalu tanda tangan pakai jari. Semua state dipegang BASTKPage; komponen ini hanya tampilan.
 import { useRef, useState } from "react";
+import { IsiKelengkapan, RincianKerusakan } from "@/BastkRincian";
+import { tintaTanda } from "@/bastkModel";
 import { VEHICLE_TYPE_LIST, VehicleSketch, DAMAGE_CODES, getVehicleSketchRatio } from "@/VehicleSketches";
 
 const CATATAN_CHIPS = ["Tidak ada kekurangan", "Ada barang hilang: ", "Kaca / lampu ada yang retak", "Ban serep / dongkrak tidak ada"];
@@ -141,19 +143,19 @@ export default function BastkDriverView(p) {
               <div className="bkd-scroll" data-testid="bkd-scroll">
                 <div ref={areaRef} className="bk-sketch-area bkd-sketch" style={{ aspectRatio: getVehicleSketchRatio(p.vehicleType) }} onClick={tapSketch} role="application" data-testid="bk-sketch-area">
                   <VehicleSketch type={p.vehicleType} className="bk-sketch" color="#152238" strokeWidth={2.5} />
-                  {marks.map((m) => {
+                  {marks.map((m, i) => {
                     const code = DAMAGE_CODES.find((c) => c.code === m.code) || DAMAGE_CODES[0];
                     return (
                       <div key={m.id}>
                         <button
                           type="button"
                           className={`bk-mark${selMark === m.id ? " sel" : ""}${m.fase === "tujuan" ? " baru" : ""}`}
-                          style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: "#fff", borderColor: code.color }}
+                          style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: tintaTanda(m.code), borderColor: "#fff" }}
                           onPointerDown={(e) => mDown(e, m)} onPointerMove={mMove} onPointerUp={(e) => mUp(e, m)}
                           onPointerCancel={() => { markRef.current = null; }}
                           onClick={(e) => e.stopPropagation()}
                           data-testid={`bk-mark-${m.id}`}
-                        >{m.code}</button>
+                        >{i + 1}</button>
                         {selMark === m.id && (
                           <button type="button" className="bk-mark-del" style={{ left: `${m.x}%`, top: `${m.y}%` }}
                             onClick={(e) => { e.stopPropagation(); p.removeMark(m.id); setSelMark(null); }} data-testid={`bk-mark-del-${m.id}`}>✕</button>
@@ -168,10 +170,22 @@ export default function BastkDriverView(p) {
           ) : <div className="bkd-hint">Pilih tipe kendaraan dulu untuk menampilkan sketsa.</div>}
           <div className="bkd-count" data-testid="bkd-count">
             {hitung.length === 0 ? <span className="bkd-ok">✓ Tidak ada kerusakan ditandai</span> : hitung.map((c) => (
-              <span key={c.code} className="bk-code-pill" style={{ background: c.bg, color: c.color, borderColor: c.color }}><b>{c.code}</b> × {c.n}</span>
+              <span key={c.code} className="bk-code-pill" style={{ "--c": c.color, color: "inherit" }}><b>{c.label}</b>: {c.n}</span>
             ))}
           </div>
           {marks.some((m) => m.fase === "tujuan") && <div className="bk-fase-legend" data-testid="bk-fase-legend">Lingkaran putus-putus = kerusakan baru yang ditemukan saat tiba. Tanda polos = kondisi awal di asal.</div>}
+        </section>
+
+        {marks.length > 0 && (
+          <section className="bk-edit-card" data-testid="bkd-rincian">
+            <div className="bk-edit-head">Rincian kerusakan (boleh dikosongkan)</div>
+            <RincianKerusakan marks={marks} vehicleType={p.vehicleType} onUbah={p.ubahMark} />
+          </section>
+        )}
+        <section className="bk-edit-card" data-testid="bkd-lengkap">
+          <div className="bk-edit-head">Kelengkapan kendaraan</div>
+          <div className="bkd-hint">Centang yang <b>ada</b> di unit.</div>
+          <IsiKelengkapan value={p.kelengkapan} onChange={p.setKelengkapan} />
         </section>
 
         {/* 2. CATATAN */}
