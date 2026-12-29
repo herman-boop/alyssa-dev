@@ -46,7 +46,7 @@ import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contac
 import DokModal from "./DokModal";
 import { fakturHtml } from "./fakturHtml";
 import { kwitansiHtml } from "./kwitansiHtml";
-import { fakturDocx, fakturXlsx } from "./fakturOffice";
+import { fakturDocx, fakturXlsx, kwitansiDocx, kwitansiXlsx } from "./fakturOffice";
 import { dokUnduhXlsx, tgl as tglDok } from "./dokumen";
 import { modelRekapInvoice } from "./modelLaporan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
@@ -5705,6 +5705,9 @@ function InvoicePaymentModal({ rec, headers, onClose, onChanged, onPrint }) {
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => printKwitansi(rec.id, p.id, headers, { polos: true })} title="Kwitansi polos — tanpa TTD/stempel/materai, untuk tanda tangan basah" data-testid="invpay-kwitansi-polos">🧾 Polos</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await imageKwitansi(rec.id, p.id, headers); } catch (e) { setErr(e?.response?.data?.detail || e?.message || "Gagal membuat gambar kwitansi."); } finally { setBusy(false); } }} title="Kwitansi digital (gambar) lengkap dengan TTD, stempel, dan materai — kirim lewat WhatsApp atau simpan, tanpa cetak dan scan" data-testid="invpay-kwitansi-gambar">📱 Gambar</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await imageKwitansi(rec.id, p.id, headers, { polos: true }); } catch (e) { setErr(e?.response?.data?.detail || e?.message || "Gagal membuat gambar kwitansi."); } finally { setBusy(false); } }} title="Kwitansi digital polos (gambar) — tanpa TTD, stempel, dan materai" data-testid="invpay-kwitansi-gambar-polos">📱 Polos</button>
+                  {[["docx", "Word 365", FileText, false], ["docx", "Word polos", FileText, true], ["xlsx", "Excel 365", Table2, false], ["xlsx", "Excel polos", Table2, true]].map(([f, l, Ikon, polos]) => (
+                    <button key={l} className="adm-btn adm-btn-sm adm-btn-ghost" disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await officeKwitansi(rec.id, p.id, headers, f, { polos }); } catch (e) { setErr(e?.response?.data?.detail || e?.message || "Gagal membuat berkas kwitansi."); } finally { setBusy(false); } }} title={`Unduh kwitansi .${f} ${polos ? "tanpa" : "lengkap dengan"} TTD, stempel, dan meterai`} data-testid={`invpay-kwitansi-${f}${polos ? "-polos" : ""}`}><Ikon size={16} strokeWidth={1.75} aria-hidden="true" /> {l}</button>
+                  ))}
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => { setFpId(fpId === p.id ? null : p.id); setFpRute(""); }} title="Data siap salin untuk membuat faktur pajak (harga jual, PPN, uraian)" data-testid="invpay-fp">📋 Faktur Pajak</button>
                   <button className="adm-btn adm-btn-sm adm-btn-ghost" onClick={() => remove(p)} disabled={busy} title="Hapus (koreksi salah input)" data-testid="invpay-del">🗑️</button>
                   {fpId === p.id ? (() => {
@@ -6700,6 +6703,10 @@ async function previewInvoiceDoc(lines, withTax, extra) {
 }
 // Simpan sebagai gambar PNG resolusi tinggi (dirender langsung ≥2–3×, bukan screenshot diperbesar).
 // Return { noInvoice, hasil } — hasil: "dibagikan" | "diunduh" | "batal".
+function unduhBerkas(blob, nama, ext) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = `${String(nama).replace(/[^\w.-]+/g, "_")}.${ext}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 // format "docx" / "xlsx" = file Word / Excel (Microsoft 365), langsung diunduh; selain itu gambar PNG.
 async function imageInvoiceDoc(lines, withTax, extra, format) {
   lines = normInvoiceLines(lines);
@@ -6707,8 +6714,7 @@ async function imageInvoiceDoc(lines, withTax, extra, format) {
   if (format === "docx" || format === "xlsx") {
     const r = await buildInvoiceHtml(lines, withTax, extra, { office: true });
     const blob = await (format === "docx" ? fakturDocx : fakturXlsx)(r.data);
-    const url = URL.createObjectURL(blob), a = document.createElement("a");
-    a.href = url; a.download = `Faktur_${String(r.noInvoice).replace(/[^\w.-]+/g, "_")}.${format}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    unduhBerkas(blob, `Faktur_${r.noInvoice}`, format);
     return { noInvoice: r.noInvoice, hasil: "diunduh" };
   }
   const r = await buildInvoiceHtml(lines, withTax, extra, { forImage: true });
@@ -6912,7 +6918,7 @@ function uraianFakturPajak(d, jenisUnit, rute) {
    Dibuat dari catatan pembayaran di faktur. Nomor kwitansi tetap per pembayaran
    (cetak ulang = nomor sama). Sisa tagihan dihitung KUMULATIF sampai pembayaran
    ini, jadi cetak ulang kwitansi lama tetap konsisten walau ada pembayaran baru. */
-function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
+function dataKwitansi(rec, pay, kwNo, opt = {}) {
   const meta = rec.meta || {};
   const total = invTotalFromRec(rec).total;
   const sorted = [...(rec.payments || [])].sort((a, b) => (a.tanggal || "").localeCompare(b.tanggal || "") || (a.created_at || "").localeCompare(b.created_at || ""));
@@ -6945,8 +6951,9 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
     const a1 = alokasi(cum), a0 = alokasi(cum - amount);
     rinci = { rt: a1.rt - a0.rt, kJasa: a1.jasa - a0.jasa, kPpn: a1.ppn - a0.ppn, kPph: a1.pph - a0.pph, kPremi: a1.premi - a0.premi, kLebih: a1.lebih - a0.lebih, pecahan: a0.rt > 0 || a1.rt < 1 };
   }
-  return kwitansiHtml({ kwNo, pay, customer, noInv, poPel, untuk, keterangan: pay.catatan || ketOtomatis, amount, total, cum, sisa, rinci, tt, meta, stempel, opt });
+  return { kwNo, pay, customer, noInv, poPel, untuk, keterangan: pay.catatan || ketOtomatis, amount, total, cum, sisa, rinci, tt, meta, stempel, opt };
 }
+const buildKwitansiHtml = (rec, pay, kwNo, opt) => kwitansiHtml(dataKwitansi(rec, pay, kwNo, opt));
 
 /* Kwitansi digital: gambar PNG (lengkap dengan TTD, stempel, materai) untuk dibagikan lewat WhatsApp atau disimpan,
    tanpa cetak lalu scan. */
@@ -6959,6 +6966,15 @@ async function imageKwitansi(recId, payId, headers, opt = {}) {
   const blob = await htmlKePng(html, 766, ".doc-sheet");
   if (!blob) throw new Error("gambar kosong");
   return bagikanPng(blob, opt.polos ? `${nk.no_kwitansi}_polos` : nk.no_kwitansi, `Kwitansi ${nk.no_kwitansi}`);
+}
+
+/* Kwitansi Word / Excel (Microsoft 365), langsung diunduh. Nomor kwitansi sama dengan hasil cetaknya. */
+async function officeKwitansi(recId, payId, headers, format, opt = {}) {
+  const { data: rec } = await axios.get(`${API}/admin/doc-history/${recId}`, { headers });
+  const pay = (rec.payments || []).find((p) => p.id === payId);
+  if (!pay) throw new Error("Pembayaran tidak ditemukan");
+  const { data: nk } = await axios.post(`${API}/admin/doc-history/${recId}/payments/${payId}/kwitansi-no`, {}, { headers });
+  unduhBerkas(await (format === "docx" ? kwitansiDocx : kwitansiXlsx)(dataKwitansi(rec, pay, nk.no_kwitansi, opt)), `Kwitansi_${nk.no_kwitansi}${opt.polos ? "_polos" : ""}`, format);
 }
 
 async function printKwitansi(recId, payId, headers, opt = {}) {

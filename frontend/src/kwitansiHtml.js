@@ -27,7 +27,7 @@ ${kopDokumen("KWITANSI")}
 <div class="rk${rinci ? "" : " satu"}">${rincian}<div><h2>Posisi tagihan</h2>
 ${baris("Total Tagihan Faktur", rp(total))}${baris("Total Diterima (sampai kwitansi ini)", rp(cum))}${baris(sisa < 0 ? "Kelebihan Bayar" : "Sisa Tagihan", rp(Math.abs(sisa)), sisa > 0 ? "ss" : "ss ok")}</div></div>
 <div class="bw"><div style="align-self:start"><div class="nt">Kwitansi ini merupakan bukti penerimaan pembayaran atas faktur tersebut di atas.</div><div class="st${sisa <= 0 ? " ok" : ""}">${sisa <= 0 ? "LUNAS" : "PEMBAYARAN SEBAGIAN"}</div>
-${amount > 5000000 && !stempel ? `<div><div class="mr"><b>Meterai Rp10.000</b><span>(nominal di atas Rp5 juta)</span></div></div>` : ""}</div>
+${amount > 5000000 && !stempel && !opt.polos ? `<div><div class="mr"><b>Meterai Rp10.000</b><span>(nominal di atas Rp5 juta)</span></div></div>` : ""}</div>
 ${tandaTangan(meta, stempel)}</div>
 ${kakiDokumen(kwNo)}
 </div>${skripCetak(opt)}</body></html>`;
