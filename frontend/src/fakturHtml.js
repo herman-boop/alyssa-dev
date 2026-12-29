@@ -10,6 +10,7 @@ export const tgl = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(i
 const POLOS = "Jasa Pengiriman";
 
 export const poBaris = (l) => String(l.customer_po_number ?? l.po ?? "").trim();
+export const adaPo = (lines) => lines.some(poBaris);   // tanpa PO: kolom No. PO tidak dicetak, jadi Keterangan cukup satu baris
 /* Kerapatan 0 (lega) sampai 3 (paling rapat). 10 unit + riwayat pembayaran harus muat 1 halaman A4. */
 export const kerapatan = (n, bayar, asuransi) => (n >= 13 || (n >= 8 && bayar && asuransi) ? 3 : n >= 6 || (bayar && n >= 4) ? 2 : n >= 4 || bayar ? 1 : 0);
 /* No. PO di header: kalau banyak dan semuanya sudah tercetak per baris di tabel, cukup jumlahnya. PO yang tidak ada di tabel tetap ditulis lengkap. */
@@ -75,6 +76,7 @@ export function fakturHtml(d) {
   const baris = (k, v, c = "") => `<div class="rw ${c}"><span>${k}</span><span>${v}</span></div>`;
   const rp = (v) => `Rp ${uang(v)}`;
   const kolom = (a) => `<colgroup>${a.map((w) => (w ? `<col style="width:${w}px">` : "<col>")).join("")}</colgroup>`;
+  const po = adaPo(lines);
   const poAtas = poHeader(noPo, lines), poTeks = patah(poAtas) || "-";
   const css = cssDokumen(lv, opt), skrip = skripCetak(opt);
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=${opt.forImage ? 766 : 756}"><title>${esc(noInvoice)}</title><style>${css}</style></head><body>
@@ -83,8 +85,8 @@ ${opt.preview ? `<div class="pv-bar"><span>Pratinjau. Nomor faktur diberikan saa
 ${kopDokumen("FAKTUR / INVOICE")}
 <div class="dua"><div><div class="lb">DITAGIHKAN KEPADA</div><div class="nm">${esc(extra.customer_nama) || "-"}</div></div>
 <table class="mt"><tr><td>Faktur #</td><td>${esc(noInvoice)}</td></tr><tr><td>Tanggal</td><td>${tgl(d.tanggal)}</td></tr><tr><td>Jatuh Tempo</td><td>${tgl(extra.jatuhTempo)}</td></tr><tr><td>No. PO Customer</td><td${poAtas.length > 60 ? ` class="kc"` : ""}>${poTeks}</td></tr></table></div>
-<table class="it">${kolom(asuransi ? [28, lv > 1 ? 98 : 88, 0, 32, 96, 100, 96] : lv > 1 ? [32, 150, 0, 36, 118, 108] : [32, 112, 0, 40, 134, 120])}<thead><tr><th class="c">No</th><th>No. PO</th><th>Keterangan</th><th class="c">Qty</th><th class="r">Harga Satuan (Rp)</th>${asuransi ? `<th class="r">Premi Asuransi (Rp)</th>` : ""}<th class="r">Jumlah (Rp)</th></tr></thead><tbody>
-${lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td>${patah(poBaris(l)) || "-"}</td><td>${isiKet(l)}</td><td class="c">${l.qty || 1}</td><td class="r">${uang(l.harga)}</td>${asuransi ? `<td class="r">${premiOf(l) > 0 ? `${uang(premiOf(l))}<div class="kc">Pertanggungan ${uang(l.ins_nilai)}</div>` : "-"}</td>` : ""}<td class="r k">${uang((l.harga || 0) * (l.qty || 1))}</td></tr>`).join("")}
+<table class="it">${kolom((asuransi ? [28, lv > 1 ? 98 : 88, 0, 32, 96, 100, 96] : lv > 1 ? [32, 150, 0, 36, 118, 108] : po ? [32, 112, 0, 40, 134, 120] : [32, 112, 0, 36, 128, 108]).filter((_, i) => po || i !== 1))}<thead><tr><th class="c">No</th>${po ? "<th>No. PO</th>" : ""}<th>Keterangan</th><th class="c">Qty</th><th class="r">Harga Satuan (Rp)</th>${asuransi ? `<th class="r">Premi Asuransi (Rp)</th>` : ""}<th class="r">Jumlah (Rp)</th></tr></thead><tbody>
+${lines.map((l, i) => `<tr><td class="c">${i + 1}</td>${po ? `<td>${patah(poBaris(l)) || "-"}</td>` : ""}<td>${isiKet(l)}</td><td class="c">${l.qty || 1}</td><td class="r">${uang(l.harga)}</td>${asuransi ? `<td class="r">${premiOf(l) > 0 ? `${uang(premiOf(l))}<div class="kc">Pertanggungan ${uang(l.ins_nilai)}</div>` : "-"}</td>` : ""}<td class="r k">${uang((l.harga || 0) * (l.qty || 1))}</td></tr>`).join("")}
 </tbody></table>
 <div class="sm"><div class="ct">
 ${pesan.length ? `<div><b>Pesan:</b><ul>${pesan.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
