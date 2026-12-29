@@ -160,6 +160,20 @@ export function modelBayarSupplier(items, { dari = "", sampai = "", cari = "" } 
     rekap: [["Total pembayaran", T, { utama: true }]], catatan: ["Pembayaran yang dicatat manual per unit. Alokasi dari Rekon Bank ada di Ringkasan Supplier masing-masing."], berkas: "Pembayaran_Supplier" };
 }
 
+/* Rekap Pembelian: dikelompokkan per nomor pembelian, 1 unit = 1 baris. items = jawaban /admin/pembelian */
+export function modelPembelian(items, { status = "semua", dari = "", sampai = "" } = {}) {
+  const hit = { semua: items.length, belum: items.filter((x) => x.status !== "lunas").length, lunas: items.filter((x) => x.status === "lunas").length };
+  const xs = (status === "semua" ? items : items.filter((x) => (x.status === "lunas") === (status === "lunas"))).slice().sort((a, b) => `${a.supplier_nama}${a.tanggal}${a.no_faktur}`.localeCompare(`${b.supplier_nama}${b.tanggal}${b.no_faktur}`));
+  const sup = [...new Set(xs.map((x) => x.supplier_nama))], satu = sup.length === 1; let no = 0;
+  const baris = xs.flatMap((x) => [{ g: [x.no_faktur || `Belum bernomor (${x.nama})`, satu ? "" : x.supplier_nama, tgl(x.tanggal), x.no_invoice_supplier ? `invoice ${x.no_invoice_supplier}` : ""].filter(Boolean).join(", "), k: `${x.units.length} unit` },
+    ...x.units.map((u) => { no += 1; return { s: [no, u.nopol, [u.vehicle_type, u.catatan].filter(Boolean).join(", "), u.no_rangka, ruteTeks(u.asal_kota, u.tujuan_kota), u.total, u.dibayar, u.sisa, u.total > 0 && u.sisa <= 0 ? "LUNAS" : u.dibayar > 0 ? "SEBAGIAN" : "BELUM LUNAS"] }; }),
+    ...(xs.length > 1 ? [{ sub: ["", "Subtotal", "", "", "", x.total, x.dibayar, x.sisa, ""] }] : [])]);
+  const T = jml(xs, (x) => x.total), B = jml(xs, (x) => x.dibayar), S = jml(xs, (x) => x.sisa);
+  return { judul: "Rekap Pembelian", periode: rentang(dari, sampai), entitas: getEntity(), pihak: satu ? { label: "Supplier", nama: sup[0] } : null, meta: [["Jumlah Nomor", `${xs.length}`], ["Jumlah Unit", `${no}`]], filter: FILTER_STATUS[status], hit, n: xs.length,
+    bagian: [{ judul: "Rincian per nomor pembelian", kolom: [NO, ...UNIT, { t: "No. Rangka", j: "teks", l: 2.7 }, { t: "Rute", j: "teks", l: 3 }, ...TAGIH], baris, total: ["", "Total", "", "", "", T, B, S, ""], kosong: "Tidak ada pembelian." }],
+    rekap: [["Total pembelian", T], ["Sudah dibayar", B], ["Sisa", S, { utama: true, warna: S > 0 ? "merah" : "hijau" }]], berkas: `Rekap_Pembelian${satu ? `_${amanBerkas(sup[0])}` : ""}${akhiranStatus(status)}` };
+}
+
 /* kol: [{ key, lbl }] kolom harga. internal = memuat HPP dan semua segmen; jangan dikirim ke pelanggan. */
 export function modelHarga(rows, { judul, kol, internal, pelanggan }) {
   return { judul, entitas: getEntity(), pihak: pelanggan ? { label: "Pelanggan", nama: pelanggan } : null, meta: [["Jumlah Rute", `${rows.length}`]], n: rows.length,

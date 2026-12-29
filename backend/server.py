@@ -51,6 +51,7 @@ import rekon_dup  # sidik transaksi bank + deteksi kemungkinan ganda (Perlu Veri
 import supplier_faktur  # pisah unit ke faktur (projek) baru — logika murni
 import hashlib
 import riwayat_clear  # clear/arsip Riwayat Pembayaran Supplier — aditif, tanpa delete
+import pembelian  # pembelian supplier per nomor (1 simpan = 1 nomor FP)
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
@@ -8267,7 +8268,8 @@ def _get_or_create_active_project(doc: dict):
     paling baru dibikin -- unit baru otomatis masuk ke situ. Kalau semua
     projek udah closed (atau belum ada sama sekali), auto-bikin projek baru."""
     projects = list(doc.get("projects") or [])
-    open_projects = [p for p in projects if p.get("status") == "open"]
+    # Pembelian per nomor isinya tetap: unit lepas tidak boleh nyasar ke nomor itu.
+    open_projects = [p for p in projects if p.get("status") == "open" and p.get("jenis") != pembelian.JENIS]
     if open_projects:
         return open_projects[-1]["id"], projects
     new_proj = {
@@ -8521,7 +8523,7 @@ async def parse_supplier_invoice(supplier_id: str, file: UploadFile = File(...))
     lain = await _import_dupe_other_suppliers(rows, supplier_id)
     for i, row in enumerate(rows):
         row["duplikat_supplier_lain"] = lain.get(i, [])
-    sudah = next((e for e in (sup.get("import_riwayat") or []) if e.get("status") == "berhasil" and (e.get("sumber") or {}).get("sha256") == src_info["sha256"]), None)
+    sudah = next((e for e in (sup.get("import_riwayat") or []) if e.get("status") == "berhasil" and src_info["sha256"] in SI.sha_impor(e)), None)
     return {"rows": rows, "no_invoice": str(res.get("no_invoice") or "").strip(),
             "tanggal_invoice": str(res.get("tanggal_invoice") or "").strip()[:10],
             "total_invoice": _int(res.get("total_invoice")), "sumber": src_info,
@@ -8605,7 +8607,10 @@ async def import_supplier_invoice(
     po_matches = {i: SI.match_po(r, pairs) for i, r in enumerate(norm)}
     projects = list(doc.get("projects") or [])
     pid = body.get("project_id") if body.get("project_id") and any(p.get("id") == body.get("project_id") for p in projects) else None
-    if not pid:
+    nomor_baru = bool(body.get("nomor_baru")) and not pid     # 1 simpan = 1 nomor pembelian sendiri (tidak menyatu dengan yang lama)
+    if nomor_baru:
+        pid = _gen_supplier_id()
+    elif not pid:
         pid, projects = _get_or_create_active_project(doc)
     try:
         plan = SI.build_plan(supplier_id, doc, body, today=today, now_iso=now, by=oleh, new_id=_gen_supplier_id,
@@ -8618,7 +8623,13 @@ async def import_supplier_invoice(
     if ent:
         return {"ok": True, "sudah_diimpor": True, **_import_summary(ent)}
     upd = {"$push": {"jobs": {"$each": plan["jobs"]}, "import_riwayat": plan["entry"]}, "$inc": {"jobs_ver": 1}}
-    if projects != (doc.get("projects") or []):
+    if nomor_baru:           # nomor dibuat setelah semua unit lolos validasi, jadi impor yang ditolak tidak membuang nomor
+        no = await _gen_no_faktur(db, supplier_id, projects)
+        proj, _ = pembelian.susun([], {**body, "key": plan["key"]}, new_id=lambda: pid, no_faktur=no, entity_id="", now_iso=now,
+                                  tgl=pembelian.tanggal(body.get("tanggal_invoice")) or today)
+        upd["$push"]["projects"] = proj
+        plan["entry"].update({"no_faktur": no, "project_id": pid})
+    elif projects != (doc.get("projects") or []):
         upd["$set"] = {"projects": projects}
     try:
         res = await db.supplier_profiles.update_one({"id": supplier_id, "import_riwayat.key": {"$ne": plan["key"]}}, upd)
@@ -8641,7 +8652,7 @@ async def import_supplier_invoice(
 
 
 def _import_summary(e: dict) -> dict:
-    return {"batch_no": e.get("batch_no"), "jumlah_unit": e.get("jumlah_unit"), "total": e.get("total"), "key": e.get("key"),
+    return {"no_faktur": e.get("no_faktur") or "", "project_id": e.get("project_id") or "", "batch_no": e.get("batch_no"), "jumlah_unit": e.get("jumlah_unit"), "total": e.get("total"), "key": e.get("key"),
             "job_ids": [x.get("job_id") for x in (e.get("unit") or [])], "pencocokan": e.get("pencocokan") or {},
             "perlu_konfirmasi": e.get("perlu_konfirmasi") or 0, "at": e.get("at"), "oleh": e.get("oleh")}
 
@@ -8729,6 +8740,19 @@ async def import_riwayat_supplier(supplier_id: str):
     return {"riwayat": list(reversed(doc.get("import_riwayat") or [])), "gagal": list(reversed(doc.get("import_gagal") or []))}
 
 
+async def _pastikan_kontak_supplier(nama: str, no_hp: str = "") -> None:
+    """Supplier baru otomatis masuk Kontak. Kontak yang sudah ada tidak diubah; gagal di sini tidak menggagalkan penyimpanan supplier."""
+    try:
+        k = _norm_contact_name(nama)
+        async for c in db.contacts.find({"jenis": "supplier"}, {"_id": 0, "nama": 1}):
+            if _norm_contact_name(c.get("nama")) == k:
+                return
+        await db.contacts.insert_one({"id": "CT-" + uuid.uuid4().hex[:10], **_contact_doc(ContactBody(nama=nama, jenis="supplier", no_hp=no_hp or "")),
+                                      "created_at": datetime.now(timezone.utc).isoformat()})
+    except Exception as e:
+        logger.warning("kontak supplier otomatis gagal: %s", e)
+
+
 @api_router.post("/admin/suppliers", dependencies=[Depends(require_admin_pin)])
 async def create_supplier(body: SupplierCreateBody):
     """Create supplier baru, atau return yang udah ada (case-insensitive by nama)."""
@@ -8742,6 +8766,7 @@ async def create_supplier(body: SupplierCreateBody):
     )
     if existing:
         return existing
+    await _pastikan_kontak_supplier(nama, body.no_hp)
     now = datetime.utcnow().isoformat()
     doc = {
         "id": _gen_supplier_id(),
@@ -9210,6 +9235,43 @@ async def add_supplier_job(supplier_id: str, body: SupplierJobBody):
     if res.matched_count == 0:
         raise HTTPException(404, "Supplier tidak ditemukan")
     return _supplier_job_totals(job)
+
+
+@api_router.post("/admin/suppliers/{supplier_id}/pembelian", dependencies=[Depends(require_admin_pin)])
+@_jobs_retry()
+async def simpan_pembelian(supplier_id: str, body: Dict[str, Any] = Body(...)):
+    """Simpan 1 pembelian berisi banyak unit sekaligus -> 1 nomor pembelian (FP...). Satu tulisan atomik: semua unit masuk atau
+    tidak sama sekali. `key` yang sama (tombol tertekan dua kali / jaringan putus) mengembalikan pembelian yang sudah tersimpan."""
+    baris, err = pembelian.bersihkan(body.get("items"))
+    if err:
+        raise HTTPException(400, "; ".join(err[:5]))
+    key = str(body.get("key") or "").strip()[:80]
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Supplier tidak ditemukan")
+    lama = next((p for p in (doc.get("projects") or []) if key and p.get("key") == key), None)
+    if lama:
+        js = [j for j in (doc.get("jobs") or []) if j.get("project_id") == lama["id"]]
+        return {"ok": True, "sudah_ada": True, "project_id": lama["id"], "no_faktur": lama.get("no_faktur"), "job_ids": [j["id"] for j in js],
+                "jumlah_unit": len(js), "total": sum(_supplier_job_totals(j)["net_transfer"] for j in js)}
+    doc = await _ensure_supplier_projects(doc)
+    projects = list(doc.get("projects") or [])
+    no = await _gen_no_faktur(db, supplier_id, projects)
+    proj, baru = pembelian.susun(baris, body, new_id=_gen_supplier_id, no_faktur=no, tgl=pembelian.tanggal(body.get("tanggal")) or today_wib(),
+                                 entity_id=_norm_doc_entity(body.get("entity_id")), now_iso=datetime.utcnow().isoformat())
+    await _jobs_commit(supplier_id, doc.get("jobs_ver"), {"jobs": list(doc.get("jobs") or []) + baru, "projects": projects + [proj]})
+    return {"ok": True, "sudah_ada": False, "project_id": proj["id"], "no_faktur": no, "job_ids": [j["id"] for j in baru],
+            "jumlah_unit": len(baru), "total": sum(_supplier_job_totals(j)["net_transfer"] for j in baru)}
+
+
+@api_router.get("/admin/pembelian", dependencies=[Depends(require_admin_pin)])
+async def laporan_pembelian():
+    """Laporan Pembelian: semua nomor pembelian dari semua supplier aktif, terbaru dulu. Hanya baca."""
+    items = []
+    async for doc in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0}):
+        items += pembelian.daftar(doc, _sup_view(doc)[0])
+    items.sort(key=lambda x: (x["tanggal"], x["no_faktur"]), reverse=True)
+    return {"items": items}
 
 
 @api_router.patch("/admin/suppliers/{supplier_id}/jobs/{job_id}/entity", dependencies=[Depends(require_admin_pin)])
