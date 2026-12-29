@@ -4,11 +4,16 @@ import { QRCodeSVG } from "qrcode.react";
 import "@/App.css";
 import "@/Driver.css";
 import "@/BASTK.css";
-import { VEHICLE_TYPE_LIST, VehicleSketch, DAMAGE_CODES, getVehicleSketchRatio } from "@/VehicleSketches";
+import { VEHICLE_TYPE_LIST, VehicleSketch, DAMAGE_CODES, getVehicleSketchRatio, getVehicleViews } from "@/VehicleSketches";
 import BastkDriverView from "@/BastkDriverView";
+import { IsiKelengkapan, RincianKerusakan } from "@/BastkRincian";
+import { KAKI, SYARAT, modelBastk, tintaTanda } from "@/bastkModel";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+
+// Huruf dokumen dari server sendiri (berkas statis), jadi PDF sama di semua perangkat.
+const HURUF = [[400, "Regular"], [700, "Bold"]].map(([w, f]) => `@font-face{font-family:"Inter BASTK";src:url("/fonts/Inter-${f}.ttf") format("truetype");font-weight:${w}}`).join("");
 
 function pad(n) { return String(n).padStart(2, "0"); }
 function fmtDateID(iso) {
@@ -120,6 +125,7 @@ export default function BASTKPage() {
   const [sigCustomer, setSigCustomer] = useState("");
   const [sigPenyerah, setSigPenyerah] = useState("");
   const [catatan, setCatatan] = useState("");
+  const [kelengkapan, setKelengkapan] = useState([]);   // kunci yang dicentang, lihat KELENGKAPAN di bastkModel.js
 
   const [saving, setSaving] = useState(false);
   const [gen, setGen] = useState(false);
@@ -150,6 +156,7 @@ export default function BASTKPage() {
         setSigPenyerah(sigs.penyerah || "");
         setAsalSudahTTD(!!sigs.penyerah);
         setCatatan(r.data.bastk_catatan || "");
+        setKelengkapan(Array.isArray(r.data.kelengkapan) ? r.data.kelengkapan : []);
       } catch (e) { setError("Data trip tidak ditemukan."); }
       finally { setLoading(false); }
     })();
@@ -171,6 +178,7 @@ export default function BASTKPage() {
     setMarks((prev) => [...prev, { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), code, x, y, note: "", ...(fase === "tujuan" ? { fase } : {}) }]);
   };
   const moveMarkTo = (id, x, y) => setMarks((prev) => prev.map((m) => (m.id === id ? { ...m, x, y } : m)));
+  const ubahMark = (id, isi) => setMarks((prev) => prev.map((m) => (m.id === id ? { ...m, ...isi } : m)));
   const removeMark = (id) => { setMarks((prev) => prev.filter((m) => m.id !== id)); setSelMark(null); };
   // Geser tanda dengan jari / mouse (pointer events). Tap tanpa geser = pilih tanda (muncul ✕ hapus).
   const markDown = (e, m) => {
@@ -205,6 +213,7 @@ export default function BASTKPage() {
         customer_data: customer,
         signatures: { driver: sigDriver, customer: sigCustomer, penyerah: sigPenyerah },
         catatan,
+        kelengkapan,
       };
       const r = await axios.post(`${API}/trips/${tripId}/bastk`, body);
       setData(r.data);
@@ -315,12 +324,26 @@ export default function BASTKPage() {
     const d = new Date(); const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, "0");
     return `BASTK/${y}${m}/${tail}`;
   })();
-  const trackUrl = `${window.location.origin}/?track=${encodeURIComponent(data.trip_id || "")}`;
 
   // HP yang boleh tampil di dokumen: hanya dari tab Asal/Tujuan; nomor yang sama dengan HP pemesan (tab terakhir) dianggap salinan otomatis dan disembunyikan.
   const _hpOk = (v) => { const x = String(v || "").trim(); return x && x !== String(customer.hp || "").trim() ? x : ""; };
   const hpAsal = _hpOk(customer.penyerah_hp);
   const hpTujuan = _hpOk(customer.penerima_hp);
+
+  const dok = modelBastk({ data, customer, vehicleType, marks, kelengkapan, catatan, bastkNo, tanggal: todayStr, hpAsal, hpTujuan, asal: window.location.origin });
+  const tampak = getVehicleViews(vehicleType);
+  const ttdGambar = [sigPenyerah, sigDriver, sigCustomer];
+
+  const unduhWord = async () => {
+    setGen(true);
+    try {
+      await saveBASTK();
+      const { bastkDocx } = await import("@/bastkOffice");
+      const blob = await bastkDocx(dok, { area: sketchAreaRef.current, qr: document.querySelector(".bd-qr svg"), tampak, tandaTangan: ttdGambar });
+      const url = window.URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = url; a.download = `${bastkNo.replace(/\//g, "-")}.docx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => window.URL.revokeObjectURL(url), 4000);
+    } catch (e) { showToast("Gagal membuat Word: " + (e && e.message), "err"); } finally { setGen(false); }
+  };
 
   if (driverMode.pilih) {
     const unit = [data?.nopol, data?.tipe_kendaraan || vehicleType].filter(Boolean).join(" · ");
@@ -356,7 +379,7 @@ export default function BASTKPage() {
         data={data} tahap={driverMode.tahap} SignaturePad={SignaturePad}
         vehicleType={vehicleType} setVehicleType={setVehicleType} customerNama={customer.penerima_nama || customer.nama}
         marks={marks} addMarkAt={addMarkAt} moveMarkTo={moveMarkTo} removeMark={removeMark}
-        catatan={catatan} setCatatan={setCatatan}
+        catatan={catatan} setCatatan={setCatatan} kelengkapan={kelengkapan} setKelengkapan={setKelengkapan} ubahMark={ubahMark}
         sigPenyerah={sigPenyerah} setSigPenyerah={setSigPenyerah} sigCustomer={sigCustomer} setSigCustomer={setSigCustomer} sigDriver={sigDriver} setSigDriver={setSigDriver}
         asalSudahTTD={asalSudahTTD} saving={saving} finalizing={finalizing} finalDone={finalDone} doneMode={doneMode}
         onSimpanAwal={simpanAwal} onFinalize={finalizeDigital} onKembali={kembaliKeDriver} toast={toast}
@@ -382,6 +405,7 @@ export default function BASTKPage() {
           <button className="bk-btn bk-btn-ghost" onClick={saveBASTK} disabled={saving} data-testid="btn-save-bastk">
             {saving ? "Simpan..." : "Simpan"}
           </button>
+          <button className="bk-btn bk-btn-ghost" onClick={unduhWord} disabled={gen} data-testid="btn-word-bastk">Word 365</button>
           <button className="bk-btn bk-btn-gold" onClick={printBASTK} disabled={gen} data-testid="btn-download-bastk">
             {gen ? "Menyiapkan..." : "Cetak / Simpan PDF"}
           </button>
@@ -390,80 +414,40 @@ export default function BASTKPage() {
 
       {/* PRINT AREA — yang tampil saat Cetak/Simpan PDF (window.print) */}
       <div className="bk-print" data-testid="bk-print">
-        {/* HEADER */}
-        <div className="bk-header">
-          <div className="bk-header-left">
-            <div className="bk-logo-box">
-              <img src="/logo.png" alt="PT Alyssa Auto Logistik" width={58} height={58} style={{ objectFit: "contain" }} />
-            </div>
+        <style>{HURUF}</style>
+        <header className="bd-kop">
+          <div className="bd-merek">
+            <img src="/logo.png" alt="Logo PT. Alyssa Auto Logistik" width={64} height={64} />
             <div>
-              <div className="bk-brand-name">PT. ALYSSA AUTO LOGISTIK</div>
-              <div className="bk-brand-tag">Berita Acara Serah Terima Kendaraan</div>
-              <div className="bk-brand-meta">alyssalogistik.co.id, 0818 631 135</div>
+              <div className="bd-pt">PT. ALYSSA AUTO LOGISTIK</div>
+              <div>Spesialis Pengiriman Kendaraan</div>
+              <div className="bd-abu">alyssalogistik.co.id &nbsp;|&nbsp; 0818 631 135</div>
             </div>
           </div>
-          <div className="bk-header-right">
-            <div className="bk-doc-no">No. BASTK</div>
-            <div className="bk-doc-no-val" data-testid="bk-doc-no">{bastkNo}</div>
-            <div className="bk-doc-trip-id">Trip: <span className="bk-mono">{(data.trip_id || "").slice(0, 24)}</span></div>
-            <div>Tanggal: <span className="bk-doc-date">{todayStr}</span></div>
-          </div>
+          <dl className="bd-meta">
+            <dt>No. BASTK</dt><dd data-testid="bk-doc-no">{dok.no}</dd>
+            <dt>Tanggal</dt><dd>{dok.tanggal}</dd>
+            <dt>Trip ID</dt><dd>{dok.trip}</dd>
+          </dl>
+        </header>
+        <div className="bd-garis" />
+        <h1 className="bd-judul">BERITA ACARA SERAH TERIMA KENDARAAN</h1>
+        <div className="bd-sub">VEHICLE HANDOVER REPORT</div>
+
+        <div className="bd-unit">
+          <div className="bd-nopol">{dok.nopol}</div>
+          <div><div className="bd-tipe">{dok.tipe}</div><div>{dok.rute}</div></div>
         </div>
+        <div className="bd-spek">{dok.spek.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div>
+        {/* HP hanya dari tab Asal / Tujuan. HP pemesan tidak ikut dicetak (cegah pelanggan dilobi langsung). */}
+        <div className="bd-pihak">{dok.pihak.map(([k, n, al, hp]) => <div key={k}><span className="bd-lbl">{k}</span><b>{n}</b><div className="bd-alamat">{al}</div>{hp && <div>HP {hp}</div>}</div>)}</div>
 
-        {/* DATA KENDARAAN — full width, 4 kolom biar hemat tinggi */}
-        <section className="bk-panel">
-          <div className="bk-panel-head">Data kendaraan</div>
-          <div className="bk-kv-grid">
-            <div className="bk-kv"><span className="k">No. Polisi</span><span className="v bk-mono">{data.nopol || "-"}</span></div>
-            <div className="bk-kv"><span className="k">Tipe</span><span className="v">{vehicleType || data.tipe_kendaraan || "-"}</span></div>
-            <div className="bk-kv"><span className="k">No. Rangka</span><span className="v bk-mono">{data.no_rangka || "-"}</span></div>
-            <div className="bk-kv"><span className="k">Warna</span><span className="v">{customer.warna || "-"}</span></div>
-            <div className="bk-kv"><span className="k">Tahun</span><span className="v">{customer.tahun || "-"}</span></div>
-            <div className="bk-kv"><span className="k">Kilometer</span><span className="v">{customer.km || "-"}</span></div>
-            <div className="bk-kv"><span className="k">Kondisi</span><span className="v">{customer.kondisi || "-"}</span></div>
-            <div className="bk-kv"><span className="k">PIC</span><span className="v">{customer.pic || "-"}</span></div>
-            <div className="bk-kv bk-kv-full"><span className="k">Rute</span><span className="v">{data.route || "-"}</span></div>
-          </div>
-        </section>
-
-        {/* PELANGGAN — satu tabel gabungan (Menyerahkan + Menerima berdampingan) */}
-        <section className="bk-panel">
-          <div className="bk-panel-head">Serah terima pelanggan</div>
-          <table className="bk-table bk-table-split">
-            <thead>
-              <tr>
-                <th></th>
-                <th>Menyerahkan</th>
-                <th>Menerima</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><th>Nama</th><td>{customer.penyerah_nama || "-"}</td><td>{customer.penerima_nama || "-"}</td></tr>
-              {/* No. HP: hanya yang diisi di tab Asal (Menyerahkan) / Tujuan (Menerima), dan hanya kalau ada. HP pemesan (tab terakhir) tidak ikut dicetak
-                  (cegah pelanggan dilobi langsung). Data lama yang terlanjur menyalin HP pemesan juga disembunyikan. */}
-              {(hpAsal || hpTujuan) && <tr><th>No. HP</th><td>{hpAsal || "-"}</td><td>{hpTujuan || "-"}</td></tr>}
-              <tr><th>Alamat</th><td className="bk-wrap">{customer.penyerah_alamat || "-"}</td><td className="bk-wrap">{customer.penerima_alamat || "-"}</td></tr>
-            </tbody>
-          </table>
-        </section>
-
-        {/* SKETSA + DAMAGE CHECKLIST */}
-        <section className="bk-panel">
-          <div className="bk-panel-head">Sketsa kendaraan dan catatan kerusakan</div>
-          <div className="bk-sketch-meta">
-            <div className="bk-sketch-meta-item"><b>Tipe:</b> {vehicleType || "-"}</div>
-            <div className="bk-sketch-meta-item"><b>Total tanda:</b> {marks.length}</div>
-            <div className="bk-codes-row">
-              {DAMAGE_CODES.map((c) => (
-                <span key={c.code} className="bk-code-pill" style={{ "--c": c.color }}>
-                  <b>{c.code}</b> {c.label}
-                </span>
-              ))}
-            </div>
-          </div>
+        <section className="bd-cek">
+          <h2>PEMERIKSAAN KONDISI KENDARAAN</h2>
+          <div className="bd-info"><span>Tipe: {dok.tipe} &nbsp;|&nbsp; Total Temuan: {dok.temuan.length}</span><span className="bd-legenda">{dok.legenda.map((l) => <span key={l.teks}><i style={{ background: l.warna }} />{l.teks}</span>)}</span></div>
           <div
             ref={sketchAreaRef}
-            className="bk-sketch-area"
+            className={`bk-sketch-area${vehicleType ? "" : " kosong"}`}
             style={{ aspectRatio: getVehicleSketchRatio(vehicleType) }}
             onClick={addMark}
             role="application"
@@ -474,14 +458,14 @@ export default function BASTKPage() {
             ) : (
               <div className="bk-sketch-placeholder">Pilih tipe kendaraan di bawah untuk menampilkan sketsa</div>
             )}
-            {marks.map((m) => {
+            {marks.map((m, i) => {
               const code = DAMAGE_CODES.find((c) => c.code === m.code) || DAMAGE_CODES[0];
               return (
                 <Fragment key={m.id}>
                   <button
                     type="button"
                     className={`bk-mark${selMark === m.id ? " sel" : ""}${m.fase === "tujuan" ? " baru" : ""}`}
-                    style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: ["B", "CL", "L"].includes(m.code) ? "#111a28" : "#fff", borderColor: code.color, fontSize: m.code.length > 2 ? 7 : undefined }}
+                    style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: tintaTanda(m.code), borderColor: "#fff" }}
                     onPointerDown={(e) => markDown(e, m)}
                     onPointerMove={markMove}
                     onPointerUp={(e) => markUp(e, m)}
@@ -490,7 +474,7 @@ export default function BASTKPage() {
                     title={`${code.label} (geser untuk memindah, tap untuk pilih)`}
                     data-testid={`bk-mark-${m.id}`}
                   >
-                    {m.code}
+                    {i + 1}
                   </button>
                   {selMark === m.id && (
                     <button
@@ -506,87 +490,44 @@ export default function BASTKPage() {
               );
             })}
           </div>
+          {vehicleType && tampak.length > 0 && <div className="bd-tampak">{tampak.map((t) => <span key={t.nama} style={{ left: `${(t.dari + t.sampai) / 2}%` }}>{t.nama}</span>)}</div>}
           {marks.some((m) => m.fase === "tujuan") && (
             <div className="bk-fase-legend" data-testid="bk-fase-legend">Lingkaran putus-putus = kerusakan baru yang ditemukan saat tiba. Tanda polos = kondisi awal di asal.</div>
           )}
-          {marks.length > 0 && (
-            <div className="bk-marks-summary">
-              {DAMAGE_CODES.map((c) => {
-                const n = marks.filter((m) => m.code === c.code).length;
-                if (n === 0) return null;
-                return (
-                  <span key={c.code} className="bk-code-pill" style={{ "--c": c.color }}>
-                    <b>{c.code}</b> {c.label}: {n}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* CATATAN */}
-        <section className="bk-panel">
-          <div className="bk-panel-head">Catatan tambahan</div>
-          <div className="bk-catatan-display">{catatan || "-"}</div>
-        </section>
-
-        {/* SYARAT + QR berdampingan (nomor, trip, nopol, dan tanggal sudah ada di kop, tidak diulang) */}
-        <div className="bk-dua">
-          <section className="bk-panel">
-            <div className="bk-panel-head">Syarat dan ketentuan</div>
-            <ul className="bk-terms">
-              <li><b>Risiko:</b> Kerusakan atau kehilangan tanpa asuransi ditanggung pemilik.</li>
-              <li><b>Barang Konsumen:</b> Barang di dalam kendaraan bukan tanggung jawab logistik.</li>
-              <li><b>Barang Terlarang:</b> Menjadi tanggung jawab penuh pemilik kendaraan.</li>
-              <li><b>Larangan Keras:</b> Dilarang menitipkan barang ilegal di dalam unit.</li>
-            </ul>
-          </section>
-          <section className="bk-panel bk-qr-panel" data-testid="bk-qr-panel">
-            <div className="bk-panel-head">Verifikasi dan pelacakan</div>
-            <div className="bk-qr-body">
-              <div className="bk-qr-svg">
-                <QRCodeSVG
-                  value={trackUrl}
-                  size={168}
-                  level="M"
-                  includeMargin={false}
-                  bgColor="#FFFFFF"
-                  fgColor="#111a28"
-                />
-              </div>
-              <div className="bk-qr-note">Pindai untuk memeriksa keaslian <b data-testid="bk-qr-bastk-no">{bastkNo}</b> dan memantau perjalanan kendaraan.<span className="bk-qr-url">{trackUrl}</span></div>
-            </div>
-          </section>
-        </div>
-
-        {/* TANDA TANGAN */}
-        <section className="bk-panel">
-          <div className="bk-panel-head">Tanda tangan</div>
-          <div className="bk-sig-grid">
-            <div className="bk-sig-box">
-              <div className="bk-sig-box-label">Menyerahkan / Customer</div>
-              <div className="bk-sig-ruang">{sigPenyerah && <img src={sigPenyerah} alt="ttd penyerah" className="bk-sig-img" />}</div>
-              <div className="bk-sig-line" />
-              <div className="bk-sig-name">{customer.penyerah_nama || "-"}</div>
-            </div>
-            <div className="bk-sig-box">
-              <div className="bk-sig-box-label">Driver / Ekspedisi</div>
-              <div className="bk-sig-ruang">{sigDriver && <img src={sigDriver} alt="ttd driver" className="bk-sig-img" />}</div>
-              <div className="bk-sig-line" />
-              <div className="bk-sig-name">{data.nama_driver || data.driver_id || "-"}</div>
-            </div>
-            <div className="bk-sig-box">
-              <div className="bk-sig-box-label">Menerima / Customer</div>
-              <div className="bk-sig-ruang">{sigCustomer && <img src={sigCustomer} alt="ttd customer" className="bk-sig-img" />}</div>
-              <div className="bk-sig-line" />
-              <div className="bk-sig-name">{customer.penerima_nama || customer.nama || "-"}</div>
-            </div>
+          <div className={`bd-temuan${dok.temuan.length > 6 ? " dua" : ""}`} data-testid="bk-temuan">
+            {(dok.temuan.length > 6 ? [dok.temuan.slice(0, Math.ceil(dok.temuan.length / 2)), dok.temuan.slice(Math.ceil(dok.temuan.length / 2))] : [dok.temuan]).map((bagi, i) => (
+              <table key={i}>
+                <thead><tr><th>No.</th><th>Bagian</th><th>Jenis Kerusakan</th><th>Keterangan</th></tr></thead>
+                <tbody>
+                  {bagi.map((t) => <tr key={t.id}><td><span className="bd-no" style={{ background: t.warna, color: tintaTanda(t.kode) }}>{t.no}</span></td><td>{t.bagian}</td><td>{t.jenis}</td><td>{t.ket}</td></tr>)}
+                  {!bagi.length && <tr><td>-</td><td>-</td><td>-</td><td>Tidak ada kerusakan yang ditandai.</td></tr>}
+                </tbody>
+              </table>
+            ))}
           </div>
         </section>
 
-        <div className="bk-footer">
-          Dokumen ini sah sebagai bukti serah terima kendaraan. PT. Alyssa Auto Logistik, 0818 631 135.
-        </div>
+        <section>
+          <h2>KELENGKAPAN KENDARAAN DAN CATATAN TAMBAHAN</h2>
+          <div className="bd-dua bd-lengkap">
+            <ul>{dok.lengkap.map(([l, y]) => <li key={l}><svg viewBox="0 0 14 14" aria-label={y ? "ada" : "belum dicentang"}><rect x="1" y="1" width="12" height="12" rx="2" />{y && <path d="M3.6 7.2 6 9.7l4.6-5.4" />}</svg>{l}</li>)}</ul>
+            <div className="bd-kotak"><span className="bd-lbl">CATATAN TAMBAHAN</span><div className="bd-catatan">{dok.catatan}</div></div>
+          </div>
+        </section>
+
+        <section className="bd-dua bd-syarat">
+          <div><h2>SYARAT DAN KETENTUAN</h2><ol>{SYARAT.map((t) => <li key={t}>{t}</li>)}</ol></div>
+          <div className="bd-kotak bd-qr" data-testid="bk-qr-panel">
+            <QRCodeSVG value={dok.url} size={168} level="M" includeMargin={false} bgColor="#FFFFFF" fgColor="#111a28" />
+            <div><span className="bd-lbl">VERIFIKASI DAN PELACAKAN</span>Pindai untuk memeriksa keaslian <b data-testid="bk-qr-bastk-no">{dok.no}</b> dan memantau perjalanan kendaraan.</div>
+          </div>
+        </section>
+
+        <section className="bd-ttd">
+          <h2>TANDA TANGAN</h2>
+          <div>{dok.ttd.map(([k, n], i) => <div key={k}><span>{k}</span><div className="bd-ruang">{ttdGambar[i] && <img src={ttdGambar[i]} alt={`Tanda tangan ${k}`} />}</div><b>{n}</b></div>)}</div>
+        </section>
+        <footer className="bd-kaki">{KAKI}</footer>
       </div>
 
       {/* EDITOR (di luar print area) */}
@@ -616,6 +557,19 @@ export default function BASTKPage() {
             ))}
           </div>
           <div className="bk-hint">Tap di area sketsa untuk menandai. Geser tanda dengan jari untuk memindah. Tap tanda lalu ✕ untuk hapus.</div>
+        </section>
+
+        {marks.length > 0 && (
+          <section className="bk-edit-card">
+            <div className="bk-edit-head">Rincian Kerusakan</div>
+            <div className="bk-hint">Bagian terisi otomatis dari letak tanda. Ketik kalau mau lebih tepat.</div>
+            <RincianKerusakan marks={marks} vehicleType={vehicleType} onUbah={ubahMark} />
+          </section>
+        )}
+
+        <section className="bk-edit-card">
+          <div className="bk-edit-head">Kelengkapan Kendaraan</div>
+          <IsiKelengkapan value={kelengkapan} onChange={setKelengkapan} />
         </section>
 
         <section className="bk-edit-card">

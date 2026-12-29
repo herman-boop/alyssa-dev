@@ -92,61 +92,74 @@
   border-radius: 6px;
   border: 1px solid #d9dce3;
   box-shadow: 0 10px 30px rgba(0,0,0,.35);
-  font-size: 13px;
-  line-height: 1.22;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
 
-/* ----- Dokumen: putih bersih, garis 1px, satu warna aksen. Tanpa blok gelap supaya hemat tinta, terbaca saat difotokopi, dan rapi saat dipindai ulang. ----- */
-.bk-header { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; padding: 0 0 10px; border-bottom: 1px solid #0f2a5c; margin-bottom: 10px; }
-.bk-header-left { display: flex; align-items: center; gap: 14px; }
-.bk-logo-box { width: 58px; height: 58px; display: grid; place-items: center; flex-shrink: 0; }
-.bk-logo-box img { width: 58px; height: 58px; }
-.bk-brand-name { font-weight: 700; font-size: 18px; color: #0f2a5c; line-height: 1.25; }
-.bk-brand-tag { font-weight: 700; font-size: 14px; color: #17212f; margin-top: 2px; }
-.bk-brand-meta { font-size: 12px; color: #46536a; margin-top: 2px; }
-.bk-header-right { text-align: right; font-size: 12px; color: #46536a; line-height: 1.45; }
-.bk-doc-no-val { font-weight: 700; font-size: 16px; color: #0f2a5c; word-break: break-all; }
-.bk-doc-date { color: #17212f; font-weight: 700; }
+/* ----- Dokumen BASTK: putih, garis 1px #CBD5E1, satu aksen teal. Huruf statis dari server sendiri supaya sama di semua perangkat. ----- */
+.bk-print { --g: #CBD5E1; font-size: 12.5px; line-height: 1.4; color: #111a28; font-family: "Inter BASTK", "Segoe UI", Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.bk-print > *, .bk-print table, .bk-print tr { break-inside: avoid; }
+.bd-kop { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.bd-merek { display: flex; align-items: center; gap: 12px; }
+.bd-merek img { object-fit: contain; flex: none; }
+.bd-pt { font-size: 18px; font-weight: 700; color: #14305c; line-height: 1.25; }
+.bd-abu { color: #46536a; }
+.bd-meta { display: grid; grid-template-columns: auto auto; gap: 1px 12px; margin: 0; padding: 8px 12px; border: 1px solid var(--g); border-radius: 6px; font-size: 12px; }
+.bd-meta dt { color: #46536a; } .bd-meta dd { margin: 0; font-weight: 700; word-break: break-word; }
+.bd-garis { height: 2px; margin: 10px 0; background: #0f8b9b; }
+.bk-print h1.bd-judul { margin: 0; text-align: center; font-size: 19px; font-weight: 700; line-height: 1.3; color: #111a28; }
+.bd-sub { text-align: center; color: #46536a; margin-bottom: 9px; }
+.bk-print h2 { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: #14305c; line-height: 1.35; padding-left: 8px; border-left: 3px solid #0f8b9b; }
+.bk-print section { margin-top: 11px; }
+.bd-lbl { display: block; font-size: 11.5px; font-weight: 700; color: #14305c; }
+.bd-unit { display: flex; align-items: center; gap: 16px; padding: 7px; border: 1px solid var(--g); border-radius: 6px; background: #f6f9fc; }
+.bd-nopol { padding: 6px 14px; border-radius: 4px; background: #14305c; color: #fff; font-size: 19px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.bd-tipe { font-size: 15px; font-weight: 700; }
+.bd-spek { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; border: 1px solid var(--g); border-radius: 6px; }
+.bd-spek > div + div { border-left: 1px solid var(--g); } .bd-spek > div:nth-child(4) { border-left: 0; } .bd-spek > div:nth-child(n+4) { border-top: 1px solid var(--g); }
+.bd-spek > div { padding: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.bd-spek span { display: block; font-size: 11.5px; color: #46536a; } .bd-spek b { display: block; }
+.bd-pihak { display: grid; grid-template-columns: 1fr 1fr; margin-top: 8px; border: 1px solid var(--g); border-radius: 6px; background: #f6f9fc; }
+.bd-pihak > div { padding: 6px 10px; min-width: 0; overflow-wrap: anywhere; } .bd-pihak > div + div { border-left: 1px solid var(--g); } .bd-pihak b { display: block; }
+.bd-alamat, .bd-catatan { white-space: pre-line; overflow-wrap: anywhere; }
+.bd-info { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; margin-bottom: 6px; }
+.bd-legenda { display: flex; flex-wrap: wrap; gap: 2px 12px; } .bd-legenda > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bd-legenda i { width: 9px; height: 9px; border-radius: 50%; }
+.bd-tampak { position: relative; height: 17px; font-size: 11px; font-weight: 700; } .bd-tampak span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.bd-temuan { margin-top: 4px; } .bd-temuan.dua { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; font-size: 11px; }
+.bd-temuan table { width: 100%; border-collapse: collapse; }
+.bd-temuan th, .bd-temuan td { border: 1px solid var(--g); padding: 3px 8px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+.bd-temuan.dua th, .bd-temuan.dua td { padding: 2px 5px; }
+.bd-temuan th { background: #f6f9fc; color: #14305c; font-size: 11.5px; overflow-wrap: normal; } .bd-temuan.dua th { font-size: 10.5px; }
+.bd-temuan th:first-child, .bd-temuan td:first-child { width: 36px; text-align: center; padding-left: 4px; padding-right: 4px; }
+.bd-temuan th:nth-child(2) { width: 27%; } .bd-temuan th:nth-child(3) { width: 17%; }
+.bd-no { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font-size: 10px; font-weight: 700; line-height: 1; }
+.bd-dua { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
+.bd-kotak { border: 1px solid var(--g); border-radius: 6px; padding: 6px 10px; }
+.bd-lengkap ul { list-style: none; margin: 0; padding: 2px 0 0; columns: 2; column-gap: 12px; }
+.bd-lengkap li { display: flex; align-items: center; gap: 7px; padding: 1.5px 0; break-inside: avoid; }
+.bd-lengkap svg { width: 14px; height: 14px; flex: none; fill: none; stroke: #46536a; } .bd-lengkap svg path { stroke: #0b6f80; stroke-width: 2; }
+.bd-syarat ol { list-style: decimal; margin: 0; padding-left: 18px; font-size: 11.5px; }
+.bd-qr { display: flex; align-items: center; gap: 12px; background: #f6f9fc; font-size: 11.5px; } .bd-qr svg { width: 84px; height: 84px; flex: none; }
+.bd-ttd > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; text-align: center; }
+.bd-ttd span { color: #46536a; } .bd-ttd b { display: block; border-top: 1px solid #64748b; padding-top: 4px; overflow-wrap: anywhere; }
+.bd-ruang { height: 72px; display: grid; place-items: center; } .bd-ruang img { max-width: 100%; max-height: 72px; object-fit: contain; mix-blend-mode: multiply; }
+.bd-kaki { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--g); text-align: center; font-size: 11px; color: #46536a; }
+@media screen and (max-width: 720px) {
+  .bd-kop { flex-direction: column; align-items: stretch; } .bd-dua, .bd-temuan.dua { grid-template-columns: 1fr; } .bd-ttd > div { gap: 12px; } .bd-tampak { font-size: 8.5px; }
+}
 
-/* Panel: judul teks biru tua di atas garis tipis */
-.bk-panel { border: 1px solid #b8c2d0; border-radius: 4px; overflow: hidden; background: #fff; margin-bottom: 8px; }
-.bk-panel-head { color: #0f2a5c; font-weight: 700; font-size: 13px; line-height: 1.3; padding: 5px 10px; border-bottom: 1px solid #b8c2d0; }
-
-.bk-kv-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
-@media screen and (max-width: 720px) { .bk-kv-grid { grid-template-columns: repeat(2, 1fr); } }
-.bk-kv { padding: 4px 10px 5px; border-bottom: 1px solid #dde3eb; line-height: 1.3; min-width: 0; }
-.bk-kv .k { display: block; color: #46536a; font-size: 11px; }
-.bk-kv .v { display: block; color: #111a28; font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
-.bk-kv-full { grid-column: 1 / -1; border-bottom: 0; }
-
-.bk-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.bk-table th, .bk-table td { padding: 5px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid #dde3eb; line-height: 1.35; }
-.bk-table tbody tr:last-child > * { border-bottom: 0; }
-.bk-table th { color: #46536a; font-weight: 400; }
-.bk-table td { color: #111a28; font-weight: 700; }
-.bk-table-split th:first-child { width: 14%; }
-.bk-table-split thead th { color: #0f2a5c; font-weight: 700; font-size: 12.5px; }
-.bk-mono { font-variant-numeric: tabular-nums; }
-.bk-wrap { white-space: pre-line; }
-
-.bk-terms { margin: 0; padding: 6px 10px 6px 24px; font-size: 12px; line-height: 1.4; color: #17212f; }
-.bk-terms li { break-inside: avoid; }
-.bk-terms b { color: #0f2a5c; }
-
-.bk-dua { display: grid; grid-template-columns: 1.25fr 1fr; gap: 0 8px; }
-.bk-dua .bk-panel { min-width: 0; }
-@media screen and (max-width: 720px) { .bk-dua { grid-template-columns: 1fr; } }
-.bk-qr-body { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 8px 10px; align-items: center; }
-.bk-qr-svg svg { display: block; width: 96px; height: 96px; }
-.bk-qr-note { font-size: 12px; color: #17212f; line-height: 1.4; }
-.bk-qr-url { display: block; margin-top: 4px; font-size: 10.5px; color: #46536a; word-break: break-all; }
+/* Isian kelengkapan + rincian kerusakan (admin dan HP driver) */
+.bkr-cek { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.bkr-cek-i { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border, #1F2F4A); border-radius: 8px; cursor: pointer; }
+.bkr-cek-i input { width: 20px; height: 20px; accent-color: #0b6f80; flex: none; }
+.bkr-list { display: grid; gap: 10px; margin-top: 8px; }
+.bkr-row { display: grid; grid-template-columns: 110px 1fr 1.6fr; gap: 8px; align-items: center; } .bkr-row input { min-width: 0; width: 100%; }
+.bkr-k { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.bkr-no { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; flex: none; }
+@media (max-width: 720px) { .bkr-row { grid-template-columns: 1fr; } }
 
 /* ----- Sketsa area + damage marks ----- */
-.bk-sketch-meta { padding: 5px 10px; border-bottom: 1px solid #dde3eb; font-size: 12.5px; color: #17212f; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; }
-.bk-sketch-meta-item b { font-weight: 400; color: #46536a; }
-.bk-codes-row { display: flex; gap: 3px 10px; flex-wrap: wrap; margin-left: auto; }
 .bk-code-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.4; color: #17212f; white-space: nowrap; }
 .bk-code-pill::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c, #46536a); flex: none; }
 .bk-code-pill b { font-weight: 700; }
@@ -192,7 +205,7 @@
   border-radius: 999px;
   border: 1.5px solid #fff;
   font-weight: 800;
-  font-size: 8.5px;
+  font-size: 10px;
   line-height: 1;
   cursor: grab;
   display: inline-flex;
@@ -217,10 +230,7 @@
   box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; z-index: 4;
 }
 @media print { .no-print { display: none !important; } .bk-mark.sel { outline: none; } }
-.bk-marks-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 5px 10px; border-top: 1px solid #dde3eb; }
 
-/* ----- Catatan box ----- */
-.bk-catatan-display { padding: 6px 10px; min-height: 30px; font-size: 13.5px; color: #111a28; white-space: pre-line; line-height: 1.4; }
 
 /* ----- Tanda tangan grid ----- */
 .bk-sig-grid {
@@ -232,16 +242,7 @@
 @media screen and (max-width: 720px) {
   .bk-sig-grid { grid-template-columns: 1fr; }
 }
-.bk-sig-box { border: 1px solid #b8c2d0; border-radius: 4px; padding: 6px 10px; background: #fff; text-align: center; }
-.bk-print .bk-sig-grid { gap: 8px; padding: 8px 10px; grid-template-columns: repeat(3, 1fr); }
-.bk-sig-box-label { font-size: 12px; color: #46536a; }
-.bk-sig-ruang { height: 62px; display: grid; place-items: center; }
-.bk-sig-img { max-width: 100%; max-height: 62px; object-fit: contain; }
-.bk-sig-line { border-bottom: 1px solid #17212f; margin: 0 8px; }
-.bk-sig-name { font-size: 13px; font-weight: 700; color: #111a28; padding-top: 3px; }
 
-/* ----- Footer ----- */
-.bk-footer { padding-top: 2px; font-size: 11px; color: #46536a; text-align: center; }
 
 /* ============================================================
    EDITOR (di luar print area, dark theme)
@@ -406,13 +407,9 @@
   }
   /* Jangan pecah blok ke halaman berikutnya */
   .bk-mark, .bk-print * { box-shadow: none !important; }
-  .bk-panel, .bk-qr-panel, .bk-sig-grid, .bk-sketch-area { break-inside: avoid; }
-  /* Font statis (bukan variable-font Inter) — sebagian printer/print-to-PDF
-     driver merender axis variable-font kurang presisi; Arial/Helvetica
-     sebagai fallback cetak menjaga bentuk huruf tetap solid & vektor bersih. */
-  .bk-print, .bk-print * {
-    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
-  }
+  .bk-sketch-area { break-inside: avoid; }
+  .bk-sketch-placeholder { display: none; }
+  .bk-sketch-area.kosong { aspect-ratio: auto !important; height: 90px; }
 }
 
 /* ── Serah terima digital (mode driver) ── */

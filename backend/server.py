@@ -2155,6 +2155,10 @@ class BASTKBody(BaseModel):
     customer_data: Optional[Dict[str, Any]] = None
     signatures: Optional[Dict[str, Any]] = None  # {driver: dataURL?, customer: dataURL?, admin: dataURL?, ts_driver/customer/admin}
     catatan: Optional[str] = None
+    kelengkapan: Optional[List[str]] = None   # yang dicentang ada di unit; tidak dikirim = tidak diubah
+
+
+BASTK_KELENGKAPAN = ("kunci_utama", "kunci_cadangan", "stnk", "ban_cadangan", "dongkrak")
 
 
 @api_router.post("/trips/{trip_id}/bastk")
@@ -2188,6 +2192,8 @@ async def upsert_bastk(trip_id: str, payload: BASTKBody):
                 "y": max(0.0, min(100.0, y)),
                 "note": (m.get("note") or "").strip()[:120],
             }
+            if (m.get("bagian") or "").strip():   # bagian yang diketik; kosong = ditebak dari letak tanda saat ditampilkan
+                mk["bagian"] = m["bagian"].strip()[:60]
             if m.get("fase") == "tujuan":   # kerusakan baru ditemukan saat tiba; tanpa fase = kondisi awal (asal)
                 mk["fase"] = "tujuan"
             clean.append(mk)
@@ -2224,6 +2230,8 @@ async def upsert_bastk(trip_id: str, payload: BASTKBody):
             update["signatures"] = {**(trip.get("signatures") or {}), **clean_sigs}
     if payload.catatan is not None:
         update["bastk_catatan"] = (payload.catatan or "").strip()[:500]
+    if payload.kelengkapan is not None:
+        update["kelengkapan"] = [k for k in BASTK_KELENGKAPAN if k in payload.kelengkapan]
 
     await db.trips.update_one({"trip_id": trip_id}, {"$set": update})
     doc = await db.trips.find_one({"trip_id": trip_id})
@@ -2315,6 +2323,7 @@ def _trip_public_view(doc: dict) -> dict:
         "customer_data": doc.get("customer_data", {}),
         "signatures": doc.get("signatures", {}),
         "bastk_catatan": doc.get("bastk_catatan", ""),
+        "kelengkapan": doc.get("kelengkapan", []),
         "progress": {
             "initial_complete": len(doc.get("initial_photos", {}) or {}) >= 5,
             "handover_complete": bool(h.get("bastk")) and bool(h.get("resi")),
@@ -2360,7 +2369,7 @@ async def _public_order_fallback(track_id: str):
         "daily_count": 0, "daily_checkpoints": [],
         "initial_done": 0, "initial_photos": {},
         "vehicle_type": o.get("vehicle_type", ""),
-        "damage_marks": [], "customer_data": {}, "signatures": {}, "bastk_catatan": "",
+        "damage_marks": [], "customer_data": {}, "signatures": {}, "bastk_catatan": "", "kelengkapan": [],
         "pickup": {"date": o.get("pickup_date", ""), "time": o.get("pickup_time", "")},
         "progress": {"initial_complete": False, "handover_complete": False},
         "created_at": o.get("created_at"), "updated_at": o.get("updated_at"),

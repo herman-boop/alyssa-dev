@@ -15,7 +15,7 @@ const rels = (a) => `${XML}<Relationships xmlns="${PKG}/relationships">${a.map((
 const F = (nama, isi) => new File([isi], nama);
 
 /* Gambar apa pun (PNG, JPG, WebP, data URL) dijadikan PNG supaya selalu terbaca di Word dan Excel. Gagal dimuat = dilewati (null). */
-async function gambarPng(src, maks) {
+export async function gambarPng(src, maks) {
   if (!src) return null;
   try {
     const im = new Image(); im.crossOrigin = "anonymous";
@@ -27,18 +27,18 @@ async function gambarPng(src, maks) {
     return b && { b, w: c.width, h: c.height };
   } catch { return null; }
 }
-async function garisGradasi() {
+export async function garisGradasi() {
   const c = document.createElement("canvas"); c.width = 900; c.height = 4; const g = c.getContext("2d"), l = g.createLinearGradient(0, 0, 900, 0);
   [[0, "#0f8b9b"], [0.55, "#0f6cbd"], [1, "#5b3fbf"]].forEach(([p, w]) => l.addColorStop(p, w)); g.fillStyle = l; g.fillRect(0, 0, 900, 4);
   return { b: await new Promise((r) => c.toBlob(r, "image/png")), w: 900, h: 4 };
 }
-const muat = (g, w, h) => { const k = Math.min(w / g.w, h / g.h); return [g.w * k, g.h * k]; };   // ukuran dalam kotak w x h tanpa gepeng
+export const muat = (g, w, h) => { const k = Math.min(w / g.w, h / g.h); return [g.w * k, g.h * k]; };   // ukuran dalam kotak w x h tanpa gepeng
 const EMU = 12700;                                                                           // 1 pt
 
 /* ───────────────────────── Word (.docx) ───────────────────────── */
 const LEBAR = 10772;                                                                          // 190 mm dalam twip
 /* Alat Word bersama: potongan teks, paragraf, tabel, gambar, kop, identitas, tanda tangan, dan pembungkus berkas. */
-function kitWord() {
+export function kitWord() {
   const media = [], pakai = (g) => { if (!media.includes(g)) media.push(g); return media.indexOf(g) + 1; }; let idG = 0;
   // r = potongan teks; p = paragraf. sz dalam pt.
   const r = (t, o = {}) => bersih(t).split("\n").map((b, i) => `<w:r><w:rPr>${o.b ? "<w:b/>" : ""}${o.i ? "<w:i/>" : ""}<w:color w:val="${o.c || TINTA}"/><w:sz w:val="${Math.round((o.sz || 9.5) * 2)}"/><w:szCs w:val="${Math.round((o.sz || 9.5) * 2)}"/></w:rPr>${i ? "<w:br/>" : ""}${b.split("\t").map((q, k) => `${k ? "<w:tab/>" : ""}<w:t xml:space="preserve">${x(q)}</w:t>`).join("")}</w:r>`).join("");
@@ -69,10 +69,10 @@ function kitWord() {
     return p(r("Hormat Kami,", { sz: 9.5 }), { lh: 13, j: "center" }) + p(ts ? img(stempel, ts[0], ts[1], "Stempel dan tanda tangan") : "", ts ? { j: "center", sb: 3, sa: 3 } : { lh: ruang + 6 })
     + p(r("PT. Alyssa Auto Logistik", { b: 1, sz: 10 }), { lh: 14, j: "center" }) + (extra.ttdNama ? p(r(`( ${extra.ttdNama} )`, { b: 1, sz: 10 }), { lh: 14, j: "center" }) : "") + (extra.ttdJabatan ? p(r(extra.ttdJabatan, { sz: 9, c: ABU }), { lh: 13, j: "center" }) : "");
   };
-  const berkas = async (isi, nomor) => {
+  const berkas = async (isi, nomor, teksKaki) => {
   const NS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"`;
   const dok = `${XML}<w:document ${NS}><w:body>${isi}<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="454" w:right="567" w:bottom="737" w:left="567" w:header="284" w:footer="397" w:gutter="0"/></w:sectPr></w:body></w:document>`;
-  const kaki = `${XML}<w:ftr ${NS}>${p(r(`${nomor}\t${DOC_BRAND.tagline}\tPT Alyssa Auto Logistik`, { sz: 8, c: ABU }), { tab: [["center", LEBAR / 2], ["right", LEBAR]], atas: [4, GARIS, 4], lh: 11 })}</w:ftr>`;
+  const kaki = `${XML}<w:ftr ${NS}>${teksKaki ? p(r(teksKaki, { sz: 8, c: ABU }), { j: "center", atas: [4, GARIS, 4], lh: 11 }) : p(r(`${nomor}\t${DOC_BRAND.tagline}\tPT Alyssa Auto Logistik`, { sz: 8, c: ABU }), { tab: [["center", LEBAR / 2], ["right", LEBAR]], atas: [4, GARIS, 4], lh: 11 })}</w:ftr>`;
   const gaya = `${XML}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:eastAsia="${FONT}" w:hAnsi="${FONT}" w:cs="${FONT}"/><w:sz w:val="19"/><w:szCs w:val="19"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`;
   const W = "application/vnd.openxmlformats-officedocument.wordprocessingml";
   const zip = await buatZip([

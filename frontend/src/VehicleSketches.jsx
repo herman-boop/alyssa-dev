@@ -693,6 +693,32 @@ const FILENAME_TO_RATIO = {
   "flatbed": 2.18,           // 838x384 (samping, depan, belakang, atas); dibatasi MAX_SKETCH_HEIGHT_RATIO di cetak BASTK
   "tractor-head": 2.232,     // 904x405 (samping, depan, belakang, atas); dibatasi MAX_SKETCH_HEIGHT_RATIO di cetak BASTK
 };
+/* Letak tiap tampak di foto sketsa: [nama, dari %, sampai %, arah hadap depan kendaraan (untuk tampak samping)]. Untuk label di bawah sketsa dan tebakan bagian.
+   File yang gambarnya sudah berlabel atau bertumpuk (flatbed, tractor-head, motor) sengaja tidak dipetakan. Bila kedua gambar samping menghadap arah yang sama, yang pertama = kiri. */
+const TAMPAK = {
+  "mpv-suv": [["DEPAN", 0.4, 15.5], ["BELAKANG", 16.1, 30.1], ["SISI KIRI", 30.9, 66.3, "kiri"], ["SISI KANAN", 66.9, 99.5, "kanan"]],
+  "hiace-commuter.png": [["DEPAN", 1.3, 17.2], ["BELAKANG", 17.6, 31.1], ["SISI KIRI", 32.3, 64.7, "kiri"], ["SISI KANAN", 65.8, 98.8, "kanan"]],
+  "pickup": [["DEPAN", 0.7, 14.9], ["BELAKANG", 15.7, 31], ["SISI KIRI", 31.8, 67.1, "kanan"], ["SISI KANAN", 67.8, 99.5, "kanan"]],
+  "sedan": [["DEPAN", 0.5, 15.6], ["SISI KIRI", 16.2, 49.7, "kiri"], ["BELAKANG", 50.4, 65.1], ["SISI KANAN", 65.8, 99.6, "kanan"]],
+  "concrete-pump": [["DEPAN", 0.4, 12.2], ["SISI KIRI", 12.7, 49.7, "kanan"], ["BELAKANG", 50.3, 61.5], ["SISI KANAN", 62, 99.5, "kanan"]],
+  "dozer": [["DEPAN", 0.6, 17.7], ["BELAKANG", 18.3, 32.1], ["SISI KIRI", 32.8, 66, "kiri"], ["ATAS", 66.7, 99.5]],
+  "dump-crawler": [["SISI KIRI", 0.5, 34.4, "kanan"], ["DEPAN", 35.3, 49.1], ["BELAKANG", 50.1, 64.6], ["SISI KANAN", 65.3, 99.4, "kanan"]],
+  "dump-truck": [["DEPAN", 0.5, 13.6], ["SISI KANAN", 14.3, 50.5, "kanan"], ["BELAKANG", 51.1, 62.5], ["ATAS", 63.3, 99.5]],
+  "excavator": [["DEPAN", 0.5, 13.8], ["SISI KIRI", 14.4, 50.5, "kanan"], ["BELAKANG", 51.2, 64.5], ["SISI KANAN", 65.3, 99.6, "kanan"]],
+  "fire-truck": [["DEPAN", 0.4, 16], ["SISI KIRI", 16.7, 50.5, "kanan"], ["BELAKANG", 51, 64.5], ["SISI KANAN", 65.1, 99.5, "kanan"]],
+  "forklift": [["SISI KIRI", 0.6, 37.1, "kanan"], ["DEPAN", 38.1, 50], ["BELAKANG", 50.7, 63.1], ["SISI KANAN", 64, 99.5, "kanan"]],
+  "grader": [["DEPAN", 0.5, 12.4], ["SISI KIRI", 13.1, 50.1, "kanan"], ["BELAKANG", 50.6, 61], ["SISI KANAN", 61.6, 99.7, "kanan"]],
+  "tangki": [["SISI KIRI", 0.5, 35.1, "kanan"], ["DEPAN", 35.7, 50.2], ["BELAKANG", 50.8, 63.6], ["SISI KANAN", 64.1, 99.7, "kanan"]],
+  "truck-bak": [["DEPAN", 0.5, 16.4], ["SISI KIRI", 17.2, 52.5, "kanan"], ["BELAKANG", 53.3, 65.4], ["SISI KANAN", 66.1, 99.5, "kanan"]],
+  "truck-box": [["DEPAN", 0.4, 15.1], ["SISI KIRI", 15.9, 52.6, "kanan"], ["BELAKANG", 53.4, 65.1], ["SISI KANAN", 66, 99.4, "kanan"]],
+  "vibro": [["DEPAN", 0.7, 13.1], ["SISI KIRI", 13.9, 49.3, "kanan"], ["BELAKANG", 50, 62.7], ["SISI KANAN", 63.5, 99.5, "kanan"]],
+  "volvo-fh16-sdt": [["SISI KIRI", 3.2, 79.7, "kiri"], ["DEPAN", 82.9, 98]],
+  "wheel-loader": [["DEPAN", 0.6, 14.5], ["SISI KANAN", 16.5, 49.7, "kanan"], ["BELAKANG", 51.4, 64.5], ["SISI KIRI", 66.1, 99.4, "kiri"]],
+};
+export function getVehicleViews(type) {
+  return (TAMPAK[TYPE_TO_FILENAME[resolveSketchType(type)]] || []).map(([nama, dari, sampai, hadap]) => ({ nama, dari, sampai, hadap }));
+}
+
 /* Batas aman tertinggi (rasio terkecil / box tertinggi) yang masih genuinely
    1 halaman A4 — diverifikasi lewat generate PDF sungguhan (page.pdf() +
    pdfjs-dist), bukan pengukuran DOM, di margin cetak 0.2in-1.0in. Titik pecah
