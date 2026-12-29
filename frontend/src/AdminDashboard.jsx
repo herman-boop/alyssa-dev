@@ -19,7 +19,6 @@ import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
 import SupplierPage, { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
 import { cariDobel } from "./rekapDobel";
-import { adalahPdf, perluasPdf } from "./pdfHalaman";
 import RekapSupplierPage from "./RekapSupplierPage";
 import SelisihPage from "@/SelisihPage";
 import ShipMasterPage from "@/ShipMasterPage";
@@ -2780,41 +2779,19 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
 
   const [scanQ, setScanQ] = useState(null);   // dokumen yang sedang ditinjau di jendela scan
   // Scan Berkas (semua pesanan, tanpa perlu trip): foto -> potong & luruskan otomatis -> masuk ke Berkas pesanan
-  const berkasInputRef = useRef(null);
-  const [scanBerkas, setScanBerkas] = useState(null);   // { files } sedang ditinjau
-  const [kirimBerkasBusy, setKirimBerkasBusy] = useState(false);
-  const [bacaPdfBusy, setBacaPdfBusy] = useState(false);
-  // Pilihan berkas untuk Scan Berkas: foto langsung ke pratinjau; PDF dipecah per halaman dulu (tiap halaman dipindai seperti foto).
-  const pilihBerkasScan = async (fl) => {
-    if (!fl.length) return;
-    if (!fl.some(adalahPdf)) { setScanBerkas({ files: fl }); return; }
-    setBacaPdfBusy(true);
-    try {
-      const r = await perluasPdf(fl);
-      if (r.gagal.length) alert(`PDF ini tidak bisa dibaca per halaman, disimpan apa adanya (tanpa dirapikan):\n${r.gagal.join("\n")}`);
-      if (r.terpotong.length) alert(r.terpotong.map((t) => `${t.nama}: ${t.total} halaman, yang dipindai ${t.diambil} halaman pertama`).join("\n"));
-      setScanBerkas({ files: r.files, gabungAwal: fl.length === 1 && r.dariPdf === 1 });   // 1 PDF banyak halaman -> hasilnya digabung jadi 1 PDF
-    } finally { setBacaPdfBusy(false); }
+  const [scanBerkas, setScanBerkas] = useState(false);
+  const berkasMasuk = useRef(false);
+  const kirimSatuBerkas = async (f) => {
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("label", "Scan");
+    const res = await axios.post(`${API}/orders/${order.order_id}/attachment`, fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
+    berkasMasuk.current = true;
+    const url = res.data && res.data.url;
+    // Catat juga ke Histori Dokumen (tab "Scan / BASTK"); nama pelanggan, entitas, nopol diambil server dari pesanan ini.
+    try { await axios.post(`${API}/admin/doc-history/scan`, { order_id: order.order_id, url }, { headers }); return { url, histori: true }; } catch (e) { return { url, histori: false }; }
   };
-  const kirimBerkas = async (files) => {
-    if (!files?.length) return;
-    setKirimBerkasBusy(true);
-    let ok = 0, histGagal = 0;
-    try {
-      for (const f of Array.from(files)) {
-        const fd = new FormData();
-        fd.append("file", f);
-        fd.append("label", "Scan");
-        const res = await axios.post(`${API}/orders/${order.order_id}/attachment`, fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
-        ok++;
-        // Catat juga ke Histori Dokumen (tab "Scan / BASTK"); nama pelanggan, entitas, nopol diambil server dari pesanan ini.
-        try { await axios.post(`${API}/admin/doc-history/scan`, { order_id: order.order_id, url: res.data && res.data.url }, { headers }); } catch (e) { histGagal++; }
-      }
-      alert(`${ok} berkas tersimpan di pesanan ${order.order_id}${histGagal ? `\n(${histGagal} berkas belum tercatat di Histori Dokumen, tapi sudah terlampir di Berkas pesanan)` : " dan tercatat di Histori Dokumen"}`);
-    } catch (e) { alert(`Gagal upload berkas${ok ? ` (${ok} berkas sudah tersimpan)` : ""}: ${e?.response?.data?.detail || "cek koneksi lalu coba lagi"}`); }
-    setKirimBerkasBusy(false);
-    onReload();
-  };
+  const tutupScanBerkas = () => { setScanBerkas(false); if (berkasMasuk.current) { berkasMasuk.current = false; onReload(); } };
   const uploadFotoAlbum = async (stage, files) => {
     if (!order.trip_id || !files?.length) return;
     if (stage === "dokumen") { setScanQ({ stage, files: Array.from(files) }); return; }   // dokumen: scan + pratinjau dulu
@@ -3751,22 +3728,13 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
             </span>
           ))}
           {linkBastk  && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkBastk}  target="_blank" rel="noreferrer" data-testid={`adm-link-bastk-${order.order_id}`}><ClipboardList {...IK} /> BASTK</a>}
-          <input
-            ref={berkasInputRef}
-            type="file"
-            accept="image/*,application/pdf"
-            multiple
-            style={{ display: "none" }}
-            onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; pilihBerkasScan(fl); }}
-          />
           <button
             className="adm-btn adm-btn-sm"
-            onClick={(e) => { e.stopPropagation(); berkasInputRef.current?.click(); }}
-            disabled={kirimBerkasBusy || bacaPdfBusy}
+            onClick={(e) => { e.stopPropagation(); setScanBerkas(true); }}
             data-testid={`adm-scan-berkas-${order.order_id}`}
             title="Foto/pilih berkas (BASTK, PO, dll) — dipotong & dirapikan otomatis, warna stempel tetap, lalu masuk ke Berkas pesanan ini"
           >
-            {bacaPdfBusy ? "Membaca PDF…" : kirimBerkasBusy ? "Menyimpan…" : <><ScanLine {...IK} /> Scan Berkas</>}
+            <ScanLine {...IK} /> Scan Berkas
           </button>
         </OcGrup>
         <OcGrup judul="Cetak dokumen">
@@ -3955,8 +3923,8 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
           />
         )}
         {scanBerkas && (
-          <DokumenScanModal headers={headers} files={scanBerkas.files} gabungAwal={!!scanBerkas.gabungAwal} konteks={{ nopol: order.nopol || (Array.isArray(order.units) && order.units.length === 1 && order.units[0].nopol) || "" }} onClose={() => setScanBerkas(null)}
-            onSave={(fs) => { setScanBerkas(null); kirimBerkas(fs); }} />
+          <DokumenScanModal headers={headers} kirimSatu={kirimSatuBerkas} tersimpan={order.attachments || []} onClose={tutupScanBerkas}
+            konteks={{ order_id: order.order_id, nopol: order.nopol || (Array.isArray(order.units) && order.units.length === 1 && order.units[0].nopol) || "" }} />
         )}
       </footer>
       </div>
