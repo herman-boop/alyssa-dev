@@ -27,6 +27,7 @@ import kpi  # KPI & poin Admin Operasional 2 (pekan Minggu 09:00 WIB)
 import aktivitas  # Riwayat Aktivitas akun
 import belum_tagih  # Excel unit PO belum ditagih
 import permintaan_harga  # upload permintaan harga pelanggan -> HPP + Excel hasil
+import input_kilat
 import po_duplikat  # duplikat PO ke pelanggan lain (penagihan terpisah)
 import konfirmasi_harga  # Excel konfirmasi harga: deal vs invoice per unit
 import penawaran_simpan  # penawaran arsip -> riwayat harga pelanggan di Kalkulator HPP
@@ -4035,6 +4036,89 @@ async def admin_deal_prices():
 class DuplikatPoBody(BaseModel):
     items: List[dict]
     customer_nama: str
+
+
+class KilatUnit(BaseModel):
+    vehicle_type: str = ""
+    tipe_model: str = ""
+    nopol: str = ""
+    no_rangka: str = ""
+    warna: str = ""
+
+
+class KilatBody(BaseModel):
+    kunci: str                       # id unik dari layar: Enter dobel / kirim ulang tidak membuat PO kedua
+    customer_nama: str
+    customer_hp: str = ""
+    asal_kota: str
+    tujuan_kota: str
+    units: List[KilatUnit]
+    tetap_simpan: bool = False       # sudah melihat peringatan nopol / rangka kembar
+
+
+class KilatBatalBody(BaseModel):
+    kunci: str
+
+
+@api_router.get("/admin/orders/kilat-saran", dependencies=[Depends(require_admin_pin)])
+async def kilat_saran():
+    orders = [o async for o in db.orders.find({}, {"_id": 0, "customer_nama": 1, "customer_hp": 1, "asal_kota": 1, "tujuan_kota": 1}).sort("created_at", -1)]
+    contacts = [c async for c in db.contacts.find({"jenis": "pelanggan"}, {"_id": 0, "nama": 1, "no_hp": 1})]
+    return input_kilat.saran(orders, contacts)
+
+
+@api_router.post("/admin/orders/kilat", dependencies=[Depends(require_admin_pin)])
+async def kilat_simpan(body: KilatBody):
+    """Input Kilat: 1 unit = 1 PO (aturan yang sama dengan form pelanggan), tanpa WhatsApp ke pelanggan."""
+    kunci = body.kunci.strip()[:60]
+    isi = {"customer_nama": input_kilat.rapi(body.customer_nama, 120), "customer_hp": input_kilat.rapi(body.customer_hp, 30),
+           "asal_kota": input_kilat.rapi(body.asal_kota, 80).upper(), "tujuan_kota": input_kilat.rapi(body.tujuan_kota, 80).upper()}
+    if not kunci or not all(isi[k] for k in ("customer_nama", "asal_kota", "tujuan_kota")):
+        raise HTTPException(400, "Pelanggan, kota asal, dan kota tujuan wajib diisi")
+    if not 1 <= len(body.units) <= UNIT_MAX_PER_ORDER:
+        raise HTTPException(400, f"Isi 1 sampai {UNIT_MAX_PER_ORDER} unit sekali simpan")
+    valid = await _all_valid_vehicle_types()
+    now = datetime.now(timezone.utc).isoformat()
+    units = []
+    for u in body.units:
+        if u.vehicle_type and u.vehicle_type not in valid:
+            raise HTTPException(400, f"Tipe kendaraan tidak dikenal: {u.vehicle_type}")
+        n = _new_unit(u.dict(), now)
+        if not any(n[k] for k in ("vehicle_type", "tipe_model", "nopol", "no_rangka")):
+            raise HTTPException(400, "Ada unit yang kosong")
+        units.append(n)
+    sudah = [o["order_id"] async for o in db.orders.find({"kilat_kunci": kunci}, {"_id": 0, "order_id": 1}).sort("kilat_urut", 1)]
+    if sudah:
+        return {"order_ids": sudah, "customer_nama": isi["customer_nama"], "sudah_ada": True}
+    if not body.tetap_simpan:
+        lain = [o async for o in db.orders.find({"status": {"$nin": list(input_kilat.SELESAI)}}, {"_id": 0, "order_id": 1, "status": 1, "customer_nama": 1, "nopol": 1, "no_rangka": 1, "units.nopol": 1, "units.no_rangka": 1})]
+        kembar = input_kilat.cari_kembar(units, lain)
+        if kembar:
+            raise HTTPException(409, {"kembar": kembar[:10]})
+    try:
+        nama = customer_name.resolve(isi["customer_nama"], await _master_customer_names())[:120] or isi["customer_nama"]
+        if nama != isi["customer_nama"]:
+            isi["customer_nama_input"], isi["customer_nama"] = isi["customer_nama"], nama
+    except Exception as e:
+        logger.warning(f"[customer_name] gagal merapikan input kilat: {e}")
+    # order_id dibentuk dari kunci, dan _id = order_id: dua permintaan yang tiba bersamaan tidak bisa membuat PO dobel.
+    docs = [input_kilat.dokumen(isi, u, f"ORD-{uuid.uuid5(uuid.NAMESPACE_URL, f'{kunci}/{i}').hex[:10].upper()}", kunci, i, now) for i, u in enumerate(units)]
+    for d in docs:
+        await db.orders.update_one({"_id": d["order_id"]}, {"$setOnInsert": d}, upsert=True)
+    for d in docs:
+        await notify_odoo("order.created", {"order_id": d["order_id"], "customer": {"nama": d["customer_nama"], "hp": d["customer_hp"], "email": ""},
+                                            "vehicle": {"type": d["vehicle_type"], "nopol": d["nopol"]}, "route": f'{d["asal_kota"]} → {d["tujuan_kota"]}', "pickup": {"date": "", "time": ""}})
+    return {"order_ids": [d["order_id"] for d in docs], "customer_nama": isi["customer_nama"], "sudah_ada": False}
+
+
+@api_router.post("/admin/orders/kilat/batal", dependencies=[Depends(require_admin_pin)])
+async def kilat_batal(body: KilatBatalBody):
+    """Batalkan PO yang baru dibuat lewat Input Kilat: status jadi Dibatalkan (tidak dihapus). PO yang sudah diproses tidak disentuh."""
+    r = await db.orders.update_many({"kilat_kunci": body.kunci, "sumber": input_kilat.SUMBER, "status": "NEW", "trip_id": None, "units.status_invoice": UNIT_STATUS_INVOICE_DEFAULT},
+                                    {"$set": {"status": "CANCELLED", "updated_at": datetime.now(timezone.utc).isoformat()}})
+    if not r.modified_count:
+        raise HTTPException(409, "PO ini sudah diproses atau sudah dibatalkan")
+    return {"dibatalkan": r.modified_count}
 
 
 @api_router.post("/admin/orders/duplikat", dependencies=[Depends(require_admin_pin)])

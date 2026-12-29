@@ -66,6 +66,7 @@ Pola tes backend: `AsyncMongoMockClient`, `monkeypatch.setattr(server, "db", db)
 - **Invoice**: harga sudah termasuk PPN 1,1% (opsi); PPh 23 2%; asuransi terpisah dari dasar pajak; DP/pelunasan proporsional (kwitansi). Muat 1 halaman A4. Keterangan unit tercetak `UNIT | NO. RANGKA LENGKAP (ASAL–TUJUAN)` (permintaan pemilik, Des 2026).
 - **Link tugas driver** (`/task/{token}`) ditutup ("Tugas sudah selesai") hanya jika leg berstatus `Selesai`. Link butuh Leg tersimpan di server.
 - **BASTK** membaca `trip.customer_data` (snapshot saat PO dikonversi ke trip); mengubah alamat PO di admin ikut memutakhirkan BASTK bila belum diketik manual.
+- **Input Kilat** (tab Pesanan; `InputKilat.jsx`, `kilatBaca.js`, `backend/input_kilat.py`): 1 unit = 1 PO, tidak mengirim WhatsApp, `kunci` mencegah PO dobel, dan data yang kurang ditandai "Belum lengkap" (jangan ditebak). Batalkan = status CANCELLED, tidak menghapus.
 - **Isi cetak BASTK** disusun di `bastkModel.js`, dipakai PDF (`BASTKPage.jsx`) dan Word (`bastkOffice.js`). Kelengkapan yang belum dicentang tercetak kotak kosong (jangan dicentang otomatis). QR selalu ke alamat resmi. HP pemesan tidak dicetak.
 - **Admin auth**: PIN lewat header `X-Admin-Pin`, atau token akun. Mode **terbuka tanpa password** aktif kecuali `ADMIN_LOCK=1` (permintaan pemilik). Lihat `docs/BACKLOG.md` (keamanan).
 
