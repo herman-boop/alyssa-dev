@@ -21,7 +21,7 @@ export function kotakMobil(box, W, H) {
   return [kx / W, ky / H, bw / W, bh / H];
 }
 
-export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan, onBatal }) {
+export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan, onHasil, onBatal }) {
   const [asal] = useState(() => URL.createObjectURL(file)), [hasil, setHasil] = useState(null), [sibuk, setSibuk] = useState("Merapikan foto…");
   const [info, setInfo] = useState(""), [salah, setSalah] = useState(""), [atur, setAtur] = useState(false), [penuh, setPenuh] = useState(false);
   const bmp = useRef(null), dt = useRef({ quad: null, box: null, nopol: "" }), hidup = useRef(true);
@@ -51,7 +51,9 @@ export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => URL.revokeObjectURL(asal), [asal]);
 
+  // onHasil: driver belum tersimpan (form Tambah / Edit), jadi fotonya diserahkan dulu dan diunggah saat form disimpan
   const simpan = () => kerja("Menyimpan…", async () => {
+    if (onHasil) { onHasil(hasil.blob, dt.current.nopol); return; }
     const fd = new FormData(); fd.append("foto", hasil.blob, `${jenis}.jpg`);
     const r = await axios.post(`${API}/admin/drivers/${driverId}/foto/${jenis}`, fd, { headers });
     onSimpan({ [`foto_${jenis}`]: r.data.url }, dt.current.nopol);
@@ -59,7 +61,7 @@ export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan
 
   return (
     <div className="sc sc-ed" role="dialog" aria-modal="true" aria-label={NAMA[jenis]} data-testid={`fk-${jenis}`} style={{ zIndex: 10050 }} onClick={(e) => e.stopPropagation()}>
-      <div className="sc-atas"><div className="sc-w" style={{ padding: "12px 16px" }}><h2>{NAMA[jenis]}</h2><p>{sibuk || "Periksa hasilnya, lalu simpan."}</p></div></div>
+      <div className="sc-atas"><div className="sc-w" style={{ padding: "12px 16px" }}><h2>{NAMA[jenis]}</h2><p>{sibuk || "Periksa hasilnya dulu."}</p></div></div>
       <div className="sc-ed-k" aria-busy={!!sibuk}>
         {hasil ? <img src={hasil.url} alt={`Hasil ${NAMA[jenis]}`} data-testid="fk-hasil" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", minHeight: 0, borderRadius: 6, opacity: sibuk ? 0.5 : 1 }} /> : <img src={asal} alt="Foto asli" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", minHeight: 0, opacity: 0.4 }} />}
       </div>
@@ -69,7 +71,7 @@ export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan
         <button type="button" className="sc-b" disabled={!!sibuk || !hasil} onClick={() => kerja("Memutar…", async () => pasang(await ubahGambar(hasil.blob, { putar: 1 })))} data-testid="fk-putar">Putar</button>
         {jenis === "stnk" ? <button type="button" className="sc-b" disabled={!!sibuk || !hasil} onClick={() => setAtur(true)} data-testid="fk-sudut">Atur sudut</button>
           : <button type="button" className="sc-b" disabled={!!sibuk || !hasil} onClick={() => kerja("Merapikan foto…", async () => { await pasang(await potong(!penuh)); setPenuh(!penuh); setInfo(""); })} data-testid="fk-penuh">{penuh ? "Potong otomatis" : "Foto penuh"}</button>}
-        <button type="button" className="sc-b u" disabled={!!sibuk || !hasil} onClick={simpan} data-testid="fk-simpan">Simpan</button>
+        <button type="button" className="sc-b u" disabled={!!sibuk || !hasil} onClick={simpan} data-testid="fk-simpan">{onHasil ? "Pakai foto ini" : "Simpan"}</button>
       </div></div>
       {atur && <SudutEditor file={file} url={asal} awal={dt.current.quad} otomatis={dt.current.quad} onBatal={() => setAtur(false)} onTerapkan={(q) => { setAtur(false); dt.current.quad = q; setInfo(""); kerja("Merapikan foto…", async () => pasang(await potong(false))); }} />}
     </div>
