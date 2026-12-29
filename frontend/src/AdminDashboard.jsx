@@ -45,6 +45,7 @@ import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager,
 import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contact, CopyCheck, Diff, Download, FileChartColumn, FileText, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Mail, MessageCircle, Package, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RotateCw, Route, ScanSearch, Search, Settings, Ship, SlidersHorizontal, Stamp, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet } from "lucide-react";
 import DokModal from "./DokModal";
 import { fakturHtml } from "./fakturHtml";
+import { kwitansiHtml } from "./kwitansiHtml";
 import { fakturDocx, fakturXlsx } from "./fakturOffice";
 import { dokUnduhXlsx, tgl as tglDok } from "./dokumen";
 import { modelRekapInvoice } from "./modelLaporan";
@@ -6913,9 +6914,6 @@ function uraianFakturPajak(d, jenisUnit, rute) {
    ini, jadi cetak ulang kwitansi lama tetap konsisten walau ada pembayaran baru. */
 function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
   const meta = rec.meta || {};
-  const fRp = (n) => (Number(n) || 0).toLocaleString("id-ID") + ",00";
-  const fmtTgl = (iso) => { if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "—"; const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}-${m}-${y}`; };
-  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const total = invTotalFromRec(rec).total;
   const sorted = [...(rec.payments || [])].sort((a, b) => (a.tanggal || "").localeCompare(b.tanggal || "") || (a.created_at || "").localeCompare(b.created_at || ""));
   const idx = sorted.findIndex((p) => p.id === pay.id);
@@ -6923,12 +6921,11 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
   const cum = upto.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const sisa = total - cum;
   const amount = Number(pay.amount) || 0;
-  const noInv = meta.no_invoice || rec.no_dokumen || "—";
-  // No. PO Pelanggan: isian khusus di faktur, kalau kosong PO per unit (unik, digabung koma). Tidak lagi menampilkan No. Pesanan (kode ORD panjang).
+  const noInv = meta.no_invoice || rec.no_dokumen || "-";
+  // No. PO Pelanggan: isian khusus di faktur, kalau kosong PO per unit (unik, digabung koma). Dicetak sekali di kanan atas.
   const poPel = String(meta.no_po_pelanggan || "").trim()
     || [...new Set((rec.lines || []).map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
   const customer = rec.customer || meta.customer_nama || "";
-  const { ttdNama, ttdJabatan } = meta;
   // Cetak biasa: pakai gambar gabungan TTD + stempel + materai (milik faktur, atau bawaan). Polos: tanpa gambar, area TTD dikosongkan untuk tanda tangan basah.
   const stempel = opt.polos ? null : (meta.stempel || DOC_DEFAULT_STEMPEL);
   // Tahap pembayaran otomatis dari urutan & sisa tagihan: pembayaran pertama yang belum melunasi = "DP", berikutnya yang belum
@@ -6937,9 +6934,8 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
   const lunasKini = total > 0 && cum >= total;
   const tahap = lunasKini ? (nBayar > 1 ? "Pelunasan" : "") : (nBayar > 1 ? `DP ${nBayar}` : "DP");
   const pctIni = total > 0 ? Math.round((amount / total) * 10000) / 100 : 0;
-  const untuk = `${tahap === "Pelunasan" ? "Pelunasan" : `Pembayaran${tahap ? ` ${tahap}` : ""}`} Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""}`;
-  const ketOtomatis = tahap ? `${tahap} Faktur ${noInv}${poPel ? ` (No. PO Pelanggan: ${poPel})` : ""} — ${pctIni.toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari total tagihan` : "";
-  const statusTxt = sisa <= 0 ? "LUNAS" : `Pembayaran sebagian — sisa tagihan Rp ${fRp(sisa)}`;
+  const untuk = `${tahap === "Pelunasan" ? "Pelunasan" : `Pembayaran${tahap ? ` ${tahap}` : ""}`} Faktur ${noInv}`;
+  const ketOtomatis = tahap ? `${tahap} Faktur ${noInv}, ${pctIni.toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari total tagihan` : "";
   // Rincian pembayaran ini: jasa (DPP), PPN, PPh 23, dan premi asuransi, dibagi PROPORSIONAL terhadap Total Tagihan
   // (alokasi kumulatif): DP 50% dari total = 50% dari tiap komponen, pelunasan mengisi sisanya. Jumlah semua baris selalu
   // = jumlah diterima. Tampil kalau faktur punya PPN atau PPh.
@@ -6949,95 +6945,7 @@ function buildKwitansiHtml(rec, pay, kwNo, opt = {}) {
     const a1 = alokasi(cum), a0 = alokasi(cum - amount);
     rinci = { rt: a1.rt - a0.rt, kJasa: a1.jasa - a0.jasa, kPpn: a1.ppn - a0.ppn, kPph: a1.pph - a0.pph, kPremi: a1.premi - a0.premi, kLebih: a1.lebih - a0.lebih, pecahan: a0.rt > 0 || a1.rt < 1 };
   }
-  const rinciHtml = rinci ? `
-    <table class="kw-sum kw-rinci">
-      <tr class="kw-rinci-h"><td colspan="2">Rincian pembayaran ini${rinci.pecahan ? ` — ${(rinci.rt * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}% dari Total Tagihan` : ""}</td></tr>
-      <tr><td>Jasa pengiriman (DPP)</td><td class="num">Rp ${fRp(rinci.kJasa)}</td></tr>
-      ${tt.ppn > 0 ? `<tr><td>PPN Logistik (1,1%)</td><td class="num">Rp ${fRp(rinci.kPpn)}</td></tr>` : ""}
-      ${tt.pph > 0 ? `<tr><td>Potongan PPh 23 (2%)</td><td class="num">- Rp ${fRp(rinci.kPph)}</td></tr>` : ""}
-      ${rinci.kPremi > 0 ? `<tr class="kw-rinci-sub"><td>Subtotal jasa (dasar faktur pajak)</td><td class="num">Rp ${fRp(rinci.kJasa + rinci.kPpn - rinci.kPph)}</td></tr>` : ""}
-      ${rinci.kPremi > 0 ? `<tr><td>Premi asuransi (tanpa PPN, di luar faktur pajak)</td><td class="num">Rp ${fRp(rinci.kPremi)}</td></tr>` : ""}
-      ${rinci.kLebih > 0 ? `<tr><td>Kelebihan pembayaran</td><td class="num">Rp ${fRp(rinci.kLebih)}</td></tr>` : ""}
-      <tr class="last"><td>Jumlah diterima</td><td class="num">Rp ${fRp(amount)}</td></tr>
-    </table>` : "";
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(kwNo)}</title>
-  <style>
-    ${DOC_BASE_CSS}
-    @page { size: A4 portrait; margin: 12mm; }
-    html { print-color-adjust: exact; -webkit-print-color-adjust: exact; text-rendering: geometricPrecision; -webkit-font-smoothing: antialiased; }
-    .doc-sheet { padding: 0; max-width: 186mm; margin: 0 auto; }
-    ${opt.forImage ? ".doc-sheet { max-width:none; width:751px; padding:24px; }" : ""}
-    .doc-title { font-size: 23px; }
-    .doc-title, .doc-brand-name { color: #000 !important; }
-    .doc-footer { font-size: 9px; }
-    .kw-meta { display:flex; justify-content:space-between; gap:16px; margin:2px 0 14px; font-size:11px; }
-    .kw-meta b { font-weight:800; }
-    .kw-body { border:1px solid ${DOC_BRAND.line}; border-radius:8px; padding:4px 16px; margin-bottom:14px; }
-    .kw-row { display:flex; gap:10px; padding:9px 0; border-bottom:1px dashed ${DOC_BRAND.line}; font-size:11.5px; }
-    .kw-row:last-child { border-bottom:0; }
-    .kw-k { width:130px; flex-shrink:0; color:${DOC_BRAND.muted}; }
-    .kw-v { flex:1; font-weight:700; }
-    .kw-v.terb { font-style:italic; }
-    .kw-amount { display:flex; justify-content:space-between; align-items:center; background:${DOC_BRAND.navyDeep}; color:#fff; padding:12px 18px; border-radius:6px; margin-bottom:14px; }
-    .kw-amount span:first-child { font-size:10.5px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; opacity:.85; }
-    .kw-amount span:last-child { font-size:22px; font-weight:900; }
-    table.kw-sum { width:100%; border-collapse:collapse; margin-bottom:10px; font-size:10.5px; }
-    table.kw-sum td { padding:6px 8px; border-bottom:1px solid ${DOC_BRAND.line}; background:${DOC_BRAND.paperMist}; }
-    table.kw-sum td.num { text-align:right; font-weight:700; }
-    table.kw-sum tr.last td { font-weight:900; font-size:11.5px; border-bottom:1.5px solid ${DOC_BRAND.navy}; }
-    table.kw-rinci tr.kw-rinci-sub td { font-weight:800; background:#fff; border-bottom:1px solid ${DOC_BRAND.line}; border-top:1px solid ${DOC_BRAND.line}; }
-    table.kw-rinci tr.kw-rinci-h td { background:#fff; font-weight:800; font-size:10px; text-transform:uppercase; letter-spacing:.4px; color:${DOC_BRAND.muted}; padding:4px 0; border-bottom:1px solid ${DOC_BRAND.navy}; }
-    .kw-status { display:inline-block; padding:3px 12px; border:1.5px solid ${DOC_BRAND.navy}; border-radius:12px; font-weight:800; font-size:10px; margin-bottom:6px; }
-    .kw-note { font-size:9.5px; color:${DOC_BRAND.muted}; line-height:1.6; }
-    .kw-sign-row { display:flex; justify-content:space-between; align-items:flex-end; margin-top:22px; }
-    .kw-materai { width:96px; height:64px; border:1.5px dashed #888; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:8.5px; text-align:center; color:#444; line-height:1.4; }
-    .kw-sign-cell { width:260px; text-align:center; }
-    .kw-sign-lbl { font-size:10px; color:${DOC_BRAND.muted}; margin-bottom:6px; }
-    .kw-sign-stamp { height:78px; display:flex; align-items:center; justify-content:center; margin-bottom:2px; }
-    .kw-sign-stamp img { max-height:78px; max-width:200px; object-fit:contain; }
-    .kw-sign-stamp.ada { height:auto; min-height:78px; }
-    .kw-sign-stamp.ada img { max-height:120px; max-width:240px; }
-    .kw-sign-stamp.empty { height:56px; }
-    .kw-sign-pt { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; }
-    .kw-sign-name { font-size:11px; font-weight:800; color:${DOC_BRAND.ink}; margin-top:2px; }
-    .kw-sign-jab { font-size:9.5px; color:${DOC_BRAND.muted}; margin-top:2px; }
-  </style></head><body>
-  <div class="doc-sheet">
-    ${docHeader({ docTitle: "KWITANSI", logoUrl: "/logo.png" })}
-    <div class="kw-meta">
-      <div>No. Kwitansi: <b>${esc(kwNo)}</b></div>
-      <div>Tanggal: <b>${fmtTgl(pay.tanggal)}</b></div>
-    </div>
-    <div class="kw-body">
-      <div class="kw-row"><span class="kw-k">Telah terima dari</span><span class="kw-v">${esc(customer) || "&nbsp;"}</span></div>
-      <div class="kw-row"><span class="kw-k">Uang sejumlah</span><span class="kw-v terb">${terbilangRupiah(amount)}</span></div>
-      <div class="kw-row"><span class="kw-k">Untuk pembayaran</span><span class="kw-v">${esc(untuk)}</span></div>
-      <div class="kw-row"><span class="kw-k">Metode pembayaran</span><span class="kw-v">${esc(pay.metode) || "—"}</span></div>
-      ${(pay.catatan || ketOtomatis) ? `<div class="kw-row"><span class="kw-k">Keterangan</span><span class="kw-v">${esc(pay.catatan || ketOtomatis)}</span></div>` : ""}
-    </div>
-    <div class="kw-amount"><span>Jumlah diterima</span><span>Rp ${fRp(amount)}</span></div>
-    ${rinciHtml}
-    <table class="kw-sum">
-      <tr><td>Total Tagihan Faktur</td><td class="num">Rp ${fRp(total)}</td></tr>
-      <tr><td>Total Diterima (sampai kwitansi ini)</td><td class="num">Rp ${fRp(cum)}</td></tr>
-      <tr class="last"><td>${sisa < 0 ? "Kelebihan Bayar" : "Sisa Tagihan"}</td><td class="num">Rp ${fRp(Math.abs(sisa))}</td></tr>
-    </table>
-    <div class="kw-status">${statusTxt}</div>
-    <div class="kw-note">Kwitansi ini merupakan bukti penerimaan pembayaran atas faktur tersebut di atas.</div>
-    <div class="kw-sign-row">
-      ${amount > 5000000 && !stempel ? `<div class="kw-materai"><b>Meterai Rp10.000</b><span>(nominal di atas Rp5 juta)</span></div>` : "<div></div>"}
-      <div class="kw-sign-cell">
-        <div class="kw-sign-lbl">Hormat Kami,</div>
-        <div class="kw-sign-stamp ${stempel ? "ada" : "empty"}">${stempel ? `<img src="${stempel}" alt="stempel">` : ""}</div>
-        <div class="kw-sign-pt">PT. Alyssa Auto Logistik</div>
-        ${ttdNama ? `<div class="kw-sign-name">( ${esc(ttdNama)} )</div>` : ""}
-        ${ttdJabatan ? `<div class="kw-sign-jab">${esc(ttdJabatan)}</div>` : ""}
-      </div>
-    </div>
-    ${docFooter({ docNo: `Kwitansi ${esc(kwNo)}` })}
-  </div>
-  ${opt.forImage ? "" : "<script>window.onload=()=>window.print()<\/script>"}
-  </body></html>`;
+  return kwitansiHtml({ kwNo, pay, customer, noInv, poPel, untuk, keterangan: pay.catatan || ketOtomatis, amount, total, cum, sisa, rinci, tt, meta, stempel, opt });
 }
 
 /* Kwitansi digital: gambar PNG (lengkap dengan TTD, stempel, materai) untuk dibagikan lewat WhatsApp atau disimpan,
@@ -7048,7 +6956,7 @@ async function imageKwitansi(recId, payId, headers, opt = {}) {
   if (!pay) throw new Error("Pembayaran tidak ditemukan");
   const { data: nk } = await axios.post(`${API}/admin/doc-history/${recId}/payments/${payId}/kwitansi-no`, {}, { headers });
   const html = buildKwitansiHtml(rec, pay, nk.no_kwitansi, { ...opt, forImage: true });
-  const blob = await htmlKePng(html, 751, ".doc-sheet");
+  const blob = await htmlKePng(html, 766, ".doc-sheet");
   if (!blob) throw new Error("gambar kosong");
   return bagikanPng(blob, opt.polos ? `${nk.no_kwitansi}_polos` : nk.no_kwitansi, `Kwitansi ${nk.no_kwitansi}`);
 }
