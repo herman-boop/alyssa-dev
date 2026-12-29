@@ -52,6 +52,8 @@ import { modelRekapInvoice } from "./modelLaporan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
 import PermintaanHarga from "./PermintaanHarga";
 import SimpanKeKalkulator from "./SimpanKeKalkulator";
+import InputKilat from "./InputKilat";
+import { yangKurang } from "./kilatBaca";
 import { daftarDriverRows, daftarDriverCsv, kunciNamaDriver } from "./daftarDriver";   // armada & jasa: lihat daftarDriver.js
 import { namaUntukLink, pesanLinkTugas } from "./pesanLinkTugas";
 import { htmlDaftarDriver, kirimGambarDaftarDriver } from "./daftarDriverDoc";
@@ -773,6 +775,8 @@ function Dashboard({ pin, me, onLogout }) {
       )}
 
       {activeTab === "pesanan" && <>
+
+      <InputKilat headers={headers} vehicleTypes={vehicleTypes} onJadi={loadAll} />
 
       {/* ── Metric row ── */}
       {stats && (
@@ -3173,6 +3177,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
     if (p.length !== 3) return s;
     return `${p[2]}/${p[1]}/${p[0]}${t ? ` ${t}` : ""}`;
   };
+  const kurang = yangKurang(order);   // hanya PO dari Input Kilat
   const jadwalDiminta = (order.pickup_date || order.pickup_time)
     ? `${fmtDT(order.pickup_date) || "—"}${order.pickup_time ? ` ${order.pickup_time}` : ""}`.trim()
     : "";
@@ -3190,6 +3195,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
         className="oc-ring"
         data-testid={`adm-order-summary-${order.order_id}`}
       >
+        {kurang.length > 0 && <span className="oc-kurang" data-testid={`adm-kurang-${order.order_id}`}><b>Belum lengkap:</b> {kurang.join(", ")}</span>}
         <div className="oc-kepala">
           <span className="oc-id">{order.order_id}</span>
           <span className={`adm-chip ${lbl.cls}`} data-testid={`adm-status-${order.order_id}`}>{lbl.txt}</span>

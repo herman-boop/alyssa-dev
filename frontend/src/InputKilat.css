@@ -1,0 +1,24 @@
+/* Input Kilat (tab Pesanan). Selalu terang seperti kartu pesanan; warna sendiri karena token --border halaman admin berformat lain. */
+.ik { --k-garis: #d5dee8; --k-lembut: #f1f5f9; --k-redup: #4d6078; --k-teks: #111a28; background: #fff; border: 1px solid var(--k-garis); border-radius: 12px; padding: 16px; margin-bottom: 18px; color: var(--k-teks); }
+.ik-atas h2 { margin: 0; font-size: 17px; font-weight: 700; } .ik-atas p { margin: 2px 0 12px; font-size: 13px; color: var(--k-redup); }
+.ik-langkah { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 10px; padding: 0; }
+.ik-langkah li > * { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 44px; padding: 4px 2px; border: 0; border-top: 3px solid var(--k-garis); background: none; color: var(--k-redup); font: inherit; font-size: 13px; text-align: left; }
+.ik-langkah .kini > * { border-color: #0f8b9b; color: var(--k-teks); font-weight: 700; } .ik-langkah .beres > * { border-color: #0f8b9b; cursor: pointer; }
+.ik-langkah b { color: var(--k-teks); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ik-baris { display: flex; gap: 8px; }
+.ik-baris input { flex: 1; min-width: 0; height: 52px; padding: 0 14px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: var(--k-teks); font: inherit; font-size: 17px; }
+.ik-baris input::placeholder { color: var(--k-redup); opacity: 1; }
+.ik input:focus-visible, .ik button:focus-visible { outline: 3px solid #3aa6b5; outline-offset: 1px; }
+.ik-ok { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: #0b6f80; color: #fff; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; } .ik-ok:disabled { opacity: .55; cursor: default; }
+.ik-list, .ik-unit { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--k-garis); border-radius: 8px; overflow: hidden; }
+.ik-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 6px 14px; cursor: pointer; } .ik-list li + li, .ik-unit li + li { border-top: 1px solid var(--k-garis); }
+.ik-list li:hover { background: var(--k-lembut); } .ik-list li.pilih { background: var(--k-lembut); box-shadow: inset 3px 0 0 #0f8b9b; }
+.ik-list b { overflow-wrap: anywhere; } .ik-list span { color: var(--k-redup); font-size: 13px; text-align: right; }
+.ik-unit li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 9px 14px; font-size: 14px; font-variant-numeric: tabular-nums; } .ik-n { color: var(--k-redup); min-width: 16px; }
+.ik-salah { margin: 10px 0 0; color: #b42318; font-size: 14px; }
+.ik-kembar, .ik-jadi { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--k-garis); border-radius: 8px; background: var(--k-lembut); font-size: 14px; }
+.ik-kembar { border-color: #c2820a; } .ik-kembar ul { margin: 6px 0 10px; padding-left: 18px; } .ik-kembar div { display: flex; flex-wrap: wrap; gap: 8px; }
+.ik-jadi { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ik-lain, .ik-jadi button, .ik-salah button { min-height: 44px; padding: 0 16px; border: 1px solid #94a3b8; border-radius: 8px; background: transparent; color: var(--k-teks); font: inherit; font-weight: 700; cursor: pointer; }
+.oc-kurang { display: block; padding: 8px 14px; font-size: 13px; color: #8a5a00; background: #fff6e0; border-bottom: 1px solid #f0d9a0; }
+@media (max-width: 560px) { .ik { padding: 14px 12px; } .ik-baris { flex-direction: column; } .ik-baris input { flex: none; width: 100%; } .ik-ok { min-height: 50px; } }
