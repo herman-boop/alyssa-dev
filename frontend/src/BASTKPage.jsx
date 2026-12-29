@@ -256,6 +256,20 @@ export default function BASTKPage() {
   };
   const kembaliKeDriver = () => { if (driverMode.back) window.location.href = driverMode.back; else window.history.back(); };
 
+  // Muat 1 halaman A4: kalau isinya panjang (alamat/catatan), dokumen dikecilkan seperlunya, paling kecil 72%. Dipanggil juga oleh pembuat PDF di server.
+  useEffect(() => {
+    const muat = () => {
+      const el = document.querySelector(".bk-print"); if (!el) return 1;
+      el.style.zoom = "1"; const lama = el.style.cssText; el.style.setProperty("width", "190mm", "important"); el.style.setProperty("max-width", "none", "important");
+      const penuh = (277 * 96) / 25.4 - 6; let z = 1;
+      while (z > 0.72 && el.scrollHeight * z > penuh) { z = Math.round((z - 0.02) * 100) / 100; el.style.setProperty("width", `${190 / z}mm`, "important"); }
+      el.style.cssText = lama; el.style.zoom = String(z); return z;
+    };
+    const lepas = () => { const el = document.querySelector(".bk-print"); if (el) el.style.zoom = ""; };
+    window.__bastkMuat = muat; window.addEventListener("beforeprint", muat); window.addEventListener("afterprint", lepas);
+    return () => { delete window.__bastkMuat; window.removeEventListener("beforeprint", muat); window.removeEventListener("afterprint", lepas); };
+  }, []);
+
   // PDF di-generate di BACKEND (Chromium headless via Playwright merender
   // halaman ini apa adanya, lalu page.pdf()) — BUKAN window.print() + dialog
   // print bawaan Android yang hasilnya beda-beda tergantung device/driver,
@@ -380,41 +394,41 @@ export default function BASTKPage() {
         <div className="bk-header">
           <div className="bk-header-left">
             <div className="bk-logo-box">
-              <img src="/logo.png" alt="PT Alyssa Auto Logistik" width={66} height={66} style={{ objectFit: "contain" }} />
+              <img src="/logo.png" alt="PT Alyssa Auto Logistik" width={58} height={58} style={{ objectFit: "contain" }} />
             </div>
             <div>
-              <div className="bk-brand-name">PT ALYSSA AUTO LOGISTIK</div>
+              <div className="bk-brand-name">PT. ALYSSA AUTO LOGISTIK</div>
               <div className="bk-brand-tag">Berita Acara Serah Terima Kendaraan</div>
-              <div className="bk-brand-meta">alyssalogistik.co.id · 0818 631 135</div>
+              <div className="bk-brand-meta">alyssalogistik.co.id, 0818 631 135</div>
             </div>
           </div>
           <div className="bk-header-right">
             <div className="bk-doc-no">No. BASTK</div>
             <div className="bk-doc-no-val" data-testid="bk-doc-no">{bastkNo}</div>
             <div className="bk-doc-trip-id">Trip: <span className="bk-mono">{(data.trip_id || "").slice(0, 24)}</span></div>
-            <div className="bk-doc-date">{todayStr}</div>
+            <div>Tanggal: <span className="bk-doc-date">{todayStr}</span></div>
           </div>
         </div>
 
         {/* DATA KENDARAAN — full width, 4 kolom biar hemat tinggi */}
         <section className="bk-panel">
-          <div className="bk-panel-head">DATA KENDARAAN</div>
+          <div className="bk-panel-head">Data kendaraan</div>
           <div className="bk-kv-grid">
-            <div className="bk-kv"><span className="k">No. Polisi</span><span className="v bk-mono">{data.nopol || "—"}</span></div>
-            <div className="bk-kv"><span className="k">Tipe</span><span className="v">{vehicleType || data.tipe_kendaraan || "—"}</span></div>
-            <div className="bk-kv"><span className="k">No. Rangka</span><span className="v bk-mono">{data.no_rangka || "—"}</span></div>
-            <div className="bk-kv"><span className="k">Warna</span><span className="v">{customer.warna || "—"}</span></div>
-            <div className="bk-kv"><span className="k">Tahun</span><span className="v">{customer.tahun || "—"}</span></div>
-            <div className="bk-kv"><span className="k">Kilometer</span><span className="v">{customer.km || "—"}</span></div>
-            <div className="bk-kv"><span className="k">Kondisi</span><span className="v">{customer.kondisi || "—"}</span></div>
-            <div className="bk-kv"><span className="k">PIC</span><span className="v">{customer.pic || "—"}</span></div>
-            <div className="bk-kv bk-kv-full"><span className="k">Rute</span><span className="v">{data.route || "—"}</span></div>
+            <div className="bk-kv"><span className="k">No. Polisi</span><span className="v bk-mono">{data.nopol || "-"}</span></div>
+            <div className="bk-kv"><span className="k">Tipe</span><span className="v">{vehicleType || data.tipe_kendaraan || "-"}</span></div>
+            <div className="bk-kv"><span className="k">No. Rangka</span><span className="v bk-mono">{data.no_rangka || "-"}</span></div>
+            <div className="bk-kv"><span className="k">Warna</span><span className="v">{customer.warna || "-"}</span></div>
+            <div className="bk-kv"><span className="k">Tahun</span><span className="v">{customer.tahun || "-"}</span></div>
+            <div className="bk-kv"><span className="k">Kilometer</span><span className="v">{customer.km || "-"}</span></div>
+            <div className="bk-kv"><span className="k">Kondisi</span><span className="v">{customer.kondisi || "-"}</span></div>
+            <div className="bk-kv"><span className="k">PIC</span><span className="v">{customer.pic || "-"}</span></div>
+            <div className="bk-kv bk-kv-full"><span className="k">Rute</span><span className="v">{data.route || "-"}</span></div>
           </div>
         </section>
 
         {/* PELANGGAN — satu tabel gabungan (Menyerahkan + Menerima berdampingan) */}
         <section className="bk-panel">
-          <div className="bk-panel-head">SERAH TERIMA PELANGGAN</div>
+          <div className="bk-panel-head">Serah terima pelanggan</div>
           <table className="bk-table bk-table-split">
             <thead>
               <tr>
@@ -424,25 +438,25 @@ export default function BASTKPage() {
               </tr>
             </thead>
             <tbody>
-              <tr><th>Nama</th><td>{customer.penyerah_nama || "—"}</td><td>{customer.penerima_nama || "—"}</td></tr>
+              <tr><th>Nama</th><td>{customer.penyerah_nama || "-"}</td><td>{customer.penerima_nama || "-"}</td></tr>
               {/* No. HP: hanya yang diisi di tab Asal (Menyerahkan) / Tujuan (Menerima), dan hanya kalau ada. HP pemesan (tab terakhir) tidak ikut dicetak
                   (cegah pelanggan dilobi langsung). Data lama yang terlanjur menyalin HP pemesan juga disembunyikan. */}
-              {(hpAsal || hpTujuan) && <tr><th>No. HP</th><td>{hpAsal || "—"}</td><td>{hpTujuan || "—"}</td></tr>}
-              <tr><th>Alamat</th><td className="bk-wrap">{customer.penyerah_alamat || "—"}</td><td className="bk-wrap">{customer.penerima_alamat || "—"}</td></tr>
+              {(hpAsal || hpTujuan) && <tr><th>No. HP</th><td>{hpAsal || "-"}</td><td>{hpTujuan || "-"}</td></tr>}
+              <tr><th>Alamat</th><td className="bk-wrap">{customer.penyerah_alamat || "-"}</td><td className="bk-wrap">{customer.penerima_alamat || "-"}</td></tr>
             </tbody>
           </table>
         </section>
 
         {/* SKETSA + DAMAGE CHECKLIST */}
         <section className="bk-panel">
-          <div className="bk-panel-head">SKETSA KENDARAAN &amp; CHECKLIST KERUSAKAN</div>
+          <div className="bk-panel-head">Sketsa kendaraan dan catatan kerusakan</div>
           <div className="bk-sketch-meta">
-            <div className="bk-sketch-meta-item"><b>Tipe:</b> {vehicleType || "—"}</div>
+            <div className="bk-sketch-meta-item"><b>Tipe:</b> {vehicleType || "-"}</div>
             <div className="bk-sketch-meta-item"><b>Total tanda:</b> {marks.length}</div>
             <div className="bk-codes-row">
               {DAMAGE_CODES.map((c) => (
-                <span key={c.code} className="bk-code-pill" style={{ background: c.bg, color: c.color, borderColor: c.color }}>
-                  <b>{c.code}</b> = {c.label}
+                <span key={c.code} className="bk-code-pill" style={{ "--c": c.color }}>
+                  <b>{c.code}</b> {c.label}
                 </span>
               ))}
             </div>
@@ -467,7 +481,7 @@ export default function BASTKPage() {
                   <button
                     type="button"
                     className={`bk-mark${selMark === m.id ? " sel" : ""}${m.fase === "tujuan" ? " baru" : ""}`}
-                    style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: "#fff", borderColor: code.color }}
+                    style={{ left: `${m.x}%`, top: `${m.y}%`, background: code.color, color: ["B", "CL", "L"].includes(m.code) ? "#111a28" : "#fff", borderColor: code.color, fontSize: m.code.length > 2 ? 7 : undefined }}
                     onPointerDown={(e) => markDown(e, m)}
                     onPointerMove={markMove}
                     onPointerUp={(e) => markUp(e, m)}
@@ -501,8 +515,8 @@ export default function BASTKPage() {
                 const n = marks.filter((m) => m.code === c.code).length;
                 if (n === 0) return null;
                 return (
-                  <span key={c.code} className="bk-code-pill" style={{ background: c.bg, color: c.color, borderColor: c.color }}>
-                    <b>{c.code}</b> × {n}
+                  <span key={c.code} className="bk-code-pill" style={{ "--c": c.color }}>
+                    <b>{c.code}</b> {c.label}: {n}
                   </span>
                 );
               })}
@@ -512,108 +526,66 @@ export default function BASTKPage() {
 
         {/* CATATAN */}
         <section className="bk-panel">
-          <div className="bk-panel-head">CATATAN TAMBAHAN</div>
-          <div className="bk-catatan-display">{catatan || "—"}</div>
+          <div className="bk-panel-head">Catatan tambahan</div>
+          <div className="bk-catatan-display">{catatan || "-"}</div>
         </section>
 
-        {/* SYARAT & KETENTUAN */}
-        <section className="bk-panel">
-          <div className="bk-panel-head">SYARAT &amp; KETENTUAN</div>
-          <ul className="bk-terms">
-            <li><b>Resiko:</b> Kerusakan atau kehilangan tanpa asuransi ditanggung pemilik.</li>
-            <li><b>Barang Konsumen:</b> Barang di dalam kendaraan bukan tanggung jawab logistik.</li>
-            <li><b>Barang Terlarang:</b> Menjadi tanggung jawab penuh pemilik kendaraan.</li>
-            <li><b>Larangan Keras:</b> Dilarang menitipkan barang ilegal di dalam unit.</li>
-          </ul>
-        </section>
-
-        {/* QR VERIFIKASI + TRACKING */}
-        <section className="bk-panel bk-qr-panel" data-testid="bk-qr-panel">
-          <div className="bk-panel-head">VERIFIKASI &amp; TRACKING REAL-TIME</div>
-          <div className="bk-qr-body">
-            <div className="bk-qr-box">
+        {/* SYARAT + QR berdampingan (nomor, trip, nopol, dan tanggal sudah ada di kop, tidak diulang) */}
+        <div className="bk-dua">
+          <section className="bk-panel">
+            <div className="bk-panel-head">Syarat dan ketentuan</div>
+            <ul className="bk-terms">
+              <li><b>Risiko:</b> Kerusakan atau kehilangan tanpa asuransi ditanggung pemilik.</li>
+              <li><b>Barang Konsumen:</b> Barang di dalam kendaraan bukan tanggung jawab logistik.</li>
+              <li><b>Barang Terlarang:</b> Menjadi tanggung jawab penuh pemilik kendaraan.</li>
+              <li><b>Larangan Keras:</b> Dilarang menitipkan barang ilegal di dalam unit.</li>
+            </ul>
+          </section>
+          <section className="bk-panel bk-qr-panel" data-testid="bk-qr-panel">
+            <div className="bk-panel-head">Verifikasi dan pelacakan</div>
+            <div className="bk-qr-body">
               <div className="bk-qr-svg">
                 <QRCodeSVG
                   value={trackUrl}
                   size={168}
-                  level="H"
+                  level="M"
                   includeMargin={false}
                   bgColor="#FFFFFF"
-                  fgColor="#0A1628"
-                  imageSettings={{
-                    src:
-                      "data:image/svg+xml;utf8," +
-                      encodeURIComponent(
-                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">' +
-                        '<circle cx="40" cy="40" r="38" fill="#0A1628"/>' +
-                        '<ellipse cx="40" cy="62" rx="14" ry="3" fill="#D4A847"/>' +
-                        '<rect x="39" y="28" width="2" height="34" fill="#D4A847"/>' +
-                        '<path d="M41,26 L60,32 L41,40 Z" fill="#D4A847"/>' +
-                        '</svg>'
-                      ),
-                    height: 34,
-                    width: 34,
-                    excavate: true,
-                  }}
+                  fgColor="#111a28"
                 />
               </div>
-              <div className="bk-qr-cap">SCAN UNTUK LACAK</div>
+              <div className="bk-qr-note">Pindai untuk memeriksa keaslian <b data-testid="bk-qr-bastk-no">{bastkNo}</b> dan memantau perjalanan kendaraan.<span className="bk-qr-url">{trackUrl}</span></div>
             </div>
-            <div className="bk-qr-meta">
-              <div className="bk-qr-row">
-                <span className="bk-qr-k">No. BASTK</span>
-                <span className="bk-qr-v bk-mono" data-testid="bk-qr-bastk-no">{bastkNo}</span>
-              </div>
-              <div className="bk-qr-row">
-                <span className="bk-qr-k">Trip ID</span>
-                <span className="bk-qr-v bk-mono">{data.trip_id || "—"}</span>
-              </div>
-              <div className="bk-qr-row">
-                <span className="bk-qr-k">No. Polisi</span>
-                <span className="bk-qr-v bk-mono">{data.nopol || "—"}</span>
-              </div>
-              <div className="bk-qr-row">
-                <span className="bk-qr-k">Tanggal Cetak</span>
-                <span className="bk-qr-v">{todayStr}</span>
-              </div>
-              <div className="bk-qr-row">
-                <span className="bk-qr-k">Verifikasi URL</span>
-                <span className="bk-qr-v bk-qr-url bk-mono">{trackUrl}</span>
-              </div>
-              <div className="bk-qr-note">
-                Dokumen ini terverifikasi digital. Scan QR untuk konfirmasi keaslian &amp; pantau perjalanan kendaraan secara real-time di sistem Alyssa Auto Logistik.
-              </div>
-            </div>
-          </div>
-        </section>
+          </section>
+        </div>
 
         {/* TANDA TANGAN */}
         <section className="bk-panel">
-          <div className="bk-panel-head">TANDA TANGAN</div>
+          <div className="bk-panel-head">Tanda tangan</div>
           <div className="bk-sig-grid">
             <div className="bk-sig-box">
               <div className="bk-sig-box-label">Menyerahkan / Customer</div>
-              {sigPenyerah && <img src={sigPenyerah} alt="ttd penyerah" className="bk-sig-img" />}
+              <div className="bk-sig-ruang">{sigPenyerah && <img src={sigPenyerah} alt="ttd penyerah" className="bk-sig-img" />}</div>
               <div className="bk-sig-line" />
-              <div className="bk-sig-name">{customer.penyerah_nama || "—"}</div>
+              <div className="bk-sig-name">{customer.penyerah_nama || "-"}</div>
             </div>
             <div className="bk-sig-box">
               <div className="bk-sig-box-label">Driver / Ekspedisi</div>
-              {sigDriver && <img src={sigDriver} alt="ttd driver" className="bk-sig-img" />}
+              <div className="bk-sig-ruang">{sigDriver && <img src={sigDriver} alt="ttd driver" className="bk-sig-img" />}</div>
               <div className="bk-sig-line" />
-              <div className="bk-sig-name">{data.nama_driver || data.driver_id || "—"}</div>
+              <div className="bk-sig-name">{data.nama_driver || data.driver_id || "-"}</div>
             </div>
             <div className="bk-sig-box">
               <div className="bk-sig-box-label">Menerima / Customer</div>
-              {sigCustomer && <img src={sigCustomer} alt="ttd customer" className="bk-sig-img" />}
+              <div className="bk-sig-ruang">{sigCustomer && <img src={sigCustomer} alt="ttd customer" className="bk-sig-img" />}</div>
               <div className="bk-sig-line" />
-              <div className="bk-sig-name">{customer.penerima_nama || customer.nama || "—"}</div>
+              <div className="bk-sig-name">{customer.penerima_nama || customer.nama || "-"}</div>
             </div>
           </div>
         </section>
 
         <div className="bk-footer">
-          Dokumen ini sah sebagai bukti serah terima kendaraan. PT Alyssa Auto Logistik · 0818 631 135 · Halaman cetak A4.
+          Dokumen ini sah sebagai bukti serah terima kendaraan. PT. Alyssa Auto Logistik, 0818 631 135.
         </div>
       </div>
 

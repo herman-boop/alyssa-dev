@@ -88,8 +88,8 @@
   background: #ffffff;
   color: #0A1628;
   margin: 10px;
-  padding: 4px 12px;
-  border-radius: 14px;
+  padding: 16px;
+  border-radius: 6px;
   border: 1px solid #d9dce3;
   box-shadow: 0 10px 30px rgba(0,0,0,.35);
   font-size: 13px;
@@ -98,345 +98,58 @@
   print-color-adjust: exact;
 }
 
-/* ----- Header (premium navy+gold, compact) ----- */
-.bk-header {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 16px;
-  align-items: center;
-  padding: 3px 0 9px;
-  border-bottom: 2px solid #0A1628;
-  margin-bottom: 8px;
-  position: relative;
-}
-/* Garis emas tipis di bawah header — pemisah premium, tetap vector (fill
-   polos, tanpa blur) supaya aman dicetak & di-scan. */
-.bk-header::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -5px;
-  height: 2px;
-  background: #D4A847;
-}
-.bk-header-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.bk-logo-box {
-  width: 54px;
-  height: 54px;
-  border-radius: 12px;
-  background: #0A1628;
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 0 0 2px #D4A847, inset 0 0 0 3px rgba(10,22,40,.55);
-  flex-shrink: 0;
-}
-.bk-brand-name {
-  font-weight: 900;
-  font-size: 18px;
-  letter-spacing: 0.8px;
-  color: #0A1628;
-}
-.bk-brand-tag {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 800;
-  font-size: 12.5px;
-  color: #854F0B;
-  margin-top: 3px;
-  letter-spacing: 0.9px;
-  text-transform: uppercase;
-}
-.bk-brand-tag::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #D4A847;
-  flex-shrink: 0;
-}
-.bk-brand-meta {
-  font-size: 11.5px;
-  color: #4A4A4A;
-  font-weight: 600;
-  margin-top: 5px;
-  letter-spacing: 0.2px;
-  font-family: "JetBrains Mono", monospace;
-}
-.bk-header-right {
-  text-align: right;
-}
-.bk-doc-no { font-size: 10px; color: #854F0B; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
-.bk-doc-no-val {
-  font-family: "JetBrains Mono", monospace;
-  font-weight: 800;
-  font-size: 15.5px;
-  color: #0A1628;
-  margin: 3px 0 5px;
-  letter-spacing: 0.2px;
-  word-break: break-all;
-}
-.bk-doc-trip-id {
-  font-size: 11px;
-  color: #666666;
-  font-weight: 600;
-  margin-bottom: 6px;
-  letter-spacing: 0.3px;
-}
-.bk-doc-date {
-  display: inline-block;
-  font-size: 12px;
-  color: #0A1628;
-  font-weight: 800;
-  letter-spacing: 0.3px;
-  background: #FDF6E6;
-  border: 1px solid #D4A847;
-  border-radius: 20px;
-  padding: 2px 10px;
-}
+/* ----- Dokumen: putih bersih, garis 1px, satu warna aksen. Tanpa blok gelap supaya hemat tinta, terbaca saat difotokopi, dan rapi saat dipindai ulang. ----- */
+.bk-header { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; padding: 0 0 10px; border-bottom: 1px solid #0f2a5c; margin-bottom: 10px; }
+.bk-header-left { display: flex; align-items: center; gap: 14px; }
+.bk-logo-box { width: 58px; height: 58px; display: grid; place-items: center; flex-shrink: 0; }
+.bk-logo-box img { width: 58px; height: 58px; }
+.bk-brand-name { font-weight: 700; font-size: 18px; color: #0f2a5c; line-height: 1.25; }
+.bk-brand-tag { font-weight: 700; font-size: 14px; color: #17212f; margin-top: 2px; }
+.bk-brand-meta { font-size: 12px; color: #46536a; margin-top: 2px; }
+.bk-header-right { text-align: right; font-size: 12px; color: #46536a; line-height: 1.45; }
+.bk-doc-no-val { font-weight: 700; font-size: 16px; color: #0f2a5c; word-break: break-all; }
+.bk-doc-date { color: #17212f; font-weight: 700; }
 
-/* ----- QR Verifikasi Panel ----- */
-.bk-qr-panel { page-break-inside: avoid; }
-.bk-qr-body {
-  display: grid;
-  grid-template-columns: 150px 1fr;
-  gap: 10px;
-  padding: 2px 8px;
-  align-items: center;
-}
-@media (max-width: 540px) {
-  .bk-qr-body { grid-template-columns: 1fr; }
-}
-.bk-qr-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 4px;
-  background: #fbfcfe;
-  border: 1.5px solid #D4A847;
-  border-radius: 12px;
-  position: relative;
-}
-.bk-qr-box::before, .bk-qr-box::after {
-  content: "";
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #854F0B;
-}
-.bk-qr-box::before { top: -3px; left: -3px; border-right: 0; border-bottom: 0; }
-.bk-qr-box::after  { bottom: -3px; right: -3px; border-left: 0; border-top: 0; }
-.bk-qr-svg {
-  background: #fff;
-  padding: 4px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.bk-qr-svg svg {
-  display: block;
-  width: 112px;
-  height: 112px;
-}
-.bk-qr-cap {
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 1.2px;
-  color: #854F0B;
-  text-transform: uppercase;
-}
-.bk-qr-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0px;
-}
-/* Panel QR — font diperbesar ke 11-12pt supaya tetap kebaca jelas
-   setelah print -> scan HP, meski kolom label jadi lebih lebar dulu. */
-.bk-qr-row {
-  display: grid;
-  grid-template-columns: 128px 1fr;
-  gap: 6px;
-  font-size: 15px;
-  padding: 2px 0;
-  border-bottom: 1.5px solid #c7ccd6;
-}
-.bk-qr-row:last-of-type { border-bottom: 0; }
-.bk-qr-k {
-  color: #333333;
-  font-weight: 700;
-  font-size: 15px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.bk-qr-v {
-  color: #000000;
-  font-weight: 800;
-  word-break: break-all;
-}
-.bk-qr-url {
-  font-size: 15px;
-  color: #000000;
-}
-.bk-qr-note {
-  margin-top: 2px;
-  padding: 3px 8px;
-  background: #fdf6e6;
-  border-left: 3px solid #D4A847;
-  font-size: 13px;
-  color: #000000;
-  line-height: 1.3;
-  border-radius: 0 6px 6px 0;
-  font-style: italic;
-}
+/* Panel: judul teks biru tua di atas garis tipis */
+.bk-panel { border: 1px solid #b8c2d0; border-radius: 4px; overflow: hidden; background: #fff; margin-bottom: 8px; }
+.bk-panel-head { color: #0f2a5c; font-weight: 700; font-size: 13px; line-height: 1.3; padding: 5px 10px; border-bottom: 1px solid #b8c2d0; }
 
-/* Data kendaraan — 4 kolom (dipakai full-width sekarang, bukan setengah
-   halaman lagi), 8 field pendek muat 2 baris + 1 baris penuh utk Rute,
-   bukan 4 baris seperti versi 2-kolom lama -- hemat ~2 baris tinggi. */
-.bk-kv-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0;
-}
-@media (max-width: 720px) {
-  .bk-kv-grid { grid-template-columns: repeat(2, 1fr); }
-}
-.bk-kv {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 2px 8px;
-  border-bottom: 1.5px solid #c7ccd6;
-  line-height: 1.2;
-}
-.bk-kv .k { color: #333333; font-weight: 700; font-size: 9.5px; text-transform: uppercase; letter-spacing: .3px; white-space: nowrap; }
-.bk-kv .v { color: #000000; font-weight: 800; font-size: 16px; }
-.bk-kv-full { grid-column: 1 / -1; }
+.bk-kv-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+@media screen and (max-width: 720px) { .bk-kv-grid { grid-template-columns: repeat(2, 1fr); } }
+.bk-kv { padding: 4px 10px 5px; border-bottom: 1px solid #dde3eb; line-height: 1.3; min-width: 0; }
+.bk-kv .k { display: block; color: #46536a; font-size: 11px; }
+.bk-kv .v { display: block; color: #111a28; font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+.bk-kv-full { grid-column: 1 / -1; border-bottom: 0; }
 
-/* Tabel gabungan Menyerahkan+Menerima berdampingan (bk-table-split) —
-   ganti 2 panel terpisah jadi 1 tabel 3 kolom: label | Menyerahkan | Menerima */
-.bk-table-split th, .bk-table-split td { width: auto; }
-.bk-table-split th:first-child { width: 18%; }
-.bk-table-split thead th {
-  background: #f8f9fb;
-  color: #854F0B;
-  font-weight: 800;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: .5px;
-  text-align: center;
-}
-.bk-table-split thead th:first-child { background: #fff; }
-.bk-table-split tbody th { text-align: left; }
+.bk-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.bk-table th, .bk-table td { padding: 5px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid #dde3eb; line-height: 1.35; }
+.bk-table tbody tr:last-child > * { border-bottom: 0; }
+.bk-table th { color: #46536a; font-weight: 400; }
+.bk-table td { color: #111a28; font-weight: 700; }
+.bk-table-split th:first-child { width: 14%; }
+.bk-table-split thead th { color: #0f2a5c; font-weight: 700; font-size: 12.5px; }
+.bk-mono { font-variant-numeric: tabular-nums; }
+.bk-wrap { white-space: pre-line; }
 
-/* Syarat & Ketentuan — 2 kolom padat, font diperbesar utk keterbacaan
-   setelah print -> scan (target 10.5-11pt) */
-.bk-terms {
-  margin: 0;
-  padding: 1px 12px 1px 20px;
-  font-size: 14.5px;
-  line-height: 1.26;
-  color: #000000;
-  columns: 2;
-  column-gap: 14px;
-}
-.bk-terms li { margin-bottom: 0px; break-inside: avoid; }
-.bk-terms b { color: #854F0B; }
+.bk-terms { margin: 0; padding: 6px 10px 6px 24px; font-size: 12px; line-height: 1.4; color: #17212f; }
+.bk-terms li { break-inside: avoid; }
+.bk-terms b { color: #0f2a5c; }
 
-/* ----- Panel (block dengan head) ----- */
-.bk-panel {
-  border: 1px solid #d9dce3;
-  border-radius: 10px;
-  overflow: hidden;
-  background: #fff;
-  margin-bottom: 1px;
-}
-.bk-panel-head {
-  background: #0A1628;
-  color: #D4A847;
-  font-weight: 800;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-  font-size: 12px;
-  line-height: 1.15;
-  letter-spacing: .8px;
-  padding: 1px 10px;
-  text-transform: uppercase;
-}
-
-/* ----- Table info kendaraan / pelanggan ----- */
-.bk-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 16px;
-}
-.bk-table th, .bk-table td {
-  padding: 1px 10px;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1.5px solid #c7ccd6;
-  line-height: 1.16;
-}
-.bk-table th {
-  width: 30%;
-  color: #333333;
-  font-weight: 700;
-  background: #f8f9fb;
-}
-.bk-table td { color: #000000; font-weight: 700; }
-.bk-mono { font-family: "JetBrains Mono", monospace; letter-spacing: .5px; }
-.bk-wrap { white-space: pre-line; line-height: 1.45; }
+.bk-dua { display: grid; grid-template-columns: 1.25fr 1fr; gap: 0 8px; }
+.bk-dua .bk-panel { min-width: 0; }
+@media screen and (max-width: 720px) { .bk-dua { grid-template-columns: 1fr; } }
+.bk-qr-body { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 8px 10px; align-items: center; }
+.bk-qr-svg svg { display: block; width: 96px; height: 96px; }
+.bk-qr-note { font-size: 12px; color: #17212f; line-height: 1.4; }
+.bk-qr-url { display: block; margin-top: 4px; font-size: 10.5px; color: #46536a; word-break: break-all; }
 
 /* ----- Sketsa area + damage marks ----- */
-.bk-sketch-meta {
-  padding: 1px 10px;
-  background: #f8f9fb;
-  border-bottom: 1.5px solid #c7ccd6;
-  font-size: 12.5px;
-  color: #000000;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-.bk-sketch-meta-item {
-  background: #fff;
-  border: 1px solid #d9dce3;
-  border-radius: 6px;
-  padding: 2px 9px;
-  font-weight: 700;
-}
-.bk-codes-row {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-  width: 100%;
-  flex-basis: 100%;
-  margin-top: 2px;
-}
-.bk-code-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  border: 1px solid #d9dce3;
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 10.5px;
-  line-height: 1.4;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.bk-code-pill b { font-weight: 800; letter-spacing: 0.5px; }
+.bk-sketch-meta { padding: 5px 10px; border-bottom: 1px solid #dde3eb; font-size: 12.5px; color: #17212f; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; }
+.bk-sketch-meta-item b { font-weight: 400; color: #46536a; }
+.bk-codes-row { display: flex; gap: 3px 10px; flex-wrap: wrap; margin-left: auto; }
+.bk-code-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.4; color: #17212f; white-space: nowrap; }
+.bk-code-pill::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c, #46536a); flex: none; }
+.bk-code-pill b { font-weight: 700; }
 
 .bk-sketch-area {
   position: relative;
@@ -446,10 +159,9 @@
      pandang mengisi penuh lebar box tanpa letterboxing. Nilai di sini cuma
      fallback sebelum tipe dipilih / kalau JS gagal load. */
   aspect-ratio: 3.8;
-  background: #f8f9fb;
+  background: #fff;
   cursor: crosshair;
   overflow: hidden;
-  border-bottom: 1.5px solid #c7ccd6;
 }
 .bk-sketch {
   position: absolute;
@@ -493,7 +205,7 @@
 }
 .bk-mark::after { content: ""; position: absolute; inset: -11px; }   /* area sentuh jari ±41px walau ikonnya kecil */
 .bk-mark:active { cursor: grabbing; }
-.bk-mark.baru { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #111827; border-style: dashed; }
+.bk-mark.baru { outline: 1.5px dashed #111a28; outline-offset: 1.5px; }
 .bk-mark.sel { outline: 2px solid #0F6CBD; outline-offset: 2px; z-index: 3; }
 .bk-mark-del {
   position: absolute;
@@ -505,24 +217,10 @@
   box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; z-index: 4;
 }
 @media print { .no-print { display: none !important; } .bk-mark.sel { outline: none; } }
-.bk-marks-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 3px 12px;
-  background: #f8f9fb;
-  font-size: 12.5px;
-}
+.bk-marks-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 5px 10px; border-top: 1px solid #dde3eb; }
 
 /* ----- Catatan box ----- */
-.bk-catatan-display {
-  padding: 1px 12px;
-  min-height: 4px;
-  font-size: 16px;
-  color: #000000;
-  white-space: pre-line;
-  line-height: 1.24;
-}
+.bk-catatan-display { padding: 6px 10px; min-height: 30px; font-size: 13.5px; color: #111a28; white-space: pre-line; line-height: 1.4; }
 
 /* ----- Tanda tangan grid ----- */
 .bk-sig-grid {
@@ -531,56 +229,19 @@
   gap: 6px;
   padding: 2px;
 }
-@media (max-width: 720px) {
+@media screen and (max-width: 720px) {
   .bk-sig-grid { grid-template-columns: 1fr; }
 }
-.bk-sig-box {
-  border: 1px solid #d9dce3;
-  border-radius: 8px;
-  padding: 1px 8px;
-  background: #fbfcfe;
-  text-align: center;
-}
-.bk-sig-box-label {
-  font-size: 11px;
-  font-weight: 800;
-  color: #333333;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 0;
-}
-.bk-sig-img {
-  width: 100%;
-  max-height: 30px;
-  object-fit: contain;
-  background: #fff;
-  border-radius: 4px;
-}
-.bk-sig-line {
-  border-bottom: 1.5px solid #000000;
-  /* Ruang kosong di atas garis TTD — dipangkas dari 38mm ke 11mm (turun
-     ~27mm) supaya ruang itu bisa dipakai memperbesar font di bagian lain
-     dokumen; masih cukup untuk cap perusahaan + tanda tangan. */
-  margin: 11mm 8px 0;
-}
-.bk-sig-name {
-  font-size: 13px;
-  font-weight: 800;
-  color: #000000;
-  padding-top: 0;
-  margin-top: 0;
-}
+.bk-sig-box { border: 1px solid #b8c2d0; border-radius: 4px; padding: 6px 10px; background: #fff; text-align: center; }
+.bk-print .bk-sig-grid { gap: 8px; padding: 8px 10px; grid-template-columns: repeat(3, 1fr); }
+.bk-sig-box-label { font-size: 12px; color: #46536a; }
+.bk-sig-ruang { height: 62px; display: grid; place-items: center; }
+.bk-sig-img { max-width: 100%; max-height: 62px; object-fit: contain; }
+.bk-sig-line { border-bottom: 1px solid #17212f; margin: 0 8px; }
+.bk-sig-name { font-size: 13px; font-weight: 700; color: #111a28; padding-top: 3px; }
 
 /* ----- Footer ----- */
-.bk-footer {
-  margin-top: 1px;
-  padding-top: 1px;
-  border-top: 1.5px solid #c7ccd6;
-  font-size: 11px;
-  color: #333333;
-  text-align: center;
-  letter-spacing: 0.3px;
-}
+.bk-footer { padding-top: 2px; font-size: 11px; color: #46536a; text-align: center; }
 
 /* ============================================================
    EDITOR (di luar print area, dark theme)
@@ -719,8 +380,8 @@
    siklus print -> tanda tangan -> scan HP -> WhatsApp.
    ============================================================ */
 @media print {
-  @page { size: A4 portrait; margin: 5mm; }
-  /* Paksa browser mempertahankan warna asli (navy+gold), jangan di-strip */
+  @page { size: A4 portrait; margin: 10mm; }
+  /* Warna sketsa, tanda kerusakan, dan stempel tetap tercetak */
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -736,6 +397,7 @@
     box-shadow: none;
     border: 0;
     border-radius: 0;
+    padding: 0;
     /* Fluid, ikut lebar area cetak asli @page (A4 - margin) — TIDAK
        dipaksa ke lebar piksel tertentu seperti dulu (itu cuma perlu
        untuk pipeline html2canvas yang sekarang sudah tidak dipakai). */
@@ -743,6 +405,7 @@
     max-width: 100% !important;
   }
   /* Jangan pecah blok ke halaman berikutnya */
+  .bk-mark, .bk-print * { box-shadow: none !important; }
   .bk-panel, .bk-qr-panel, .bk-sig-grid, .bk-sketch-area { break-inside: avoid; }
   /* Font statis (bukan variable-font Inter) — sebagian printer/print-to-PDF
      driver merender axis variable-font kurang presisi; Arial/Helvetica

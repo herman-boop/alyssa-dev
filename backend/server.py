@@ -2707,10 +2707,11 @@ async def _render_bastk_pdf(trip_id: str) -> bytes:
 
         await page.emulate_media(media="print")
         await page.wait_for_timeout(200)  # kasih waktu render ulang (QR/gambar) setelah emulate_media
+        await page.evaluate("window.__bastkMuat && window.__bastkMuat()")   # isi panjang dikecilkan supaya tetap 1 halaman A4
         pdf_bytes = await page.pdf(
             format="A4",
             print_background=True,
-            margin={"top": "5mm", "bottom": "5mm", "left": "5mm", "right": "5mm"},
+            margin={"top": "10mm", "bottom": "10mm", "left": "10mm", "right": "10mm"},
         )
     except Exception as e:
         logger.error(f"[pdf] Gagal render BASTK PDF untuk trip {trip_id}: {e}")

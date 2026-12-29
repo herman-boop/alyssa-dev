@@ -51,13 +51,13 @@ h2{font-size:13px;font-weight:700;color:#0f2a5c;margin-top:${pilih(16, 13, 10, 8
 .td .p{font-size:13px;font-weight:700}.td .o{font-size:13px;font-weight:600;margin-top:1px}.td .j{font-size:12px;color:#46536a;margin-top:1px}
 .ft{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;border-top:1px solid #b8c2d0;margin-top:${pilih(26, 16, 11, 8)}px;padding-top:7px;font-size:11px;color:#46536a}.ft span:last-child{text-align:right}
 .pv-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;margin-bottom:20px;background:#0f2a5c;color:#fff;font-size:13px;font-weight:600}.pv-bar button{font:inherit;font-weight:700;min-height:38px;padding:0 14px;border:0;border-radius:6px;background:#fff;color:#0f2a5c;cursor:pointer}
-@page{size:A4 portrait;margin:8mm 10mm}@media print{.pv-bar{display:none}}
+@page{size:A4 portrait;margin:10mm}@media print{.pv-bar{display:none}}
 ${opt.forImage ? ".doc-sheet{max-width:none;width:766px;padding:24px}" : "@media screen{body{padding:0 0 24px}.doc-sheet{padding:0 4px}}"}`;
 }
 // Cetak: kalau sedikit melebihi 1 halaman A4, kecilkan (paling kecil 70%). Faktur yang memang panjang mengalir ke halaman berikutnya.
 export const skripCetak = (opt) => (opt.forImage ? "" : `<script>
 function aalFit(){try{var c=document.querySelector('.doc-sheet');c.style.zoom='1';var os=c.getAttribute('style');c.style.width='190mm';c.style.maxWidth='none';c.style.padding='0';var h=c.scrollHeight;c.setAttribute('style',os);
-var z=(281*96/25.4-10)/h;if(z<1&&z>=0.7)c.style.zoom=String(Math.floor(z*100)/100)}catch(e){}}
+var z=(277*96/25.4-10)/h;if(z<1&&z>=0.7)c.style.zoom=String(Math.floor(z*100)/100)}catch(e){}}
 window.addEventListener('beforeprint',aalFit);
 ${opt.preview ? "" : `window.addEventListener('load',function(){Promise.race([(document.fonts&&document.fonts.ready)||Promise.resolve(),new Promise(function(r){setTimeout(r,1500)})]).then(function(){aalFit();window.print()})});`}
 <\/script>`);

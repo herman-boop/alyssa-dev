@@ -121,7 +121,7 @@ export async function buildPenawaran(rows, meta, forImage) {
   const fitScript = `<script>
     function aalFit(){ try { var c = document.querySelector('.pdf-container'); if (!c) return; c.style.zoom = '1';
       var pv = document.querySelector('.pv-bar'), pd = pv ? pv.style.display : ''; if (pv) pv.style.display = 'none';
-      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '186mm'; c.style.margin = '0';
+      var os = c.getAttribute('style'); c.style.padding = '0'; c.style.maxWidth = 'none'; c.style.width = '190mm'; c.style.margin = '0';
       var h = c.scrollHeight; if (os === null) c.removeAttribute('style'); else c.setAttribute('style', os); if (pv) pv.style.display = pd;
       var z = (277 * 96 / 25.4 - 8) / h; if (z < 1 && z >= 0.7) c.style.zoom = String(Math.floor(z * 100) / 100); } catch (e) {} }
     window.addEventListener('beforeprint', aalFit);
@@ -340,7 +340,7 @@ ${m365 ? `    /* ── Penawaran OPSI: modern bersih (gaya Microsoft 365). Puti
     body.tpl-m365 .ph-foot { border-top:1px solid var(--ln); font-size:11.5px; color:var(--mut); margin-top:14px; }
 ` : ""}
     /* Halaman PDF dibuat sempit (lebar mengikuti jumlah kolom) → saat dibuka/di-screenshot di HP teksnya besar, bukan mengecil ke lebar A4. */
-    @page { size: A4 portrait; margin: 10mm 12mm; }
+    @page { size: A4 portrait; margin: 10mm; }
     @media print { .pdf-container { padding: 0; max-width: none; } }
     ${forImage ? `body { width: ${contW}px; } .pdf-container { width: ${contW}px; max-width: none; margin: 0; padding: 24px; }` : ""}
   </style></head><body class="${corp ? "tpl-corp" : "tpl-std"}${classic ? " tpl-classic" : ""}${m365 ? " tpl-m365" : ""}">
