@@ -385,6 +385,7 @@ export const VEHICLE_SKETCH_MAP = {
   "Concrete Pump": SketchTruckBox,
   "Motor": SketchMotor2,
   "Excavator": SketchExcavator,
+  "Wheel Loader": SketchDozer,            // fallback SVG kalau /vehicles/wheel-loader.jpg gagal load
   "Grader": SketchGrader,
   "Dozer": SketchDozer,
   "Vibro Roller": SketchVibroRoller,
@@ -485,6 +486,7 @@ export const VEHICLE_TYPE_LIST = [
   "Concrete Pump",
   "Motor",
   "Excavator",
+  "Wheel Loader",
   "Grader",
   "Dozer",
   "Vibro Roller",
@@ -652,6 +654,7 @@ const TYPE_TO_FILENAME = {
   "Concrete Pump":          "concrete-pump",
   "Motor":                  "motor",
   "Excavator":              "excavator",
+  "Wheel Loader":           "wheel-loader",        // sketsa 4 tampak (depan, samping, belakang, samping)
   "Grader":                 "grader",
   "Dozer":                  "dozer",
   "Vibro Roller":           "vibro",
@@ -680,6 +683,7 @@ const FILENAME_TO_RATIO = {
   "fire-truck": 6.337,
   "motor": 3.365,
   "excavator": 5.788,
+  "wheel-loader": 5.873,
   "grader": 7.896,
   "dozer": 6.276,
   "vibro": 5.399,
@@ -711,6 +715,8 @@ const SKETCH_KEYWORDS = [
   [["dump truck", "dumptruck", "dump hino", "dump tronton"], "Dump Truck"],
   [["dump crawler", "crawler", "dumper"], "Dump Crawler"],
   [["dump"], "Dump Truck"],
+  // bukan sekadar "loader": Self Loader / Safe Loader itu truk pengangkut
+  [["wheel loader", "wheelloader", "wheel-loader", "whell loader", "payloader", "pay loader"], "Wheel Loader"],
   [["excavat", "exca", "beko"], "Excavator"],
   [["bulldozer", "buldoser", "dozer"], "Dozer"],
   [["grader"], "Grader"],
