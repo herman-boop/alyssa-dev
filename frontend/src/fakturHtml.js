@@ -3,8 +3,8 @@
 import { DOC_BRAND, terbilangRupiah } from "./docTheme";
 import { fontInter } from "./fontDok";
 
-const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const patah = (s) => esc(s).replace(/([_/])/g, "$1<wbr>");          // nomor PO panjang patah di garis miring / garis bawah
+export const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const patah = (s) => esc(s).replace(/([_/])/g, "$1<wbr>");          // nomor PO panjang patah di garis miring / garis bawah
 export const uang = (n) => (Number(n) || 0).toLocaleString("id-ID") + ",00";
 export const tgl = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? `${m[3]}-${m[2]}-${m[1]}` : "-"; };
 const POLOS = "Jasa Pengiriman";
@@ -18,18 +18,10 @@ export function poHeader(noPo, lines) {
   return a.length > 2 && a.every((p) => ada.has(p)) ? `${a.length} PO, lihat tabel` : String(noPo || "").trim();
 }
 
-export function fakturHtml(d) {
-  const { lines, noInvoice, extra, withTax, termasuk, subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa, stempel, bank, ket, pesan, noPo, opt } = d;
-  const n = lines.length, bayar = pays.length > 0, asuransi = lines.some((l) => premiOf(l) > 0);
-  const lv = kerapatan(n, bayar, asuransi);
+/* ── Dipakai bersama faktur dan kwitansi (kwitansiHtml.js), supaya kop, gaya, dan tanda tangannya selalu sama ── */
+export function cssDokumen(lv, opt) {
   const pilih = (...a) => a[lv];
-  // nama baris selain "Jasa Pengiriman" (mis. biaya tambahan) ikut di Keterangan supaya tidak hilang
-  const isiKet = (l) => { const k = ket(l.ket), nm = String(l.nama || "").trim(), khusus = nm && nm !== POLOS && !String(l.ket || "").includes(nm); return khusus ? `<b>${esc(nm)}</b>${k ? `<br>${k}` : ""}` : k || esc(nm || POLOS); };
-  const baris = (k, v, c = "") => `<div class="rw ${c}"><span>${k}</span><span>${v}</span></div>`;
-  const rp = (v) => `Rp ${uang(v)}`;
-  const kolom = (a) => `<colgroup>${a.map((w) => (w ? `<col style="width:${w}px">` : "<col>")).join("")}</colgroup>`;
-  const poAtas = poHeader(noPo, lines), poTeks = patah(poAtas) || "-";
-  const css = `${fontInter()}
+  return `${fontInter()}
 *{margin:0;padding:0;box-sizing:border-box}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-text-size-adjust:100%}
 body{font:400 13px/1.45 "Inter Dok","Segoe UI",Arial,sans-serif;color:#18212f;background:#fff;font-variant-numeric:tabular-nums;text-rendering:geometricPrecision;-webkit-font-smoothing:antialiased}
@@ -60,19 +52,35 @@ h2{font-size:13px;font-weight:700;color:#0f2a5c;margin-top:${pilih(16, 13, 10, 8
 .pv-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;margin-bottom:20px;background:#0f2a5c;color:#fff;font-size:13px;font-weight:600}.pv-bar button{font:inherit;font-weight:700;min-height:38px;padding:0 14px;border:0;border-radius:6px;background:#fff;color:#0f2a5c;cursor:pointer}
 @page{size:A4 portrait;margin:8mm 10mm}@media print{.pv-bar{display:none}}
 ${opt.forImage ? ".doc-sheet{max-width:none;width:766px;padding:24px}" : "@media screen{body{padding:0 0 24px}.doc-sheet{padding:0 4px}}"}`;
-  // Cetak: kalau sedikit melebihi 1 halaman A4, kecilkan (paling kecil 70%). Faktur yang memang panjang mengalir ke halaman berikutnya.
-  const skrip = opt.forImage ? "" : `<script>
+}
+// Cetak: kalau sedikit melebihi 1 halaman A4, kecilkan (paling kecil 70%). Faktur yang memang panjang mengalir ke halaman berikutnya.
+export const skripCetak = (opt) => (opt.forImage ? "" : `<script>
 function aalFit(){try{var c=document.querySelector('.doc-sheet');c.style.zoom='1';var os=c.getAttribute('style');c.style.width='190mm';c.style.maxWidth='none';c.style.padding='0';var h=c.scrollHeight;c.setAttribute('style',os);
 var z=(281*96/25.4-10)/h;if(z<1&&z>=0.7)c.style.zoom=String(Math.floor(z*100)/100)}catch(e){}}
 window.addEventListener('beforeprint',aalFit);
 ${opt.preview ? "" : `window.addEventListener('load',function(){Promise.race([(document.fonts&&document.fonts.ready)||Promise.resolve(),new Promise(function(r){setTimeout(r,1500)})]).then(function(){aalFit();window.print()})});`}
-<\/script>`;
+<\/script>`);
+export const kopDokumen = (judul) => `<div class="dua"><div class="br"><img src="/logo.png" alt="Logo"><div><div class="pt">${esc(DOC_BRAND.name)}</div><div class="tg">${esc(DOC_BRAND.tagline)}</div></div></div>
+<div><h1>${judul}</h1><div class="al">${esc(DOC_BRAND.address)}<br>Telp: ${esc(DOC_BRAND.phone)}<br>NPWP: ${esc(DOC_BRAND.npwp)}</div></div></div>
+<div class="gr"></div>`;
+export const tandaTangan = (extra, stempel) => `<div class="td"><div class="hk">Hormat Kami,</div><div class="sp">${stempel ? `<img src="${stempel}" alt="Stempel dan tanda tangan">` : ""}</div><div class="p">PT. Alyssa Auto Logistik</div>${extra.ttdNama ? `<div class="o">( ${esc(extra.ttdNama)} )</div>` : ""}${extra.ttdJabatan ? `<div class="j">${esc(extra.ttdJabatan)}</div>` : ""}</div>`;
+export const kakiDokumen = (nomor) => `<div class="ft"><span>${esc(nomor)}</span><span>${esc(DOC_BRAND.tagline)}</span><span>PT Alyssa Auto Logistik</span></div>`;
+
+export function fakturHtml(d) {
+  const { lines, noInvoice, extra, withTax, termasuk, subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa, stempel, bank, ket, pesan, noPo, opt } = d;
+  const n = lines.length, bayar = pays.length > 0, asuransi = lines.some((l) => premiOf(l) > 0);
+  const lv = kerapatan(n, bayar, asuransi);
+  // nama baris selain "Jasa Pengiriman" (mis. biaya tambahan) ikut di Keterangan supaya tidak hilang
+  const isiKet = (l) => { const k = ket(l.ket), nm = String(l.nama || "").trim(), khusus = nm && nm !== POLOS && !String(l.ket || "").includes(nm); return khusus ? `<b>${esc(nm)}</b>${k ? `<br>${k}` : ""}` : k || esc(nm || POLOS); };
+  const baris = (k, v, c = "") => `<div class="rw ${c}"><span>${k}</span><span>${v}</span></div>`;
+  const rp = (v) => `Rp ${uang(v)}`;
+  const kolom = (a) => `<colgroup>${a.map((w) => (w ? `<col style="width:${w}px">` : "<col>")).join("")}</colgroup>`;
+  const poAtas = poHeader(noPo, lines), poTeks = patah(poAtas) || "-";
+  const css = cssDokumen(lv, opt), skrip = skripCetak(opt);
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=${opt.forImage ? 766 : 756}"><title>${esc(noInvoice)}</title><style>${css}</style></head><body>
 ${opt.preview ? `<div class="pv-bar"><span>Pratinjau. Nomor faktur diberikan saat dicetak.</span><button onclick="window.print()">Cetak / Simpan PDF</button></div>` : ""}
 <div class="doc-sheet">
-<div class="dua"><div class="br"><img src="/logo.png" alt="Logo"><div><div class="pt">${esc(DOC_BRAND.name)}</div><div class="tg">${esc(DOC_BRAND.tagline)}</div></div></div>
-<div><h1>FAKTUR / INVOICE</h1><div class="al">${esc(DOC_BRAND.address)}<br>Telp: ${esc(DOC_BRAND.phone)}<br>NPWP: ${esc(DOC_BRAND.npwp)}</div></div></div>
-<div class="gr"></div>
+${kopDokumen("FAKTUR / INVOICE")}
 <div class="dua"><div><div class="lb">DITAGIHKAN KEPADA</div><div class="nm">${esc(extra.customer_nama) || "-"}</div></div>
 <table class="mt"><tr><td>Faktur #</td><td>${esc(noInvoice)}</td></tr><tr><td>Tanggal</td><td>${tgl(d.tanggal)}</td></tr><tr><td>Jatuh Tempo</td><td>${tgl(extra.jatuhTempo)}</td></tr><tr><td>No. PO Customer</td><td${poAtas.length > 60 ? ` class="kc"` : ""}>${poTeks}</td></tr></table></div>
 <table class="it">${kolom(asuransi ? [28, lv > 1 ? 98 : 88, 0, 32, 96, 100, 96] : lv > 1 ? [32, 150, 0, 36, 118, 108] : [32, 112, 0, 40, 134, 120])}<thead><tr><th class="c">No</th><th>No. PO</th><th>Keterangan</th><th class="c">Qty</th><th class="r">Harga Satuan (Rp)</th>${asuransi ? `<th class="r">Premi Asuransi (Rp)</th>` : ""}<th class="r">Jumlah (Rp)</th></tr></thead><tbody>
@@ -92,7 +100,7 @@ ${bayar ? `<h2>Riwayat Pembayaran</h2><table class="it">${kolom([32, 96, 130, 0,
 ${pays.map((p, i) => `<tr><td class="c">${i + 1}</td><td>${tgl(p.tanggal)}</td><td>${esc(p.metode) || "-"}</td><td>${esc(p.catatan) || "-"}</td><td class="r">${uang(p.amount)}</td></tr>`).join("")}
 <tr><td></td><td colspan="3" class="k">Total Diterima</td><td class="r k">${uang(diterima)}</td></tr></tbody></table>` : ""}
 <div class="bw"><div class="bk">${bank.logo ? `<img src="${bank.logo}" alt="${esc(bank.name)}">` : `<div class="bn">${esc(bank.name)}</div>`}<div><div class="no">${esc(bank.norek)}</div><div class="an">Cabang ${esc(bank.cabang)} &middot; a.n. ${esc(bank.an)}</div></div></div>
-<div class="td"><div class="hk">Hormat Kami,</div><div class="sp">${stempel ? `<img src="${stempel}" alt="Stempel dan tanda tangan">` : ""}</div><div class="p">PT. Alyssa Auto Logistik</div>${extra.ttdNama ? `<div class="o">( ${esc(extra.ttdNama)} )</div>` : ""}${extra.ttdJabatan ? `<div class="j">${esc(extra.ttdJabatan)}</div>` : ""}</div></div>
-<div class="ft"><span>${esc(noInvoice)}</span><span>${esc(DOC_BRAND.tagline)}</span><span>PT Alyssa Auto Logistik</span></div>
+${tandaTangan(extra, stempel)}</div>
+${kakiDokumen(noInvoice)}
 </div>${skrip}</body></html>`;
 }
