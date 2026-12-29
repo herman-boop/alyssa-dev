@@ -1284,7 +1284,7 @@ _TRUCK_KAROSERI_COMBOS = {
 VALID_VEHICLE_TYPES = _TRUCK_KAROSERI_COMBOS | {
     # Tipe utama
     "Sedan", "MPV / SUV", "MPV / SUV Lainnya", "Pickup / Double Cabin",
-    "Concrete Pump", "Motor", "Excavator", "Grader", "Dozer", "Vibro Roller",
+    "Concrete Pump", "Motor", "Excavator", "Wheel Loader", "Grader", "Dozer", "Vibro Roller",
     "Forklift", "Dump Crawler",
     # Toyota
     "Toyota Avanza", "Toyota Veloz", "Toyota Rush", "Toyota Fortuner",
