@@ -253,6 +253,11 @@ class ImportError_(Exception):
         self.errors, self.warnings = errors, warnings or []
 
 
+def sha_impor(e):
+    """Semua sidik file pada satu catatan impor (1 impor bisa memuat beberapa file)."""
+    return {x.get("sha256") for x in [e.get("sumber") or {}] + list(e.get("sumber_lain") or []) if x.get("sha256")}
+
+
 def build_plan(supplier_id, doc, body, *, today, now_iso, by, new_id, po_matches=None, project_id=None, projects=None):
     """Validasi SEMUA lalu susun unit + catatan riwayat. TIDAK menulis apa pun.
     Melempar ImportError_ bila ada kesalahan yang memblokir. Mengembalikan dict:
@@ -268,6 +273,9 @@ def build_plan(supplier_id, doc, body, *, today, now_iso, by, new_id, po_matches
     rows = [normalize_row(r) for r in rows_in]
     source = body.get("source") if isinstance(body.get("source"), dict) else {}
     source = {"nama": str(source.get("nama") or "")[:200], "ukuran": _int(source.get("ukuran")), "sha256": str(source.get("sha256") or "")[:64]}
+    # Beberapa file invoice dalam 1 pembelian: file ke-2 dst. dicatat juga, supaya penolakan file ulang berlaku untuk semuanya.
+    lain = [{"nama": str(x.get("nama") or "")[:200], "ukuran": _int(x.get("ukuran")), "sha256": str(x.get("sha256") or "")[:64]}
+            for x in (body.get("source_lain") if isinstance(body.get("source_lain"), list) else [])[:50] if isinstance(x, dict)]
     key = str(body.get("key") or "").strip()[:80] or make_key(supplier_id, source, rows)
 
     # Idempoten: kunci yang sama sudah berhasil -> kembalikan hasil lama, tidak menulis apa pun.
@@ -276,10 +284,10 @@ def build_plan(supplier_id, doc, body, *, today, now_iso, by, new_id, po_matches
             return {"key": key, "entry": e, "jobs": [], "projects": None, "warnings": [], "idempotent_entry": e}
 
     # File yang sama pernah diimpor ke supplier ini?
-    if source["sha256"] and not body.get("izinkan_file_ulang"):
+    for src in ([source] + lain if not body.get("izinkan_file_ulang") else []):
         for e in (doc.get("import_riwayat") or []):
-            if e.get("status") == "berhasil" and (e.get("sumber") or {}).get("sha256") == source["sha256"]:
-                errors.append(f"File invoice ini sudah pernah diimpor ({e.get('batch_no')}, {e.get('at', '')[:10]}). Impor ulang ditolak agar tagihan tidak ganda.")
+            if src["sha256"] and e.get("status") == "berhasil" and src["sha256"] in sha_impor(e):
+                errors.append(f"File invoice ini{' (' + src['nama'] + ')' if lain else ''} sudah pernah diimpor ({e.get('batch_no')}, {e.get('at', '')[:10]}). Impor ulang ditolak agar tagihan tidak ganda.")
                 break
 
     allow_dup = {int(i) for i in (body.get("izinkan_duplikat") or []) if str(i).lstrip("-").isdigit()}
@@ -333,6 +341,7 @@ def build_plan(supplier_id, doc, body, *, today, now_iso, by, new_id, po_matches
     jobs, ringkas = [], []
     for i, r, po in jobs_idx:
         link = po if (po.get("status") in ("cocok", "cocok_beda_rute") or (po.get("status") == "kemungkinan" and i in confirm_po)) else {}
+        baris_inv = re.sub(r"\s+", " ", str((rows_in[i] or {}).get("no_invoice") or "").strip())[:60] or no_inv   # nomor invoice per file
         job = {
             "id": new_id(), "project_id": project_id,
             "vehicle_type": r["vehicle_type"], "nopol": r["nopol"], "no_rangka": r["no_rangka"],
@@ -340,7 +349,7 @@ def build_plan(supplier_id, doc, body, *, today, now_iso, by, new_id, po_matches
             "total_harga": r["harga_dasar"],                  # harga deal; biaya tambahan dirinci di `tambahan`
             "tambahan": [{"id": new_id(), "label": t["label"], "amount": t["amount"], "created_at": now_iso} for t in r["tambahan"]],
             "catatan": r["catatan"], "tanggal": r["tanggal"] or tgl_inv or today,
-            "tag": tag, "no_invoice_supplier": no_inv,       # kosong bila invoice tidak bernomor (TIDAK dikarang)
+            "tag": tag if (body.get("tag") or baris_inv == no_inv) else f"Invoice {baris_inv}"[:60], "no_invoice_supplier": baris_inv,       # kosong bila invoice tidak bernomor (TIDAK dikarang)
             "import_batch_no": bno, "import_id": key,
             "ident_status": r["ident_status"], "ident_catatan": r["ident_catatan"],
             "entity_id": "", "selisih_deal": None, "selisih_invoice": None,
@@ -363,4 +372,6 @@ def build_plan(supplier_id, doc, body, *, today, now_iso, by, new_id, po_matches
         "perlu_konfirmasi": sum(1 for x in ringkas if x["ident_status"] == "perlu_konfirmasi"),
         "unit": ringkas, "peringatan": warnings[:50],
     }
+    if lain:
+        entry["sumber_lain"] = lain
     return {"key": key, "entry": entry, "jobs": jobs, "projects": projects, "warnings": warnings, "idempotent_entry": None}

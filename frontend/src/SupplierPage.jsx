@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import axios from "axios";
+import { LaporanPembelian, PembelianBaru } from "./Pembelian";
 import { DOC_ENTITIES } from "./docTheme";
 import { isBankFee } from "./rekonReportData";
 import DokModal, { STATUS_BAYAR } from "./DokModal";
@@ -439,6 +440,29 @@ export default function SupplierPage() {
   const totalSelSisa = useMemo(() => selectedPayJobs.reduce((s, j) => s + (j.sisa || 0), 0), [selectedPayJobs]);
   const allUnpaidChecked = unpaidJobs.length > 0 && unpaidJobs.every((j) => paySel[j.id]);
 
+  // Pembayaran dikelompokkan per nomor pembelian: tekan Bayar = hanya unit nomor itu yang terpilih, nominal langsung terisi sisanya.
+  const [payBuka, setPayBuka] = useState({});
+  const payFormRef = useRef(null);
+  const payGroups = useMemo(() => {
+    const m = new Map((selected?.projects || []).map((p) => [p.id, { id: p.id, judul: p.no_faktur || `Belum bernomor (${p.nama})`, jobs: [] }]));
+    unpaidJobs.forEach((j) => { const k = m.has(j.project_id) ? j.project_id : "_none"; if (!m.has(k)) m.set(k, { id: k, judul: "Belum bernomor", jobs: [] }); m.get(k).jobs.push(j); });
+    return [...m.values()].filter((g) => g.jobs.length);
+  }, [unpaidJobs, selected]);
+  const bayarNomor = (js) => {
+    setTab("pembayaran"); setPaySel(Object.fromEntries(js.map((j) => [j.id, true]))); setPayAmount(String(js.reduce((a, j) => a + (j.sisa || 0), 0)));
+    setTimeout(() => payFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+  };
+  const [beliOpen, setBeliOpen] = useState(false);
+  const [lapBeli, setLapBeli] = useState(false);
+  const bukaDariLaporan = async (x, bayar) => {
+    try {
+      const r = await axios.get(`${API}/admin/suppliers/${x.supplier_id}`, { headers });
+      clearTimeout(autoSaveTimer.current); setLapBeli(false); setDropdown([]); setQuery(r.data.nama); setSelected(r.data); setPaySel({}); setPayAmount("");
+      const js = (r.data.jobs || []).filter((j) => x.units.some((u) => u.id === j.id) && (j.sisa || 0) > 0);
+      if (bayar && js.length) bayarNomor(js); else setTab("tagihan");
+    } catch { flash("Gagal memuat data supplier"); }
+  };
+
   const togglePay = (id) => setPaySel((s) => ({ ...s, [id]: !s[id] }));
   const selectAllUnpaid = () => {
     if (allUnpaidChecked) { setPaySel({}); return; }
@@ -482,12 +506,12 @@ export default function SupplierPage() {
   const [jobForm, setJobForm] = useState(blankJobForm);
   const [jobSaving, setJobSaving] = useState(false);
   // Pilihan projek tujuan saat Tarik / Tambah unit. "" = projek aktif (otomatis),
-  // "__new__" = bikin projek baru dgn nama manual, atau id projek yg sudah ada.
-  const [jobProjSel, setJobProjSel] = useState("");
+  // "__fp__" = 1 simpan 1 nomor pembelian baru (bawaan), "__new__" = bikin projek baru dgn nama manual, atau id projek yg sudah ada.
+  const [jobProjSel, setJobProjSel] = useState("__fp__");
   const [jobProjNew, setJobProjNew] = useState("");
   // Tag/Judul Kelompok laporan (pembatas visual PDF) — TERPISAH dari Scope Project.
   const [jobTag, setJobTag] = useState("");
-  const resetProjPicker = () => { setJobProjSel(""); setJobProjNew(""); setJobTag(""); };
+  const resetProjPicker = () => { setJobProjSel("__fp__"); setJobProjNew(""); setJobTag(""); };
   // Input Tag/Judul Kelompok — dipakai di modal Tarik & Tambah Manual.
   const renderTagInput = () => (
     <div>
@@ -511,10 +535,11 @@ export default function SupplierPage() {
   // Dropdown pilih/ketik projek — dipakai di modal Tarik & Tambah Manual.
   const renderProjPicker = () => (
     <div>
-      <div style={{ ...L }}>Masukkan ke Projek</div>
+      <div style={{ ...L }}>Nomor Pembelian</div>
       <select style={I} value={jobProjSel} onChange={(e) => setJobProjSel(e.target.value)} data-testid="sup-job-proj">
-        <option value="">📂 Projek aktif (otomatis)</option>
-        {(selected?.projects || []).map((p) => <option key={p.id} value={p.id}>📁 {p.nama}</option>)}
+        <option value="__fp__">Nomor pembelian baru (otomatis saat simpan)</option>
+        <option value="">Gabung ke projek aktif (cara lama)</option>
+        {(selected?.projects || []).map((p) => <option key={p.id} value={p.id}>Tambah ke {p.nama}</option>)}
         <option value="__new__">➕ Projek Baru (ketik nama)…</option>
       </select>
       {jobProjSel === "__new__" && (
@@ -523,12 +548,26 @@ export default function SupplierPage() {
       )}
     </div>
   );
+  const kunciBeli = useRef({});   // kunci sama selama belum berhasil, jadi tekan Simpan dua kali tidak menggandakan
+  const simpanNomorBaru = async (items, kepala = {}) => {
+    const isi = JSON.stringify([selected.id, items, kepala, jobTag]);
+    if (kunciBeli.current.isi !== isi) kunciBeli.current = { isi, key: newKey() };
+    const r = await axios.post(`${API}/admin/suppliers/${selected.id}/pembelian`, { ...kepala, tag: jobTag.trim(), key: kunciBeli.current.key, items }, { headers });
+    kunciBeli.current = {};
+    return r.data;
+  };
   const addJob = async () => {
     if (!selected) return;
     const harga = pNum(jobForm.total_harga);
     if (harga <= 0) { flash("Total harga wajib diisi"); return; }
     setJobSaving(true);
     try {
+      if (jobProjSel === "__fp__") {
+        const r = await simpanNomorBaru([{ ...jobForm, total_harga: harga }], { tanggal: jobForm.tanggal, no_invoice_supplier: jobForm.no_invoice_supplier });
+        setJobForm(blankJobForm); setManualOpen(false); resetProjPicker();
+        await reloadSelected(selected.id); setListRefreshTick((t) => t + 1); flash(`Tersimpan sebagai ${r.no_faktur}`);
+        return;
+      }
       const projectId = await resolveTargetProjectId();
       await axios.post(`${API}/admin/suppliers/${selected.id}/jobs`, {
         vehicle_type: jobForm.vehicle_type.trim(), nopol: jobForm.nopol.trim(), no_rangka: jobForm.no_rangka.trim(),
@@ -547,7 +586,7 @@ export default function SupplierPage() {
   const [invOpen, setInvOpen] = useState(false);
   const [invBusy, setInvBusy] = useState(false);
   const [invRows, setInvRows] = useState(null); // null = belum dibaca
-  const [invMeta, setInvMeta] = useState({});
+  const [invFiles, setInvFiles] = useState([]);        // file yang sudah dibaca: { id, nama, no_invoice, tanggal_invoice, total_invoice, sumber, sudah }
   const [invSaving, setInvSaving] = useState(false);
   const [invErr, setInvErr] = useState("");
   const [invErrs, setInvErrs] = useState([]);          // daftar kesalahan validasi dari server (impor ditolak, tidak ada yang tersimpan)
@@ -594,59 +633,73 @@ export default function SupplierPage() {
   };
   const openInv = () => {
     if (!selected) { flash("Pilih supplier dulu"); return; }
-    setInvRows(null); setInvMeta({}); setInvErrs([]); setInvErr(""); setInvKey(""); setInvIzinSelisih(false); setInvHist(null); resetProjPicker(); setInvOpen(true);
+    setInvRows(null); setInvFiles([]); setInvFileName(""); setInvErrs([]); setInvErr(""); setInvKey(newKey()); setInvIzinSelisih(false); setInvHist(null); resetProjPicker(); setInvOpen(true);
   };
   const invInputRef = useRef(null);
   const [invFileName, setInvFileName] = useState("");
-  const readInvoiceFile = async (file) => {
-    if (!file) { setInvErr("File tidak diterima browser. Pilih lagi, atau coba buka aplikasi lewat Chrome."); return; }
+  // Boleh banyak file: tiap file menambah daftar, belum ada yang tersimpan sampai tombol Simpan ditekan (1 simpan = 1 nomor pembelian).
+  const readInvoiceFiles = async (files) => {
+    if (!files.length) { setInvErr("File tidak diterima browser. Pilih lagi, atau coba buka aplikasi lewat Chrome."); return; }
     if (!selected) { setInvErr("Supplier belum dipilih."); return; }
-    setInvFileName(`${file.name || "file"} (${Math.max(1, Math.round((file.size || 0) / 1024))} KB)`);
-    setInvBusy(true); setInvRows(null); setInvErr(""); setInvErrs([]); setInvIzinSelisih(false); setInvKey(newKey());
-    try {
-      const fd = new FormData(); fd.append("file", file);
-      const r = await axios.post(`${API}/admin/suppliers/${selected.id}/parse-invoice`, fd, { headers, timeout: 150000 });
-      const rows = (r.data?.rows || []).map((x, i) => ({
-        ...x, _k: i, pilih: !x.duplikat, konfPo: false,
-        harga_dasar: String(x.harga_dasar != null ? x.harga_dasar : (x.total_harga || "")),
-        tambahan: (x.tambahan || []).map((t) => ({ label: t.label, amount: String(t.amount) })),
-      }));
-      setInvRows(rows); setInvMeta({ no_invoice: r.data?.no_invoice, tanggal_invoice: r.data?.tanggal_invoice, total_invoice: r.data?.total_invoice, sumber: r.data?.sumber, sudah: r.data?.file_sudah_diimpor });
-      if (!rows.length) flash("Tidak ada unit terbaca di invoice ini");
-    } catch (e) {
-      const d = e?.response?.data?.detail;
-      const msg = (typeof d === "string" ? d : "") || (e?.code === "ECONNABORTED" ? "Waktu habis. Coba lagi atau pakai file lebih kecil." : (e?.message || "Gagal membaca invoice"));
-      setInvErr(`${msg}${e?.response?.status ? ` (kode ${e.response.status})` : ""}`); flash("Gagal membaca invoice");
+    setInvBusy(true); setInvErr(""); setInvErrs([]); setInvIzinSelisih(false);
+    const sha = new Set(invFiles.map((f) => f.sumber?.sha256).filter(Boolean)), gagal = [];
+    for (let n = 0; n < files.length; n += 1) {
+      const file = files[n];
+      setInvFileName(`${file.name || "file"} (${n + 1} dari ${files.length})`);
+      try {
+        const fd = new FormData(); fd.append("file", file);
+        const r = await axios.post(`${API}/admin/suppliers/${selected.id}/parse-invoice`, fd, { headers, timeout: 150000 });
+        const d = r.data || {}, fid = newKey();
+        if (d.sumber?.sha256 && sha.has(d.sumber.sha256)) { gagal.push(`${file.name}: file ini sudah ada di daftar`); continue; }
+        if (!(d.rows || []).length) { gagal.push(`${file.name}: tidak ada unit yang terbaca. Coba file yang lebih jelas.`); continue; }
+        if (d.sumber?.sha256) sha.add(d.sumber.sha256);
+        const baru = d.rows.map((x, i) => ({
+          ...x, _k: `${fid}-${i}`, _f: fid, pilih: !x.duplikat, konfPo: false,
+          harga_dasar: String(x.harga_dasar != null ? x.harga_dasar : (x.total_harga || "")),
+          tambahan: (x.tambahan || []).map((t) => ({ label: t.label, amount: String(t.amount) })),
+        }));
+        setInvRows((rs) => [...(rs || []), ...baru]);
+        setInvFiles((fs) => [...fs, { id: fid, nama: file.name || "file", no_invoice: d.no_invoice || "", tanggal_invoice: d.tanggal_invoice || "", total_invoice: d.total_invoice || 0, sumber: d.sumber || {}, sudah: d.file_sudah_diimpor }]);
+      } catch (e) {
+        const d = e?.response?.data?.detail;
+        gagal.push(`${file.name}: ${(typeof d === "string" ? d : "") || (e?.code === "ECONNABORTED" ? "waktu habis, coba lagi atau pakai file lebih kecil" : (e?.message || "gagal dibaca"))}${e?.response?.status ? ` (kode ${e.response.status})` : ""}`);
+      }
     }
-    finally { setInvBusy(false); try { if (invInputRef.current) invInputRef.current.value = ""; } catch { /* abaikan */ } }
+    if (gagal.length) { setInvErr(gagal.join("\n")); flash("Ada file yang tidak masuk daftar"); }
+    setInvFileName(""); setInvBusy(false);
+    try { if (invInputRef.current) invInputRef.current.value = ""; } catch { /* abaikan */ }
   };
+  const ubahInvFile = (id, p) => setInvFiles((fs) => fs.map((f) => (f.id === id ? { ...f, ...p } : f)));
+  const hapusInvFile = (id) => { setInvFiles((fs) => fs.filter((f) => f.id !== id)); setInvRows((rs) => (rs || []).filter((x) => x._f !== id)); setInvErr(""); setInvErrs([]); };
   const updInv = (k, patch) => setInvRows((rs) => rs.map((x) => (x._k === k ? { ...x, ...patch } : x)));
   const invPicked = (invRows || []).filter((x) => x.pilih);
+  const invPakai = invFiles.filter((f) => invPicked.some((x) => x._f === f.id));
+  const invTotalDok = invPakai.length && invPakai.every((f) => f.total_invoice > 0) ? invPakai.reduce((a, f) => a + f.total_invoice, 0) : 0;   // 0 = ada file tanpa total, tidak bisa dibandingkan
   const invSum = invPicked.reduce((a, x) => a + rowTotal(x), 0);
   // KONFIRMASI & SIMPAN: SATU permintaan atomik ke server (semua unit masuk, atau tidak satu pun). Aman ditekan ulang (kunci sama).
   const saveInvoiceRows = async () => {
     if (!selected || !invPicked.length || invSaving) return;
     setInvSaving(true); setInvErrs([]); setInvErr("");
     try {
-      const projectId = await resolveTargetProjectId();
-      const noInv = (invMeta.no_invoice || "").trim();
-      const tglInv = /^\d{4}-\d{2}-\d{2}$/.test(invMeta.tanggal_invoice || "") ? invMeta.tanggal_invoice : "";
+      const nomorBaru = jobProjSel === "__fp__", projectId = nomorBaru ? null : await resolveTargetProjectId();
+      const pakai = invFiles.filter((f) => invPicked.some((x) => x._f === f.id)), fileOf = (x) => pakai.find((f) => f.id === x._f) || {};
+      const tglOk = (t) => (/^\d{4}-\d{2}-\d{2}$/.test(t || "") ? t : ""), noInv = (pakai[0]?.no_invoice || "").trim(), tglInv = tglOk(pakai[0]?.tanggal_invoice);
       const rows = invPicked.map((x) => ({
         vehicle_type: (x.vehicle_type || "").trim(), nopol: (x.nopol || "").trim(), no_rangka: (x.no_rangka || "").trim(),
-        asal_kota: (x.asal_kota || "").trim(), tujuan_kota: (x.tujuan_kota || "").trim(), tanggal: x.tanggal || tglInv || "",
+        asal_kota: (x.asal_kota || "").trim(), tujuan_kota: (x.tujuan_kota || "").trim(), tanggal: x.tanggal || tglOk(fileOf(x).tanggal_invoice) || "", no_invoice: (fileOf(x).no_invoice || "").trim(),
         harga_dasar: pNum(x.harga_dasar), tambahan: (x.tambahan || []).filter((t) => pNum(t.amount) > 0).map((t) => ({ label: t.label, amount: pNum(t.amount) })),
         catatan: (x.catatan || "").trim(),
       }));
       const r = await axios.post(`${API}/admin/suppliers/${selected.id}/import-invoice`, {
-        key: invKey || newKey(), tag: jobTag.trim(), no_invoice: noInv, tanggal_invoice: tglInv, total_invoice: invMeta.total_invoice || 0,
-        source: invMeta.sumber || {}, project_id: projectId || undefined, rows,
+        key: invKey || newKey(), tag: jobTag.trim(), no_invoice: noInv, tanggal_invoice: tglInv, total_invoice: invTotalDok,
+        source: pakai[0]?.sumber || {}, source_lain: pakai.slice(1).map((f) => f.sumber || {}), project_id: projectId || undefined, nomor_baru: nomorBaru, rows,
         izinkan_duplikat: invPicked.map((x, i) => (x.duplikat ? i : -1)).filter((i) => i >= 0),
         konfirmasi_po: invPicked.map((x, i) => (x.po_status === "kemungkinan" && x.konfPo ? i : -1)).filter((i) => i >= 0),
         izinkan_selisih_total: invIzinSelisih,
       }, { headers, timeout: 60000 });
       setInvOpen(false); setInvRows(null); resetProjPicker();
       await reloadSelected(selected.id); setListRefreshTick((t) => t + 1);
-      flash(r.data?.sudah_diimpor ? `Impor ini sudah tersimpan sebelumnya (${r.data.batch_no}); tidak digandakan` : `${r.data.jumlah_unit} unit masuk ke Tagihan · batch ${r.data.batch_no}`);
+      flash(r.data?.sudah_diimpor ? `Impor ini sudah tersimpan sebelumnya (${r.data.batch_no}); tidak digandakan` : r.data.no_faktur ? `${r.data.jumlah_unit} unit tersimpan sebagai ${r.data.no_faktur}` : `${r.data.jumlah_unit} unit masuk ke Tagihan · batch ${r.data.batch_no}`);
     } catch (e) {
       if (e?.__projErr) { setInvSaving(false); return; }
       const d = e?.response?.data?.detail;
@@ -715,6 +768,12 @@ export default function SupplierPage() {
     if (!valid.length) { flash("Centang unit & isi Total Harga (HPP) dulu"); return; }
     setTarikSaving(true);
     try {
+      if (jobProjSel === "__fp__") {
+        const r = await simpanNomorBaru(valid.map((x) => ({ ...x, total_harga: pNum(x.total_harga) })), { tanggal: todayStr() });
+        setTarikOpen(false); setTarikSel({}); resetProjPicker();
+        await reloadSelected(selected.id); setListRefreshTick((t) => t + 1); flash(`${valid.length} unit tersimpan sebagai ${r.no_faktur}`);
+        return;
+      }
       const projectId = await resolveTargetProjectId(); // bikin projek baru sekali (kalau dipilih)
       for (const r of valid) {
         await axios.post(`${API}/admin/suppliers/${selected.id}/jobs`, {
@@ -1209,7 +1268,7 @@ export default function SupplierPage() {
   const pajakJobs = useMemo(() => (selected?.jobs || []).filter((j) => j.pph23_enabled), [selected]);
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: "0 12px 120px", color: C.ink }}>
+    <div style={{ maxWidth: 760, margin: "0 auto", padding: "0 12px 190px", color: C.ink }}>
       {/* ── Search supplier (instan) ── */}
       <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: 16, marginBottom: 14 }}>
         <label style={L}>Cari / Buat Supplier</label>
@@ -1229,6 +1288,10 @@ export default function SupplierPage() {
         {!selected && query.trim() && (
           <button style={{ ...BTN, marginTop: 10 }} onClick={createOrOpenSupplier} data-testid="sup-create">+ Buat / Buka "{query.trim()}"</button>
         )}
+        <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+          {selected && <button style={{ ...BTN, flex: "1 1 160px" }} onClick={() => setBeliOpen(true)} data-testid="sup-beli-buka">+ Pembelian Baru</button>}
+          <button style={{ ...BTN_GHOST, flex: "1 1 160px", minHeight: 48 }} onClick={() => setLapBeli(true)} data-testid="sup-lapbeli-buka">Laporan Pembelian</button>
+        </div>
       </div>
 
       {selected && (
@@ -1327,7 +1390,7 @@ export default function SupplierPage() {
               ) : (
                 <>
                   <div style={{ background: "#0d1b2a", border: `1px solid ${C.blue}`, borderRadius: 12, padding: "10px 12px", marginBottom: 12, fontSize: 12, color: C.mute }}>
-                    <b style={{ color: C.ink }}>Bayar borongan</b> — centang beberapa PO, 1 nominal dibagi otomatis. Mau bayar <b style={{ color: C.ink }}>1 PO aja</b>? Ke tab <b style={{ color: C.ink }}>Tagihan</b> → tombol <b style={{ color: C.ink }}>💵 Bayar PO Ini</b> (tanpa centang).
+                    Tekan <b style={{ color: C.ink }}>Bayar</b> di nomor pembelian yang mau dilunasi, nominalnya langsung terisi. Mau gabung beberapa nomor? Centang nomornya, lalu isi nominal.
                   </div>
                   <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
                     <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", marginBottom: 6 }}>
@@ -1335,7 +1398,23 @@ export default function SupplierPage() {
                       <span style={{ fontWeight: 800, fontSize: 14 }}>Pilih Semua Belum Lunas ({unpaidJobs.length})</span>
                     </label>
                     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
-                      {unpaidJobs.map((j) => {
+                      {payGroups.map((g) => {
+                        const ids = g.jobs.map((j) => j.id), n = ids.filter((x) => paySel[x]).length, semua = n === ids.length, sisa = g.jobs.reduce((a, j) => a + (j.sisa || 0), 0), buka = !!payBuka[g.id];
+                        return (
+                          <div key={g.id} style={{ border: `1px solid ${n ? C.gold : C.line}`, borderRadius: 12, background: C.inpBg }} data-testid="sup-pay-grup">
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", flexWrap: "wrap" }}>
+                              <input type="checkbox" checked={semua} ref={(el) => { if (el) el.indeterminate = n > 0 && !semua; }} onChange={() => setPaySel((p) => ({ ...p, ...Object.fromEntries(ids.map((x) => [x, !semua])) }))} aria-label={`Pilih ${g.judul}`} style={{ width: 20, height: 20, flexShrink: 0 }} />
+                              <button type="button" onClick={() => setPayBuka((p) => ({ ...p, [g.id]: !p[g.id] }))} aria-expanded={buka} style={{ flex: "1 1 150px", minWidth: 0, textAlign: "left", background: "none", border: "none", color: C.ink, padding: 0, cursor: "pointer", fontFamily: "inherit" }} data-testid="sup-pay-buka">
+                                <div style={{ fontWeight: 800, fontSize: 14, wordBreak: "break-word" }}>{g.judul}</div>
+                                <div style={{ fontSize: 12, color: C.mute }}>{ids.length} unit belum lunas, <span style={{ color: C.blue }}>{buka ? "tutup rincian" : "lihat rincian"}</span></div>
+                              </button>
+                              <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
+                                <b style={{ fontSize: 15, color: C.red, whiteSpace: "nowrap" }}>{fRp(sisa)}</b>
+                                <button type="button" onClick={() => bayarNomor(g.jobs)} style={{ ...BTN, padding: "8px 16px", minHeight: 44, fontSize: 14 }} data-testid="sup-pay-nomor">Bayar</button>
+                              </div>
+                            </div>
+                            {buka && <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "0 10px 10px" }}>
+                      {g.jobs.map((j) => {
                         const on = !!paySel[j.id];
                         return (
                           <label key={j.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, border: `1px solid ${on ? C.gold : C.line}`, background: on ? "#1a1408" : C.inpBg, cursor: "pointer" }} data-testid={`sup-pay-row-${j.id}`}>
@@ -1352,11 +1431,15 @@ export default function SupplierPage() {
                           </label>
                         );
                       })}
+                            </div>}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
                   {/* Form pembayaran */}
-                  <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
+                  <div ref={payFormRef} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
                     <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
                       <button style={{ ...BTN_GHOST, flex: 1, minWidth: 90 }} onClick={() => qpDP(0.5)} data-testid="sup-qp-dp">+ DP 50%</button>
                       <button style={{ ...BTN_GHOST, flex: 1, minWidth: 90 }} onClick={qpLunas} data-testid="sup-qp-lunas">+ Bayar Lunas</button>
@@ -1836,9 +1919,17 @@ export default function SupplierPage() {
         </Modal>
       )}
 
+      {beliOpen && selected && (
+        <PembelianBaru api={API} headers={headers} supplier={selected} unitDariOrder={orderUnitsOf} onClose={() => setBeliOpen(false)}
+          onTersimpan={() => { reloadSelected(selected.id); setListRefreshTick((t) => t + 1); }}
+          onBayar={(h) => { setBeliOpen(false); bukaDariLaporan({ supplier_id: selected.id, units: h.job_ids.map((id) => ({ id })) }, true); }} />
+      )}
+      {lapBeli && <LaporanPembelian api={API} headers={headers} awalCari={selected?.nama || ""} onBuka={bukaDariLaporan} onClose={() => setLapBeli(false)} />}
+
       {/* ── Sticky bottom bar (tab Pembayaran) ── */}
+      <style>{".sup-paybar{bottom:0}@media(max-width:640px){.sup-paybar{bottom:calc(61px + env(safe-area-inset-bottom))}}"}</style>
       {selected && tab === "pembayaran" && unpaidJobs.length > 0 && (
-        <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, background: C.card, borderTop: `1px solid ${C.inpLine}`, padding: "12px 16px calc(env(safe-area-inset-bottom) + 12px)", boxShadow: "0 -6px 24px rgba(0,0,0,.4)" }}>
+        <div className="sup-paybar" style={{ position: "fixed", left: 0, right: 0, zIndex: 50, background: C.card, borderTop: `1px solid ${C.inpLine}`, padding: "12px 16px calc(env(safe-area-inset-bottom) + 12px)", boxShadow: "0 -6px 24px rgba(0,0,0,.4)" }}>
           <div style={{ maxWidth: 760, margin: "0 auto", display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 11, color: C.mute }}>{selectedPayJobs.length} tagihan · dipilih {fRp(totalSelSisa)}</div>
@@ -2058,10 +2149,10 @@ export default function SupplierPage() {
             {invRows && invRows.length > 0 && <button style={BTN} onClick={saveInvoiceRows} disabled={invSaving || !invPicked.length} data-testid="sup-inv-save">{invSaving ? "Menyimpan…" : `Konfirmasi & Simpan Tagihan (${invPicked.length} unit · ${fRp(invSum)})`}</button>}</>}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ ...BTN, position: "relative", display: "block", textAlign: "center", opacity: invBusy ? 0.6 : 1, overflow: "hidden" }}>
-              {invBusy ? "⏳ Membaca invoice… (bisa 10–40 detik)" : (invRows ? "📄 Ganti File Invoice" : "📄 Pilih PDF / Foto Invoice")}
-              <input ref={invInputRef} type="file" accept="application/pdf,image/*" disabled={invBusy}
+              {invBusy ? "Membaca invoice… (10–40 detik per file)" : (invFiles.length ? "+ Tambah file invoice lagi" : "Pilih PDF / foto invoice (boleh beberapa)")}
+              <input ref={invInputRef} type="file" multiple accept="application/pdf,image/*" disabled={invBusy}
                 style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 0 }}
-                onChange={(e) => { const f = (e.target.files && e.target.files[0]) || null; readInvoiceFile(f); }} data-testid="sup-inv-file" />
+                onChange={(e) => readInvoiceFiles(Array.from(e.target.files || []))} data-testid="sup-inv-file" />
             </div>
             <button type="button" style={{ ...BTN_GHOST, width: "100%", minHeight: 40, padding: "9px 14px", fontSize: 13 }} onClick={tesAi} disabled={aiTesting} data-testid="sup-ai-test">{aiTesting ? "Menguji…" : "🔧 Tes koneksi AI"}</button>
             {aiTest && (
@@ -2090,27 +2181,30 @@ export default function SupplierPage() {
                 ))}
               </div>
             )}
-            {invFileName && <div style={{ fontSize: 12, color: C.mute }}>File dipilih: <b style={{ color: C.ink }}>{invFileName}</b></div>}
-            {invErr && <div style={{ fontSize: 13, color: C.red, border: `1px solid ${C.red}`, borderRadius: 10, padding: 10 }} data-testid="sup-inv-err">⚠ {invErr}</div>}
-            {invRows && invRows.length === 0 && !invBusy && <div style={{ fontSize: 13, color: C.gold }}>Tidak ada unit yang terbaca di file ini. Coba file yang lebih jelas, atau foto tabelnya utuh (termasuk kolom Nopol dan Harga).</div>}
-            {!invRows && !invBusy && <div style={{ fontSize: 12, color: C.mute }}>Upload invoice dari supplier (PDF atau foto). Unit, rute, dan harga dibaca otomatis, sekaligus dicocokkan dengan PO admin (lewat no. polisi/rangka) untuk melengkapi data yang kosong, lalu Anda cek dulu sebelum masuk ke Tagihan. Belum ada yang tersimpan sampai Anda tekan tombol Masukkan.</div>}
+            {invFileName && <div style={{ fontSize: 12, color: C.mute }}>Sedang dibaca: <b style={{ color: C.ink }}>{invFileName}</b></div>}
+            {invErr && <div style={{ fontSize: 13, color: C.red, border: `1px solid ${C.red}`, borderRadius: 10, padding: 10, whiteSpace: "pre-line" }} data-testid="sup-inv-err">⚠ {invErr}</div>}
+            {!(invRows || []).length && !invBusy && <div style={{ fontSize: 12, color: C.mute }}>Upload invoice dari supplier (PDF atau foto). Unit, rute, dan harga dibaca otomatis, sekaligus dicocokkan dengan PO admin (lewat no. polisi/rangka) untuk melengkapi data yang kosong, lalu Anda cek dulu sebelum masuk ke Tagihan. Belum ada yang tersimpan sampai Anda tekan tombol Masukkan.</div>}
             {invRows && invRows.length > 0 && (<>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <div><div style={{ ...L }}>No. Invoice Supplier</div><input style={I} value={invMeta.no_invoice || ""} onChange={(e) => setInvMeta((m) => ({ ...m, no_invoice: e.target.value }))} placeholder="mis. INV/2026/001" data-testid="sup-inv-no" /></div>
-                <div><div style={{ ...L }}>Tgl Invoice Supplier</div><input type="date" style={I} value={invMeta.tanggal_invoice || ""} onChange={(e) => setInvMeta((m) => ({ ...m, tanggal_invoice: e.target.value }))} data-testid="sup-inv-tgl" /></div>
-              </div>
-              {(invMeta.no_invoice || invMeta.total_invoice > 0) && (
-                <div style={{ fontSize: 12, color: C.mute }}>
-                  {invMeta.no_invoice ? <>No. invoice: <b style={{ color: C.ink }}>{invMeta.no_invoice}</b> · </> : null}
-                  {invMeta.total_invoice > 0 ? <>Total di invoice: <b style={{ color: C.ink }}>{fRp(invMeta.total_invoice)}</b> · </> : null}
-                  Total terpilih: <b style={{ color: invMeta.total_invoice > 0 && invSum !== invMeta.total_invoice ? C.red : C.green }}>{fRp(invSum)}</b>
-                  {invMeta.total_invoice > 0 && invSum !== invMeta.total_invoice ? " ⚠ beda dengan total invoice, cek lagi" : ""}
+              {invFiles.map((f, i) => (
+                <div key={f.id} style={{ border: `1px solid ${f.sudah ? C.red : C.line}`, borderRadius: 10, padding: 10 }} data-testid="sup-inv-berkas">
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 8 }}>
+                    <b style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i + 1}. {f.nama}</b>
+                    <button type="button" onClick={() => hapusInvFile(f.id)} style={{ ...BTN_GHOST, minHeight: 36, padding: "4px 12px", fontSize: 12.5 }}>Hapus</button>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <div><div style={{ ...L }}>No. Invoice Supplier</div><input style={I} value={f.no_invoice} onChange={(e) => ubahInvFile(f.id, { no_invoice: e.target.value })} placeholder="mis. INV/2026/001" data-testid="sup-inv-no" /></div>
+                    <div><div style={{ ...L }}>Tgl Invoice Supplier</div><input type="date" style={I} value={f.tanggal_invoice} onChange={(e) => ubahInvFile(f.id, { tanggal_invoice: e.target.value })} data-testid="sup-inv-tgl" /></div>
+                  </div>
+                  {f.total_invoice > 0 && <div style={{ fontSize: 12, color: C.mute, marginTop: 6 }}>Total di invoice: <b style={{ color: C.ink }}>{fRp(f.total_invoice)}</b></div>}
+                  {f.sudah && <div style={{ fontSize: 12.5, color: C.red, marginTop: 6 }}>File ini sudah pernah diimpor ({f.sudah.batch_no}, {f.sudah.jumlah_unit} unit). Hapus dari daftar, kalau tidak penyimpanan ditolak supaya tagihan tidak ganda.</div>}
                 </div>
+              ))}
+              {invTotalDok > 0 && (
+                <div style={{ fontSize: 12, color: C.mute }}>Total {invPakai.length} invoice: <b style={{ color: C.ink }}>{fRp(invTotalDok)}</b> · Total terpilih: <b style={{ color: invSum !== invTotalDok ? C.red : C.green }}>{fRp(invSum)}</b>{invSum !== invTotalDok ? ", beda dengan total invoice, cek lagi" : ""}</div>
               )}
               {renderProjPicker()}
               {renderTagInput()}
-              {invMeta.sudah && <div style={{ fontSize: 12.5, color: C.red, border: `1px solid ${C.red}`, borderRadius: 10, padding: 10 }}>⚠ File ini sudah pernah diimpor ({invMeta.sudah.batch_no}, {invMeta.sudah.jumlah_unit} unit). Menyimpan lagi akan ditolak agar tagihan tidak ganda.</div>}
-              {!(invMeta.no_invoice || "").trim() && <div style={{ fontSize: 12, color: C.mute }}>Invoice tanpa nomor: nomor invoice supplier dibiarkan kosong (tidak dikarang). Unit diberi <b style={{ color: C.ink }}>nomor batch impor internal</b> (IMP-…) yang berbeda dari nomor invoice supplier.</div>}
+              {invPakai.some((f) => !f.no_invoice.trim()) && <div style={{ fontSize: 12, color: C.mute }}>Invoice tanpa nomor: nomor invoice supplier dibiarkan kosong (tidak dikarang). Unit diberi <b style={{ color: C.ink }}>nomor batch impor internal</b> (IMP-…) yang berbeda dari nomor invoice supplier.</div>}
               {invErr && invErrs.length > 0 && (
                 <div style={{ fontSize: 12.5, color: C.red, border: `1px solid ${C.red}`, borderRadius: 10, padding: 10, lineHeight: 1.5 }} data-testid="sup-inv-errs">
                   <div style={{ fontWeight: 800, marginBottom: 4 }}>{invErr}</div>

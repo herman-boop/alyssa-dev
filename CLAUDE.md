@@ -57,6 +57,9 @@ Pola tes backend: `AsyncMongoMockClient`, `monkeypatch.setattr(server, "db", db)
   nama dinormalisasi: huruf besar, tanpa tanda baca, awalan PT/CV/UD diabaikan; tidak pernah di bawah invoice yang sudah tercatat bulan itu; format lama 4 digit diabaikan).
   Penawaran (`PH`) dan SPP tetap 4 digit tanpa reset.
 - **No. Faktur Pembelian supplier**: `FP{NN}_{DDMMYYYY}_{YYYY}`, per supplier, reset bulanan, waktu WIB (`_gen_no_faktur`).
+- **Pembelian supplier per nomor**: 1 simpan = 1 nomor FP berisi banyak unit (`POST /admin/suppliers/{id}/pembelian`, `import-invoice` dengan `nomor_baru`; logika di
+  `backend/pembelian.py`, layar `frontend/src/Pembelian.jsx`). Disimpan sebagai projek `jenis: "pembelian"`; projek ini tidak boleh jadi projek aktif penampung unit lepas.
+  Bayar per nomor di tab Pembayaran, rekap dari Laporan Pembelian (`GET /admin/pembelian`).
 - **Pembayaran supplier**: sisa per unit dihitung `_supplier_job_totals(job, extra_paid)`; alokasi Rekon ada di `supplier.rekon_payments[].allocations`
   (diagregasi `_supplier_rekon_overview(sup)["alloc_by_job"]`). Pembayaran manual dikelompokkan `batch_id`. `pay-batch` admin sudah memperhitungkan alokasi Rekon;
   ada **Alokasi Ulang** per transaksi. Dana dikembalikan supplier dicatat manual di tab Pembayaran (Sisa naik).
