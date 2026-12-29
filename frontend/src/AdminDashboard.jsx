@@ -42,7 +42,7 @@ import PermintaanHargaPage from "@/PermintaanHargaPage";
 import { htmlKePng, bagikanPng, printPenawaran, simpanPenawaranGambar } from "./PenawaranCetak";
 import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager, HistKosong, HistMemuat } from "./HistoriUi";
-import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contact, CopyCheck, Diff, Download, FileChartColumn, FileText, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Mail, MessageCircle, Package, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RotateCw, Route, ScanSearch, Search, Settings, Ship, SlidersHorizontal, Stamp, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet } from "lucide-react";
+import { Activity, AlertTriangle, Anchor, ArrowLeftRight, ArrowRight, Award, BookOpen, Building2, Calculator, Car, Check, ChevronDown, ChevronUp, CircleUser, ClipboardCopy, ClipboardList, Clock, Contact, Copy, CopyCheck, Diff, Download, FileChartColumn, FileText, Files, Flag, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Link2, ListChecks, LogOut, Mail, MapPin, MessageCircle, Moon, Package, Paperclip, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RefreshCw, RotateCw, Route, ScanLine, ScanSearch, Search, Send, Settings, ShieldCheck, Ship, SlidersHorizontal, Stamp, Sun, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet, X } from "lucide-react";
 import DokModal from "./DokModal";
 import { fakturHtml } from "./fakturHtml";
 import { kwitansiHtml } from "./kwitansiHtml";
@@ -778,7 +778,7 @@ function Dashboard({ pin, me, onLogout }) {
       {/* ── Metric row ── */}
       {stats && (
         <section className="adm-metric-row" style={{ display: "flex", gap: 12, marginBottom: 18, overflowX: "auto", paddingBottom: 2 }} data-testid="adm-stats">
-          <MetricCard label="Total Pesanan" value={stats.total} icon="📋" />
+          <MetricCard label="Total Pesanan" value={stats.total} icon={<ClipboardList size={17} strokeWidth={1.75} aria-hidden="true" />} />
           {STATUS_LIST.map((s) => (
             <MetricCard
               key={s}
@@ -828,8 +828,8 @@ function Dashboard({ pin, me, onLogout }) {
         >
           <option value="">Semua Status</option>
           {STATUS_LIST.map((s) => <option key={s} value={s}>{STATUS_LABEL[s].txt}</option>)}
-          <option value="tagih:belum_tagih">💸 Belum Tagih</option>
-          <option value="tagih:selesai">✅ Selesai (sudah ditagih)</option>
+          <option value="tagih:belum_tagih">Belum Tagih</option>
+          <option value="tagih:selesai">Selesai (sudah ditagih)</option>
         </select>
         <div className="adm-date-range">
           <input type="date" className="adm-date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} max={dateTo || undefined} data-testid="adm-date-from" title="Dari tanggal" />
@@ -878,15 +878,15 @@ function Dashboard({ pin, me, onLogout }) {
           return [...kept, ...rows];
         });
         return (
-          <div className="adm-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", marginBottom: 10, flexWrap: "wrap" }}>
-            <div style={{ fontSize: 12.5, color: "var(--text-mute)", fontWeight: 700 }}>
+          <div className="oc-bar">
+            <div className="oc-bar-info">
               {search.trim() ? <>Hasil "{search.trim()}": </> : null}{visibleOrders.length} PO · {total} unit
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {roleCanInvoice() && (<button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => setActiveTab("rekap-tagih")} data-testid="adm-po-tagihan">
-                💰 Tagihan Hari Ini
+            <div className="oc-bar-aksi">
+              {roleCanInvoice() && (<button className="oc-aksi" onClick={() => setActiveTab("rekap-tagih")} data-testid="adm-po-tagihan">
+                <Wallet {...IK} /> Tagihan Hari Ini
               </button>)}
-              {roleCanInvoice() && (<button className="adm-btn adm-btn-sm adm-btn-blue" onClick={() => {
+              {roleCanInvoice() && (<button className="oc-aksi utama" onClick={() => {
                 // Tarik SEMUA unit yang lagi tampil (sudah kefilter pelanggan + tanggal) langsung ke Invoice Gabungan.
                 const rows = [];
                 visibleOrders.forEach((o) => (Array.isArray(o.units) ? o.units : []).forEach((unit) =>
@@ -894,10 +894,10 @@ function Dashboard({ pin, me, onLogout }) {
                 if (!rows.length) return;
                 setJadwalCart(rows);
                 setShowInvoiceGab(true);
-              }} data-testid="adm-tarik-invoice">🧾 Tarik ke Invoice ({total})</button>)}
-              {roleCanInvoice() && (<button className="adm-btn adm-btn-sm adm-btn-blue" onClick={() => setShowInvAsuransi(true)} data-testid="adm-invoice-asuransi">🛡️ Invoice Asuransi</button>)}
-              <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => setAll(!allSel)} data-testid="adm-selectall-units">
-                {allSel ? "✕ Batalkan pilih semua" : `☑️ Pilih semua unit → keranjang jadwal (${total})`}
+              }} data-testid="adm-tarik-invoice"><ReceiptText {...IK} /> Tarik ke Invoice ({total})</button>)}
+              {roleCanInvoice() && (<button className="oc-aksi" onClick={() => setShowInvAsuransi(true)} data-testid="adm-invoice-asuransi"><ShieldCheck {...IK} /> Invoice Asuransi</button>)}
+              <button className="oc-aksi lebar" onClick={() => setAll(!allSel)} data-testid="adm-selectall-units">
+                {allSel ? <><X {...IK} /> Batalkan pilih semua</> : <><ListChecks {...IK} /> Pilih semua unit ke keranjang jadwal ({total})</>}
               </button>
             </div>
           </div>
@@ -952,17 +952,17 @@ function Dashboard({ pin, me, onLogout }) {
       </section>
 
       {jadwalCart.length > 0 && !showJadwalGab && !showInvoiceGab && (
-        <div className="adm-cartbar" data-testid="adm-cartbar">
-          <div className="adm-cartbar-info">✅ <b>{jadwalCart.length} unit</b> dipilih</div>
+        <div className="adm-cartbar oc-keranjang" data-testid="adm-cartbar">
+          <div className="adm-cartbar-info"><Check {...IK} /> <b>{jadwalCart.length} unit</b> dipilih</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="adm-btn adm-btn-sm" onClick={clearCart}>Kosongkan</button>
             {roleCanInvoice() && <button className="adm-btn adm-btn-sm adm-btn-blue" onClick={() => setShowInvoiceGab(true)} data-testid="adm-cartbar-invoice">Buat Invoice Gabungan</button>}
             <button className="adm-btn adm-btn-sm adm-btn-gold" onClick={() => setShowJadwalGab(true)} data-testid="adm-cartbar-jadwal">Buat Jadwal Gabungan</button>
-            <button className="adm-btn adm-btn-sm" onClick={() => setShowDriverDoc(true)} data-testid="adm-cartbar-driver" title="Daftar driver per unit yang dicentang: isi No Pol lowbed / self loader, lalu cetak / simpan PDF">🧑‍✈️ Daftar Driver</button>
-            <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(driverRows())} data-testid="adm-cartbar-driver-csv" title="Unduh CSV (buka di Excel)">⬇ CSV</button>
-            <button className="adm-btn adm-btn-sm" disabled={konfBusy} onClick={unduhKonfirmasiHarga} data-testid="adm-cartbar-konfharga" title="Excel: NO | NO POL | HARGA DEAL | HARGA INVOICE | SELISIH untuk unit yang dicentang">{konfBusy ? "Membuat…" : "🧾 Konfirmasi Harga"}</button>
-            <button className="adm-btn adm-btn-sm" onClick={() => setDupModal({ nama: "", busy: false, err: "" })} data-testid="adm-cartbar-duplikat" title="Salin PO unit yang dicentang ke pelanggan lain (tagihan terpisah)">📑 Duplikat PO</button>
-            <button className="adm-btn adm-btn-sm" disabled={driverWaBusy} onClick={kirimWaDaftarDriver} data-testid="adm-cartbar-driver-wa" title="Kirim daftar driver lewat WhatsApp sebagai gambar tajam">{driverWaBusy ? "Membuat…" : "📲 WhatsApp"}</button>
+            <button className="adm-btn adm-btn-sm" onClick={() => setShowDriverDoc(true)} data-testid="adm-cartbar-driver" title="Daftar driver per unit yang dicentang: isi No Pol lowbed / self loader, lalu cetak / simpan PDF"><IdCard {...IK} /> Daftar Driver</button>
+            <button className="adm-btn adm-btn-sm" onClick={() => unduhDaftarDriver(driverRows())} data-testid="adm-cartbar-driver-csv" title="Unduh CSV (buka di Excel)"><Download {...IK} /> CSV</button>
+            <button className="adm-btn adm-btn-sm" disabled={konfBusy} onClick={unduhKonfirmasiHarga} data-testid="adm-cartbar-konfharga" title="Excel: NO | NO POL | HARGA DEAL | HARGA INVOICE | SELISIH untuk unit yang dicentang">{konfBusy ? "Membuat…" : <><ReceiptText {...IK} /> Konfirmasi Harga</>}</button>
+            <button className="adm-btn adm-btn-sm" onClick={() => setDupModal({ nama: "", busy: false, err: "" })} data-testid="adm-cartbar-duplikat" title="Salin PO unit yang dicentang ke pelanggan lain (tagihan terpisah)"><Files {...IK} /> Duplikat PO</button>
+            <button className="adm-btn adm-btn-sm" disabled={driverWaBusy} onClick={kirimWaDaftarDriver} data-testid="adm-cartbar-driver-wa" title="Kirim daftar driver lewat WhatsApp sebagai gambar tajam">{driverWaBusy ? "Membuat…" : <><MessageCircle {...IK} /> WhatsApp</>}</button>
           </div>
         </div>
       )}
@@ -1128,8 +1128,8 @@ const TONE = {
   purple:  { bg: "#1f1530", fg: "#a78bfa", ring: "#4c2f7a" },
 };
 /* Aksen tepi kartu pesanan (tema cerah) */
-const ORDER_BRIGHT_ACCENT = { NEW: "#0EA5E9", DISPATCHED: "#8B5CF6", ON_TRIP: "#84CC16", DELIVERED: "#10B981", CANCELLED: "#F43F5E" };
 const STATUS_TONE = { NEW: "orange", DISPATCHED: "blue", ON_TRIP: "purple", DELIVERED: "green", CANCELLED: "red" };
+const IK = { size: 16, strokeWidth: 1.75, "aria-hidden": true };   // ikon garis seragam di tab pesanan
 const SIDEBAR_ICON = {   // ikon garis seragam (lucide), 18px
   beranda: House, "rekap-tagih": Wallet, kontak: Contact, dashboard: LayoutDashboard,
   pesanan: Package, "route-leg": Route, drivers: IdCard, supplier: Truck, koordinator: UserCog,
@@ -1327,26 +1327,26 @@ function MobileHome({ stats, orders, onNav, onTrip, onSearchSubmit, onOpenSideba
   );
 }
 
-/* Bottom navigation mobile — 5 item, tombol tengah "Home" (prominent).
+/* Bottom navigation mobile: 5 item datar dan seragam.
    Home / Order / Tracking / Finance / Account. Desktop di-hide via CSS. */
 function BottomNav({ activeTab, onNav, onTrip }) {
   const items = [
-    { key: "pesanan", ic: "📦", label: "Order", go: () => onNav("pesanan") },
-    { key: "__trip", ic: "🔗", label: "Tracking", go: onTrip },
-    { key: "beranda", ic: "🏠", label: "Home", center: true, go: () => onNav("beranda") },
-    { key: "histori", ic: "🧾", label: "Finance", go: () => onNav("histori") },
-    { key: "pengaturan", ic: "👤", label: "Account", go: () => onNav("pengaturan") },
+    { key: "pesanan", Ikon: Package, label: "Order", go: () => onNav("pesanan") },
+    { key: "__trip", Ikon: Route, label: "Tracking", go: onTrip },
+    { key: "beranda", Ikon: House, label: "Home", center: true, go: () => onNav("beranda") },
+    { key: "histori", Ikon: ReceiptText, label: "Finance", go: () => onNav("histori") },
+    { key: "pengaturan", Ikon: CircleUser, label: "Account", go: () => onNav("pengaturan") },
   ];
   return (
     <nav className="adm-bottomnav" data-testid="adm-bottomnav">
       {items.map((it) => it.center ? (
         <button key={it.key} className={`adm-bnav-center${activeTab === it.key ? " active" : ""}`} onClick={it.go} data-testid="adm-bnav-home">
-          <span className="adm-bnav-plus">{it.ic}</span>
+          <span className="adm-bnav-ic"><it.Ikon size={22} strokeWidth={1.75} aria-hidden="true" /></span>
           <span className="adm-bnav-lbl">{it.label}</span>
         </button>
       ) : (
         <button key={it.key} className={`adm-bnav-item${activeTab === it.key ? " active" : ""}`} onClick={it.go} data-testid={`adm-bnav-${it.key}`}>
-          <span className="adm-bnav-ic">{it.ic}</span>
+          <span className="adm-bnav-ic"><it.Ikon size={22} strokeWidth={1.75} aria-hidden="true" /></span>
           <span className="adm-bnav-lbl">{it.label}</span>
         </button>
       ))}
@@ -1770,11 +1770,11 @@ function TopHeader({ me, title, sub, category, search, onSearch, onExport, onRef
             />
           </div>
         )}
-        <a href="?guide=1" target="_blank" rel="noreferrer" style={iconBtn} title="Tutorial" data-testid="adm-tutorial-link">📖</a>
-        <button style={iconBtn} title="Export CSV" onClick={onExport} data-testid="adm-export-csv">⬇</button>
-        <button style={iconBtn} title="Refresh" onClick={onRefresh} data-testid="adm-refresh">↻</button>
+        <a href="?guide=1" target="_blank" rel="noreferrer" style={iconBtn} title="Tutorial" aria-label="Tutorial" data-testid="adm-tutorial-link"><BookOpen {...IK} /></a>
+        <button style={iconBtn} title="Export CSV" onClick={onExport} aria-label="Export CSV" data-testid="adm-export-csv"><Download {...IK} /></button>
+        <button style={iconBtn} title="Refresh" onClick={onRefresh} aria-label="Refresh" data-testid="adm-refresh"><RefreshCw {...IK} /></button>
         {onToggleTheme && (
-          <button style={iconBtn} title="Mode gelap / terang" onClick={onToggleTheme} data-testid="adm-theme-toggle">{dark ? "☀️" : "🌙"}</button>
+          <button style={iconBtn} title="Mode gelap / terang" onClick={onToggleTheme} data-testid="adm-theme-toggle">{dark ? <Sun {...IK} /> : <Moon {...IK} />}</button>
         )}
         <div style={{ position: "relative" }}>
           <button
@@ -1791,10 +1791,10 @@ function TopHeader({ me, title, sub, category, search, onSearch, onExport, onRef
             <div style={{ position: "absolute", top: "110%", right: 0, background: "#111826", border: "1px solid #1f2937", borderRadius: 10, minWidth: 150, overflow: "hidden", zIndex: 50, boxShadow: "0 8px 24px rgba(0,0,0,.4)" }}>
               <button
                 onClick={() => { setProfileMenuOpen(false); onLogout(); }}
-                style={{ width: "100%", padding: "10px 14px", border: "none", background: "none", color: "#f85149", fontSize: 12.5, fontWeight: 700, textAlign: "left", cursor: "pointer" }}
+                style={{ width: "100%", padding: "10px 14px", border: "none", background: "none", color: "#f85149", fontSize: 12.5, fontWeight: 700, textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 8 }}
                 data-testid="adm-logout"
               >
-                🚪 Keluar
+                <LogOut {...IK} /> Keluar
               </button>
             </div>
           )}
@@ -1840,7 +1840,7 @@ function LinkCardMini({ title, sub, link }) {
   const [copied, setCopied] = useState(false);
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", borderRadius: 12, background: "#0e1420", border: "1px solid #1a2130", marginBottom: 18, flexWrap: "wrap" }}>
-      <div style={{ width: 34, height: 34, borderRadius: 9, background: "#0d2340", color: "#60a5fa", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, flexShrink: 0 }}>🔗</div>
+      <div style={{ width: 34, height: 34, borderRadius: 9, background: "#0d2340", color: "#60a5fa", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, flexShrink: 0 }}><Link2 size={17} strokeWidth={1.75} aria-hidden="true" /></div>
       <div style={{ minWidth: 0, flex: "0 1 auto" }}>
         <div style={{ fontSize: 12.5, fontWeight: 700, color: "#e6edf3" }}>{title}</div>
         <div style={{ fontSize: 10.5, color: "#6b7688", marginTop: 1 }}>{sub}</div>
@@ -1886,47 +1886,16 @@ function computeProgress(order) {
   return { done, currentIdx: idx };
 }
 
-/* Varian CERAH untuk kartu pesanan: padat, font kecil, garis bergradasi biru laut -> ungu neon. */
-const BRIGHT_FROM = [34, 211, 238];   // cyan
-const BRIGHT_TO = [139, 92, 246];     // ungu neon
-const brightMix = (t, a = 1) => `rgba(${BRIGHT_FROM.map((v, i) => Math.round(v + (BRIGHT_TO[i] - v) * t)).join(",")},${a})`;
+/* Stepper di kartu pesanan. Tahap yang selesai dihitung computeProgress; di sini hanya tampilannya (OrderCardBright.css). */
 function BrightTimeline({ done, currentIdx, cancelled }) {
-  const n = PROGRESS_STEPS.length;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 250 }} data-testid="adm-progress-bright">
-      <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 0.6, color: "#475569", textTransform: "uppercase" }}>Progress</div>
-      <div style={{ display: "flex", alignItems: "center" }}>
-        {PROGRESS_STEPS.map((s, i) => {
-          const isDone = !!done[s.key] && !cancelled;
-          const isCur = i === currentIdx && !cancelled;
-          const c = brightMix(i / (n - 1));
-          const nx = brightMix(Math.min(1, (i + 1) / (n - 1)));
-          const segOn = i < n - 1 && !cancelled && !!done[PROGRESS_STEPS[i + 1].key];
-          return (
-            <div key={s.key} style={{ display: "flex", alignItems: "center", flex: i < n - 1 ? 1 : "0 0 auto" }}>
-              <div title={s.label} style={{
-                width: isCur ? 13 : 10, height: isCur ? 13 : 10, borderRadius: "50%", flexShrink: 0,
-                background: isDone ? c : "#fff",
-                border: `2px solid ${isDone ? c : "#CBD5E1"}`,
-                boxShadow: isCur ? `0 0 0 3px ${brightMix(i / (n - 1), 0.25)}, 0 0 10px ${brightMix(i / (n - 1), 0.8)}` : "none",
-              }} />
-              {i < n - 1 && (
-                <div style={{ flex: 1, height: 3, borderRadius: 2, minWidth: 14, background: segOn ? `linear-gradient(90deg, ${c}, ${nx})` : "#E2E8F0" }} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div style={{ display: "flex", justifyContent: "space-between" }}>
-        {PROGRESS_STEPS.map((s, i) => {
-          const isDone = !!done[s.key] && !cancelled;
-          const isCur = i === currentIdx && !cancelled;
-          return (
-            <span key={s.key} style={{ fontSize: 9, flex: 1, textAlign: "center", fontWeight: isCur ? 800 : 700, color: isCur ? "#6D28D9" : isDone ? "#0369A1" : "#64748B" }}>{s.label}</span>
-          );
-        })}
-      </div>
-    </div>
+    <ol className="oc-step" data-testid="adm-progress-bright" aria-label="Progress">
+      {PROGRESS_STEPS.map((s, i) => {
+        const isDone = !!done[s.key] && !cancelled;
+        const isCur = i === currentIdx && !cancelled;
+        return <li key={s.key} className={`${isDone ? "selesai" : ""}${isCur ? " kini" : ""}`} aria-current={isCur ? "step" : undefined}><i aria-hidden="true" /><span>{s.label}</span></li>;
+      })}
+    </ol>
   );
 }
 
@@ -1973,7 +1942,7 @@ function LaporanPage({ stats, onExportCsv }) {
   return (
     <div>
       <div className="adm-metric-row" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
-        <MetricCard label="Total Pesanan" value={stats.total} icon="📋" />
+        <MetricCard label="Total Pesanan" value={stats.total} icon={<ClipboardList size={17} strokeWidth={1.75} aria-hidden="true" />} />
         {STATUS_LIST.map((s) => (
           <MetricCard key={s} label={STATUS_LABEL[s].txt} value={stats.by_status?.[s] || 0} tone={STATUS_TONE[s]} />
         ))}
@@ -2513,10 +2482,10 @@ function ComingSoon({ icon, title, note }) {
 // Dokumen di album bisa berupa PDF (hasil scan A4): tampilkan sebagai kotak yang membuka PDF, bukan <img> rusak.
 const isPdfUrl = (u) => /\.pdf(\?|#|$)/i.test(u || "");
 const ALBUM_STAGES = [
-  { key: "asal", label: "Asal", icon: "📍" },
-  { key: "kapal", label: "Di Kapal", icon: "⚓" },
-  { key: "tujuan", label: "Tujuan", icon: "🏁" },
-  { key: "dokumen", label: "Dokumen", icon: "📄" },
+  { key: "asal", label: "Asal", icon: "📍", Ikon: MapPin },
+  { key: "kapal", label: "Di Kapal", icon: "⚓", Ikon: Anchor },
+  { key: "tujuan", label: "Tujuan", icon: "🏁", Ikon: Flag },
+  { key: "dokumen", label: "Dokumen", icon: "📄", Ikon: FileText },
 ];
 
 /* ── Duplikat PO → biaya Vendor/Supplier (mirip "Duplikat transaksi" Mekari) ──
@@ -2767,6 +2736,11 @@ function DuplicateVendorModal({ order, headers, onClose }) {
     </div>
     </div>
   ), document.body);
+}
+
+/* Kelompok tombol di detail pesanan: hanya pembungkus tampilan. */
+function OcGrup({ judul, bahaya, children }) {
+  return <section className={`oc-grup${bahaya ? " bahaya" : ""}`} aria-label={judul}><h4>{judul}</h4><div className="oc-grup-isi">{children}</div></section>;
 }
 
 function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo, onDelete, onOpenLegs, onOpenBonus, headers, kordList = [], vehicleTypes = VEHICLE_TYPE_LIST, cartHas = () => false, onToggleCartUnit = () => {}, onCartSetOrderUnits = () => {}, forceExpand = false }) {
@@ -3231,85 +3205,87 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
       className="adm-order-bright"
       data-status={order.status}
       data-testid={`adm-order-${order.order_id}`}
-      style={{ animationDelay: `${idx * 40}ms`, background: "#F8FAFC", border: "1px solid #7DD3FC", borderRadius: 14, marginBottom: 12, overflow: "hidden", borderLeft: `4px solid ${ORDER_BRIGHT_ACCENT[order.status] || "#7DD3FC"}`, boxShadow: "0 6px 22px -14px rgba(14,165,233,.55)" }}
+      style={{ animationDelay: `${idx * 40}ms` }}
     >
       {/* Compact summary row — always visible */}
       <div
         onClick={() => setExpanded((v) => !v)}
-        className="adm-order-summary"
-        style={{ display: "flex", alignItems: "center", gap: 20, padding: "14px 18px", cursor: "pointer", flexWrap: "wrap" }}
+        className="oc-ring"
         data-testid={`adm-order-summary-${order.order_id}`}
       >
-        <div style={{ minWidth: 150 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="adm-mono" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--text)" }}>{order.order_id}</span>
-            <span className={`adm-chip ${lbl.cls}`} data-testid={`adm-status-${order.order_id}`}>{lbl.txt}</span>
-            {order.tagih_status === "belum_tagih" && <span className="adm-chip" style={{ background: "#3a2a0a", color: "#f0a742", border: "1px solid #f0a742" }} data-testid={`adm-tagih-${order.order_id}`}>BELUM TAGIH</span>}
-            {order.tagih_status === "selesai" && <span className="adm-chip" style={{ background: "#0f2a17", color: "#3fb950", border: "1px solid #3fb950" }} data-testid={`adm-tagih-${order.order_id}`}>SUDAH DITAGIH</span>}
-          </div>
-          <div style={{ fontSize: 10.5, marginTop: 3, color: order.tagih_pernah_dicetak ? "#3fb950" : "var(--text-dim)" }} data-testid={`adm-cetak-${order.order_id}`}>
-            {order.tagih_pernah_dicetak
-              ? `🖨 Invoice dicetak${(order.tagih_invoice || []).length ? ` · ${order.tagih_invoice.join(", ")}` : ""}`
-              : "🖨 Belum pernah dicetak invoice"}
-            {!order.tagih_pernah_dicetak && order.tagih_petunjuk_rangka ? <span style={{ color: "#f0a742" }} title="No. rangka unit ini muncul di invoice lain, tetapi invoice itu tidak mencantumkan nomor pesanan ini."> · ⚠ no. rangka ada di invoice lain, cek Histori</span> : null}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 4 }}>{order.customer_nama || "—"}</div>
-          <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginTop: 1 }}>{order.customer_hp || "—"}</div>
+        <div className="oc-kepala">
+          <span className="oc-id">{order.order_id}</span>
+          <span className={`adm-chip ${lbl.cls}`} data-testid={`adm-status-${order.order_id}`}>{lbl.txt}</span>
+          {order.tagih_status === "belum_tagih" && <span className="adm-chip oc-tagih belum" data-testid={`adm-tagih-${order.order_id}`}>BELUM TAGIH</span>}
+          {order.tagih_status === "selesai" && <span className="adm-chip oc-tagih sudah" data-testid={`adm-tagih-${order.order_id}`}>SUDAH DITAGIH</span>}
+          <span className="oc-tgl">{fmtDate(order.created_at)}</span>
         </div>
 
-        <div style={{ minWidth: 130 }}>
-          <div style={{ fontSize: 11.5, color: "var(--text-2)", fontWeight: 600 }}>{order.vehicle_type || "—"}</div>
-          <div style={{ fontSize: 10.5, color: "var(--text-mute)", marginTop: 3 }}>{order.nopol || "belum di-assign"}</div>
-          {order.no_rangka && <div style={{ fontSize: 9.5, color: "var(--text-dim)", marginTop: 1 }}>{order.no_rangka}</div>}
-        </div>
-
-        <div style={{ minWidth: 170, flex: "1 1 170px" }}>
-          <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 0.5, color: "var(--text-mute)", textTransform: "uppercase" }}>Rute</div>
-          <div className="adm-route-bright" style={{ marginTop: 2 }} data-testid={`adm-route-${order.order_id}`}>
-            {order.asal_kota || "—"} <span className="adm-route-arrow" aria-hidden="true">➔</span> {order.tujuan_kota || "—"}
+        <div className="oc-isi">
+          <div>
+            <div className="oc-nama">{order.customer_nama || "—"}</div>
+            <div className="oc-kecil">{order.customer_hp || "—"}</div>
           </div>
-        </div>
-
-        <div style={{ minWidth: 110 }}>
-          <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, color: "var(--text-mute)", textTransform: "uppercase" }}>Driver</div>
-          <div style={{ fontSize: 11.5, color: order.nama_driver ? "var(--text-2)" : "var(--text-dim)", marginTop: 3, fontStyle: order.nama_driver ? "normal" : "italic" }}>
-            {order.nama_driver || "Belum di-assign"}
+          <div>
+            <div className="oc-unit">{order.vehicle_type || "—"}</div>
+            <div className="oc-kecil">{order.nopol || "belum di-assign"}{order.no_rangka ? <span className="oc-rangka">{order.no_rangka}</span> : null}</div>
+          </div>
+          <div>
+            <div className="oc-label">Rute</div>
+            <div className="adm-route-bright" data-testid={`adm-route-${order.order_id}`}>
+              {order.asal_kota || "—"} <ArrowRight className="adm-route-arrow" size={15} strokeWidth={2} aria-hidden="true" /> {order.tujuan_kota || "—"}
+            </div>
+          </div>
+          <div>
+            <div className="oc-label">Driver</div>
+            <div className={order.nama_driver ? "oc-nilai" : "oc-nilai kosong"}>{order.nama_driver || "Belum di-assign"}</div>
           </div>
         </div>
 
         <ProgressTimeline order={order} bright />
 
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-          <div style={{ fontSize: 10.5, color: "var(--text-dim)", textAlign: "right" }}>{fmtDate(order.created_at)}</div>
-          <button
-            onClick={copyPoText}
-            title="Salin buat PO Jurnal Mekari (Model · Nopol · Rangka · Rute)"
-            style={{ padding: "7px 14px", borderRadius: 8, border: `1px solid ${copiedPo ? "#34D399" : "#BAE6FD"}`, background: copiedPo ? "#D1FAE5" : "#FFFFFF", color: copiedPo ? "#047857" : "#0369A1", fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
-            data-testid={`adm-order-copy-po-${order.order_id}`}
-          >
-            {copiedPo ? "✓ Tersalin" : "📋 Copy PO"}
-          </button>
-          {order.trip_id ? (
+        <div className="oc-bawah">
+          <div className={`oc-cetak${order.tagih_pernah_dicetak ? " sudah" : ""}`} data-testid={`adm-cetak-${order.order_id}`}>
+            <Printer size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              {order.tagih_pernah_dicetak
+                ? `Invoice dicetak${(order.tagih_invoice || []).length ? ` · ${order.tagih_invoice.join(", ")}` : ""}`
+                : "Belum pernah dicetak invoice"}
+              {!order.tagih_pernah_dicetak && order.tagih_petunjuk_rangka ? <span className="oc-awas" title="No. rangka unit ini muncul di invoice lain, tetapi invoice itu tidak mencantumkan nomor pesanan ini."> · No. rangka ada di invoice lain, cek Histori</span> : null}
+            </span>
+          </div>
+          <div className="oc-tombol">
             <button
-              onClick={(e) => { e.stopPropagation(); setShowLegSupplier(true); }}
-              style={{ padding: "7px 14px", borderRadius: 8, border: "1px solid #1E40AF", background: "#1D4ED8", color: "#FFFFFF", fontSize: 11.5, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}
-              data-testid={`adm-legsupplier-${order.order_id}`}
+              onClick={copyPoText}
+              title="Salin buat PO Jurnal Mekari (Model · Nopol · Rangka · Rute)"
+              className={`oc-aksi${copiedPo ? " beres" : ""}`}
+              data-testid={`adm-order-copy-po-${order.order_id}`}
             >
-              Supplier ➔
+              {copiedPo ? <><Check {...IK} /> Tersalin</> : <><ClipboardCopy {...IK} /> Copy PO</>}
             </button>
-          ) : null}
-          <button
-            onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
-            style={{ padding: "7px 14px", borderRadius: 8, border: "1px solid #BAE6FD", background: "#FFFFFF", color: "#0369A1", fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
-            data-testid={`adm-order-toggle-${order.order_id}`}
-          >
-            {expanded ? "Tutup ↑" : "Buka →"}
-          </button>
+            {order.trip_id ? (
+              <button
+                onClick={(e) => { e.stopPropagation(); setShowLegSupplier(true); }}
+                className="oc-aksi"
+                data-testid={`adm-legsupplier-${order.order_id}`}
+              >
+                <Truck {...IK} /> Supplier
+              </button>
+            ) : null}
+            <button
+              onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+              className="oc-aksi utama"
+              aria-expanded={expanded}
+              data-testid={`adm-order-toggle-${order.order_id}`}
+            >
+              {expanded ? <>Tutup <ChevronUp {...IK} /></> : <>Buka <ChevronDown {...IK} /></>}
+            </button>
+          </div>
         </div>
       </div>
 
       {expanded && (
-      <div style={{ borderTop: "1px solid #BAE6FD" }}>
+      <div className="oc-detail">
       {/* Body — 2-col grid */}
       <div className="adm-card-body">
         <div className="adm-field-row">
@@ -3350,7 +3326,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
               <span className="adm-driver-edit-row" style={{ flexWrap: "wrap" }}>
                 <input className="adm-input-inline" value={asalDraft} onChange={(e) => setAsalDraft(e.target.value)}
                   placeholder="Kota asal" autoFocus data-testid={`adm-rute-asal-${order.order_id}`} />
-                <span className="adm-route-arrow" aria-hidden="true">➔</span>
+                <ArrowRight className="adm-route-arrow" size={15} strokeWidth={2} aria-hidden="true" />
                 <input className="adm-input-inline" value={tujuanDraft} onChange={(e) => setTujuanDraft(e.target.value)}
                   placeholder="Kota tujuan" data-testid={`adm-rute-tujuan-${order.order_id}`} />
                 <button className="adm-btn adm-btn-gold adm-btn-xs" onClick={saveRute} data-testid={`adm-rute-save-${order.order_id}`}>OK</button>
@@ -3358,7 +3334,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
               </span>
             ) : (
               <span className="adm-driver-row">
-                <span className="adm-route-bright">{order.asal_kota || "—"} <span className="adm-route-arrow" aria-hidden="true">➔</span> {order.tujuan_kota || "—"}</span>
+                <span className="adm-route-bright">{order.asal_kota || "—"} <ArrowRight className="adm-route-arrow" size={15} strokeWidth={2} aria-hidden="true" /> {order.tujuan_kota || "—"}</span>
                 <button className="adm-link" onClick={() => { setAsalDraft(order.asal_kota || ""); setTujuanDraft(order.tujuan_kota || ""); setEditRute(true); }} data-testid={`adm-rute-edit-${order.order_id}`}><IcoPencil /></button>
               </span>
             )}
@@ -3366,8 +3342,8 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
         </div>
         {/* ── Alamat pengambilan & tujuan langsung terlihat (tidak perlu buka BASTK / konversi dulu) ── */}
         {[
-          { key: "asal", ico: "📍", lbl: "Alamat Pengambilan", kota: order.asal_kota, alamat: order.asal_alamat, pic: order.pickup_pic, hp: order.pickup_hp },
-          { key: "tujuan", ico: "🏁", lbl: "Alamat Tujuan", kota: order.tujuan_kota, alamat: order.tujuan_alamat, pic: order.delivery_pic, hp: order.delivery_hp },
+          { key: "asal", ico: <MapPin {...IK} />, lbl: "Alamat Pengambilan", kota: order.asal_kota, alamat: order.asal_alamat, pic: order.pickup_pic, hp: order.pickup_hp },
+          { key: "tujuan", ico: <Flag {...IK} />, lbl: "Alamat Tujuan", kota: order.tujuan_kota, alamat: order.tujuan_alamat, pic: order.delivery_pic, hp: order.delivery_hp },
         ].map((a) => {
           const teks = [a.kota, a.alamat].filter(Boolean).join(" — ") + (a.pic || a.hp ? `\nPIC: ${[a.pic, a.hp].filter(Boolean).join(" · ")}` : "");
           const salin = async () => {
@@ -3397,7 +3373,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
                     {a.pic || "—"}{a.hp ? <> · <a href={`tel:${String(a.hp).replace(/[^0-9+]/g, "")}`} style={{ color: "inherit", textDecoration: "underline" }}>{a.hp}</a></> : null}
                   </span>
                 )}
-                <button type="button" className="adm-btn adm-btn-ghost adm-btn-xs" onClick={salin} data-testid={`adm-alamat-salin-${a.key}-${order.order_id}`}>{alamatSalin === a.key ? "✓ Tersalin" : "📋 Salin"}</button>
+                <button type="button" className="adm-btn adm-btn-ghost adm-btn-xs" onClick={salin} data-testid={`adm-alamat-salin-${a.key}-${order.order_id}`}>{alamatSalin === a.key ? <><Check {...IK} /> Tersalin</> : <><Copy {...IK} /> Salin</>}</button>
               </div>
             </div>
           );
@@ -3482,7 +3458,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
             {units.length > 1 && (
               <label className="adm-unit-all">
                 <input type="checkbox" checked={allUnitsSelected} onChange={() => onCartSetOrderUnits(order, !allUnitsSelected)} data-testid={`adm-units-all-${order.order_id}`} />
-                Pilih semua unit PO ini → keranjang jadwal
+                Pilih semua unit PO ini ke keranjang jadwal
               </label>
             )}
             <div className="adm-unit-list">
@@ -3520,7 +3496,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
 
         {/* ── Jadwal jemput: diminta pelanggan (read-only) + aktual driver sampai (dicatat admin) ── */}
         <div className="adm-field-row adm-full">
-          <div className="adm-field-key">🕒 Jadwal Jemput (diminta)</div>
+          <div className="adm-field-key"><Clock {...IK} /> Jadwal Jemput (diminta)</div>
           <div className="adm-field-val">
             {jadwalDiminta
               ? <span className="adm-pill adm-mono">{jadwalDiminta}</span>
@@ -3528,7 +3504,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
           </div>
         </div>
         <div className="adm-field-row adm-full">
-          <div className="adm-field-key">🚚 Driver Sampai Lokasi (aktual)</div>
+          <div className="adm-field-key"><Truck {...IK} /> Driver Sampai Lokasi (aktual)</div>
           <div className="adm-field-val">
             {editArrival ? (
               <span className="adm-driver-edit-row">
@@ -3554,17 +3530,17 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
           </div>
         </div>
         <div className="adm-field-row adm-full">
-          <div className="adm-field-key">💬 WhatsApp Konfirmasi</div>
+          <div className="adm-field-key"><MessageCircle {...IK} /> WhatsApp Konfirmasi</div>
           <div className="adm-field-val">
             <span className="adm-driver-row">
               <span className="adm-pill" style={{ color: (WA_VIEW[waStatus] || WA_VIEW.belum_dikirim).color }} data-testid={`adm-wa-status-${order.order_id}`}>
                 {(WA_VIEW[waStatus] || WA_VIEW.belum_dikirim).txt}
               </span>
               <button className="adm-btn adm-btn-ghost adm-btn-xs" onClick={resendWa} disabled={waBusy} data-testid={`adm-wa-resend-${order.order_id}`}>
-                {waBusy ? "Mengirim…" : "🔁 Kirim Ulang"}
+                {waBusy ? "Mengirim…" : <><RefreshCw {...IK} /> Kirim Ulang</>}
               </button>
               <button className="adm-btn adm-btn-ghost adm-btn-xs" onClick={kirimWaManual} data-testid={`adm-wa-manual-${order.order_id}`} title="Buka WhatsApp kamu sendiri dengan pesan dan link tracking sudah terisi">
-                📲 Kirim Manual
+                <Send {...IK} /> Kirim Manual
               </button>
             </span>
             {waStatus === "gagal" && waErr && (
@@ -3708,7 +3684,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
                   style={{ textDecoration: "none", cursor: "pointer" }}
                   title={a.filename}
                 >
-                  📎 {a.filename || `Berkas ${i + 1}`}
+                  <Paperclip {...IK} /> {a.filename || `Berkas ${i + 1}`}
                 </a>
               ))}
             </div>
@@ -3727,89 +3703,127 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
       )}
 
       {/* Footer actions */}
-      <footer className="adm-card-foot">
-        <button
-          type="button"
-          className="adm-btn adm-btn-ghost adm-btn-sm"
-          onClick={() => setShowSummary((v) => !v)}
-          aria-expanded={showSummary}
-          data-testid={`adm-summary-toggle-${order.order_id}`}
-        >
-          {showSummary ? "Tutup Ringkasan" : "Ringkasan"}
-        </button>
-        {/* Entitas PT/CV (pembukuan Penjualan) — additive, buat Laba Rugi per entitas */}
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--text-mute)" }} title="Pembukuan PT / CV untuk laporan Laba Rugi">
-          <span>PT/CV:</span>
-          <select value={order.entity_id || ""} onChange={(e) => onPatch({ entity_id: e.target.value })}
-            style={{ padding: "4px 8px", borderRadius: 7, border: "1px solid #7DD3FC", background: "#FFFFFF", color: "#050B1A", fontSize: 11 }} data-testid={`adm-order-entity-${order.order_id}`}>
-            <option value="">— belum diisi —</option>
-            {Object.entries(DOC_ENTITIES).map(([id, ent]) => <option key={id} value={id}>{ent.footerName || id}</option>)}
-          </select>
-        </label>
-        {order.status === "NEW" && (
-          <button className="adm-btn adm-btn-gold adm-btn-sm" onClick={onConvert} data-testid={`adm-convert-${order.order_id}`}>
-            <IcoTruck /> Konversi ke Trip
-          </button>
-        )}
-        {order.status === "DISPATCHED" && (
-          <button className="adm-btn adm-btn-blue adm-btn-sm" onClick={() => onPatch({ status: "ON_TRIP" })} data-testid={`adm-mark-ontrip-${order.order_id}`}>
-            <IcoPlay /> Mark On-Trip
-          </button>
-        )}
-        {order.status === "ON_TRIP" && (
-          <button className="adm-btn adm-btn-green adm-btn-sm" onClick={() => onPatch({ status: "DELIVERED" })} data-testid={`adm-mark-delivered-${order.order_id}`}>
-            <IcoCheck /> Mark Delivered
-          </button>
-        )}
-        {order.trip_id && (
-          <button className="adm-btn adm-btn-blue adm-btn-sm" onClick={() => setShowTrip360(true)} data-testid={`adm-trip360-${order.order_id}`}>
-            <IcoRoute /> Trip 360
-          </button>
-        )}
-        {order.trip_id && (
-          <button className="adm-btn adm-btn-ghost adm-btn-sm" onClick={onOpenBonus} data-testid={`adm-bonus-${order.order_id}`}>
-            <IcoGift /> Bonus
-          </button>
-        )}
-        {linkDriver && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkDriver} target="_blank" rel="noreferrer" data-testid={`adm-link-driver-${order.order_id}`}>Driver</a>}
-        {linkTrack  && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkTrack}  target="_blank" rel="noreferrer" data-testid={`adm-link-track-${order.order_id}`}>Track</a>}
-        {linkBastk  && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkBastk}  target="_blank" rel="noreferrer" data-testid={`adm-link-bastk-${order.order_id}`}>BASTK</a>}
-        {order.trip_id && ALBUM_STAGES.map(({ key, label, icon }) => (
-          <span key={key}>
-            <input
-              ref={(el) => { albumFileRefs.current[key] = el; }}
-              type="file"
-              accept={key === "dokumen" ? "image/*,application/pdf" : "image/*"}
-              multiple
-              style={{ display: "none" }}
-              onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; uploadFotoAlbum(key, fl); }}
-            />
-            <button className="adm-btn adm-btn-sm" onClick={() => albumFileRefs.current[key]?.click()} disabled={uploadingStage === key}
-              style={{ background: "#E0F2FE", border: "1px solid #38BDF8", color: "#0369A1" }}
-              title={`Upload foto ke album ${label} (kalau driver belum sempat)`}>
-              {uploadingStage === key ? "Uploading..." : `${icon} ${label}`}
+      <footer className="oc-foot">
+        <OcGrup judul="Perjalanan">
+          {order.status === "NEW" && (
+            <button className="adm-btn oc-utama adm-btn-sm" onClick={onConvert} data-testid={`adm-convert-${order.order_id}`}>
+              <IcoTruck /> Konversi ke Trip
             </button>
-          </span>
-        ))}
+          )}
+          {order.status === "DISPATCHED" && (
+            <button className="adm-btn oc-utama adm-btn-sm" onClick={() => onPatch({ status: "ON_TRIP" })} data-testid={`adm-mark-ontrip-${order.order_id}`}>
+              <IcoPlay /> Mark On-Trip
+            </button>
+          )}
+          {order.status === "ON_TRIP" && (
+            <button className="adm-btn oc-utama adm-btn-sm" onClick={() => onPatch({ status: "DELIVERED" })} data-testid={`adm-mark-delivered-${order.order_id}`}>
+              <IcoCheck /> Mark Delivered
+            </button>
+          )}
+          {order.trip_id && (
+            <button className="adm-btn adm-btn-ghost adm-btn-sm" onClick={() => setShowTrip360(true)} data-testid={`adm-trip360-${order.order_id}`}>
+              <IcoRoute /> Trip 360
+            </button>
+          )}
+          {order.trip_id && (
+            <button className="adm-btn adm-btn-ghost adm-btn-sm" onClick={onOpenBonus} data-testid={`adm-bonus-${order.order_id}`}>
+              <IcoGift /> Bonus
+            </button>
+          )}
+          {linkDriver && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkDriver} target="_blank" rel="noreferrer" data-testid={`adm-link-driver-${order.order_id}`}><IdCard {...IK} /> Driver</a>}
+          {linkTrack  && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkTrack}  target="_blank" rel="noreferrer" data-testid={`adm-link-track-${order.order_id}`}><MapPin {...IK} /> Track</a>}
+        </OcGrup>
+        <OcGrup judul="Foto dan berkas">
+          {order.trip_id && ALBUM_STAGES.map(({ key, label, Ikon }) => (
+            <span key={key}>
+              <input
+                ref={(el) => { albumFileRefs.current[key] = el; }}
+                type="file"
+                accept={key === "dokumen" ? "image/*,application/pdf" : "image/*"}
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; uploadFotoAlbum(key, fl); }}
+              />
+              <button className="adm-btn adm-btn-sm" onClick={() => albumFileRefs.current[key]?.click()} disabled={uploadingStage === key}
+                title={`Upload foto ke album ${label} (kalau driver belum sempat)`}>
+                {uploadingStage === key ? "Uploading..." : <><Ikon {...IK} /> {label}</>}
+              </button>
+            </span>
+          ))}
+          {linkBastk  && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkBastk}  target="_blank" rel="noreferrer" data-testid={`adm-link-bastk-${order.order_id}`}><ClipboardList {...IK} /> BASTK</a>}
+          <input
+            ref={berkasInputRef}
+            type="file"
+            accept="image/*,application/pdf"
+            multiple
+            style={{ display: "none" }}
+            onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; pilihBerkasScan(fl); }}
+          />
+          <button
+            className="adm-btn adm-btn-sm"
+            onClick={(e) => { e.stopPropagation(); berkasInputRef.current?.click(); }}
+            disabled={kirimBerkasBusy || bacaPdfBusy}
+            data-testid={`adm-scan-berkas-${order.order_id}`}
+            title="Foto/pilih berkas (BASTK, PO, dll) — dipotong & dirapikan otomatis, warna stempel tetap, lalu masuk ke Berkas pesanan ini"
+          >
+            {bacaPdfBusy ? "Membaca PDF…" : kirimBerkasBusy ? "Menyimpan…" : <><ScanLine {...IK} /> Scan Berkas</>}
+          </button>
+        </OcGrup>
+        <OcGrup judul="Cetak dokumen">
+          <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowSJ(true); }}>
+            <FileText {...IK} /> Surat Jalan
+          </button>
+          {roleCanInvoice() && (
+          <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowInvoice(true); }} data-testid={`adm-invoice-${order.order_id}`}>
+            <ReceiptText {...IK} /> Invoice
+          </button>
+          )}
+          <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowJadwal(true); }} data-testid={`adm-jadwal-${order.order_id}`}>
+            <Ship {...IK} /> Jadwal Pengiriman
+          </button>
+        </OcGrup>
+        <OcGrup judul="Lainnya">
+          <button
+            type="button"
+            className="adm-btn adm-btn-ghost adm-btn-sm"
+            onClick={() => setShowSummary((v) => !v)}
+            aria-expanded={showSummary}
+            data-testid={`adm-summary-toggle-${order.order_id}`}
+          >
+            <Table2 {...IK} /> {showSummary ? "Tutup Ringkasan" : "Ringkasan"}
+          </button>
+          <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowDupVendor(true); }} data-testid={`adm-dupvendor-${order.order_id}`}>
+            <Building2 {...IK} /> Duplikat ke Vendor
+          </button>
+          {order.trip_id && (
+            <button className="adm-btn adm-btn-ghost adm-btn-sm" onClick={() => onOdoo(order.order_id)} data-testid={`adm-odoo-${order.order_id}`}>
+              <IcoOdoo /> Odoo
+            </button>
+          )}
+          {/* Entitas PT/CV (pembukuan Penjualan) — additive, buat Laba Rugi per entitas */}
+          <label className="oc-entitas" title="Pembukuan PT / CV untuk laporan Laba Rugi">
+            <span>PT/CV:</span>
+            <select value={order.entity_id || ""} onChange={(e) => onPatch({ entity_id: e.target.value })} data-testid={`adm-order-entity-${order.order_id}`}>
+              <option value="">— belum diisi —</option>
+              {Object.entries(DOC_ENTITIES).map(([id, ent]) => <option key={id} value={id}>{ent.footerName || id}</option>)}
+            </select>
+          </label>
+        </OcGrup>
+        <OcGrup judul="Batalkan atau hapus" bahaya>
+          {!["DELIVERED","CANCELLED"].includes(order.status) && (
+            <button className="adm-btn adm-btn-danger adm-btn-sm" onClick={() => { if (window.confirm("Batalkan order ini?")) onPatch({ status: "CANCELLED" }); }} data-testid={`adm-cancel-${order.order_id}`}>
+              <IcoX /> Batal
+            </button>
+          )}
+          <button
+            className="adm-btn adm-btn-danger adm-btn-sm"
+            onClick={() => { if (window.confirm(`Hapus PERMANEN order ${order.order_id}${order.trip_id ? " + trip-nya" : ""}? Tidak bisa dikembalikan.`)) onDelete(); }}
+            data-testid={`adm-delete-${order.order_id}`}
+          >
+            <IcoTrash /> Hapus
+          </button>
+        </OcGrup>
         {scanQ && <DokumenScanModal headers={headers} files={scanQ.files} onClose={() => setScanQ(null)} onSave={(fs) => { const st = scanQ.stage; setScanQ(null); kirimFotoAlbum(st, fs); }} />}
-        <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowSJ(true); }}
-          style={{ background: "#DCFCE7", border: "1px solid #4ADE80", color: "#166534" }}>
-          📄 Surat Jalan
-        </button>
-        {roleCanInvoice() && (
-        <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowInvoice(true); }} data-testid={`adm-invoice-${order.order_id}`}
-          style={{ background: "#DBEAFE", border: "1px solid #60A5FA", color: "#1D4ED8" }}>
-          🧾 Invoice
-        </button>
-        )}
-        <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowJadwal(true); }} data-testid={`adm-jadwal-${order.order_id}`}
-          style={{ background: "#FEF3C7", border: "1px solid #FBBF24", color: "#92400E" }}>
-          🚢 Jadwal Pengiriman
-        </button>
-        <button className="adm-btn adm-btn-sm" onClick={(e) => { e.stopPropagation(); setShowDupVendor(true); }} data-testid={`adm-dupvendor-${order.order_id}`}
-          style={{ background: "#F3E8FF", border: "1px solid #C084FC", color: "#6B21A8" }}>
-          🏢 Duplikat ke Vendor
-        </button>
         {showLegSupplier && <LegSupplierModal order={order} headers={headers} onClose={() => setShowLegSupplier(false)} />}
         {showDupVendor && (
           <DuplicateVendorModal order={order} headers={headers} onClose={() => setShowDupVendor(false)} />
@@ -3940,42 +3954,6 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
             onOpenInvoice={() => { setShowTrip360(false); if (roleCanInvoice()) setShowInvoice(true); }}
           />
         )}
-        {order.trip_id && (
-          <button className="adm-btn adm-btn-purple adm-btn-sm" onClick={() => onOdoo(order.order_id)} data-testid={`adm-odoo-${order.order_id}`}>
-            <IcoOdoo /> Odoo
-          </button>
-        )}
-        {!["DELIVERED","CANCELLED"].includes(order.status) && (
-          <button className="adm-btn adm-btn-danger adm-btn-sm" onClick={() => { if (window.confirm("Batalkan order ini?")) onPatch({ status: "CANCELLED" }); }} data-testid={`adm-cancel-${order.order_id}`}>
-            <IcoX /> Batal
-          </button>
-        )}
-        <button
-          className="adm-btn adm-btn-danger adm-btn-sm"
-          style={{ background: "#FEE2E2", borderColor: "#F87171", color: "#991B1B" }}
-          onClick={() => { if (window.confirm(`Hapus PERMANEN order ${order.order_id}${order.trip_id ? " + trip-nya" : ""}? Tidak bisa dikembalikan.`)) onDelete(); }}
-          data-testid={`adm-delete-${order.order_id}`}
-        >
-          <IcoTrash /> Hapus
-        </button>
-        <input
-          ref={berkasInputRef}
-          type="file"
-          accept="image/*,application/pdf"
-          multiple
-          style={{ display: "none" }}
-          onChange={(e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; pilihBerkasScan(fl); }}
-        />
-        <button
-          className="adm-btn adm-btn-sm"
-          onClick={(e) => { e.stopPropagation(); berkasInputRef.current?.click(); }}
-          disabled={kirimBerkasBusy || bacaPdfBusy}
-          data-testid={`adm-scan-berkas-${order.order_id}`}
-          style={{ background: "#CCFBF1", border: "1px solid #2DD4BF", color: "#0F766E" }}
-          title="Foto/pilih berkas (BASTK, PO, dll) — dipotong & dirapikan otomatis, warna stempel tetap, lalu masuk ke Berkas pesanan ini"
-        >
-          {bacaPdfBusy ? "Membaca PDF…" : kirimBerkasBusy ? "Menyimpan…" : "📷 Scan Berkas"}
-        </button>
         {scanBerkas && (
           <DokumenScanModal headers={headers} files={scanBerkas.files} gabungAwal={!!scanBerkas.gabungAwal} konteks={{ nopol: order.nopol || (Array.isArray(order.units) && order.units.length === 1 && order.units[0].nopol) || "" }} onClose={() => setScanBerkas(null)}
             onSave={(fs) => { setScanBerkas(null); kirimBerkas(fs); }} />
