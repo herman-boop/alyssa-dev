@@ -38,6 +38,16 @@ def test_saran(env):
     assert r["kota"][:2] == ["JAKARTA", "MAKASSAR"]
 
 
+def test_saran_unit_dan_tipe(env):
+    c, db, run, _ = env
+    c.post("/api/admin/orders/kilat", json=body(units=[{"vehicle_type": "Mitsubishi Xpander", "nopol": "B 2345 BCD", "warna": "PUTIH"}, {"vehicle_type": "Toyota Avanza"}]))
+    r = c.get("/api/admin/orders/kilat-saran").json(); p = r["pelanggan"][0]
+    assert p["unit"][0] == {"vehicle_type": "Mitsubishi Xpander", "tipe_model": "", "nopol": "B 2345 BCD", "no_rangka": "", "warna": "PUTIH", "rute": ["JAKARTA", "MAKASSAR"]}
+    assert len(p["unit"]) == 4 and set(p["tipe"]) == set(r["tipe"]) == {"Mitsubishi Xpander", "Toyota Avanza"}
+    c.post("/api/admin/orders/kilat/batal", json={"kunci": "k1"}); p = c.get("/api/admin/orders/kilat-saran").json()["pelanggan"][0]
+    assert p["tipe"] == [] and p["jumlah"] == 3   # PO batal tidak jadi saran
+
+
 def test_simpan_satu_po_per_unit_tanpa_wa(env):
     c, db, run, wa = env
     r = c.post("/api/admin/orders/kilat", json=body()); assert r.status_code == 200, r.text

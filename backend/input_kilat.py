@@ -15,13 +15,24 @@ def kunci(v):
     return re.sub(r"[^A-Z0-9]", "", str(v or "").upper())
 
 
+F_UNIT = ("vehicle_type", "tipe_model", "nopol", "no_rangka", "warna")
+MAKS_UNIT = 60
+
+
+def _urut(hitung):
+    return [k for k, _ in sorted(hitung.items(), key=lambda x: (-x[1], x[0]))]
+
+
 def saran(orders, contacts):
-    """orders terbaru dulu. -> {pelanggan:[{nama, hp, rute:[[asal, tujuan]], jumlah}], kota:[...]} yang paling sering dipakai di atas."""
-    plg, kota = {}, {}
+    """orders terbaru dulu. -> {pelanggan:[{nama, hp, jumlah, rute:[[asal, tujuan]], tipe:[...], unit:[...]}], kota:[...], tipe:[...]}, yang paling sering dipakai di atas.
+    unit = kendaraan yang pernah dikirim (punya nopol / no. rangka), terbaru dulu, dengan rute terakhirnya. PO batal tidak ikut."""
+    plg, kota, tipe = {}, {}, {}
     def ambil(nama):
         nama = rapi(nama, 120)
-        return plg.setdefault(kunci(nama), {"nama": nama, "hp": "", "jumlah": 0, "_rute": {}}) if kunci(nama) else None
+        return plg.setdefault(kunci(nama), {"nama": nama, "hp": "", "jumlah": 0, "_rute": {}, "_tipe": {}, "_unit": {}}) if kunci(nama) else None
     for o in orders:
+        if (o.get("status") or "").upper() == "CANCELLED":
+            continue
         a, t = rapi(o.get("asal_kota"), 80).upper(), rapi(o.get("tujuan_kota"), 80).upper()
         for k in (a, t):
             if k:
@@ -33,6 +44,15 @@ def saran(orders, contacts):
         p["hp"] = p["hp"] or rapi(o.get("customer_hp"), 30)
         if a and t:
             p["_rute"][(a, t)] = p["_rute"].get((a, t), 0) + 1
+        for u in o.get("units") or [o]:
+            u = {f: rapi(u.get(f), 120) for f in F_UNIT}
+            v = u["vehicle_type"]
+            if v:
+                p["_tipe"][v] = p["_tipe"].get(v, 0) + 1
+                tipe[v] = tipe.get(v, 0) + 1
+            k = kunci(u["nopol"]) or kunci(u["no_rangka"])
+            if k and k not in p["_unit"] and len(p["_unit"]) < MAKS_UNIT:
+                p["_unit"][k] = {**u, "rute": [a, t] if a and t else None}
     for c in contacts:
         p = ambil(c.get("nama"))
         if p:
@@ -40,9 +60,10 @@ def saran(orders, contacts):
     out = []
     for p in plg.values():
         r = sorted(p.pop("_rute").items(), key=lambda x: -x[1])[:8]
-        out.append({**p, "rute": [list(k) for k, _ in r]})
+        t, u = _urut(p.pop("_tipe"))[:8], list(p.pop("_unit").values())
+        out.append({**p, "tipe": t, "unit": u, "rute": [list(k) for k, _ in r]})
     out.sort(key=lambda p: (-p["jumlah"], p["nama"]))
-    return {"pelanggan": out, "kota": [k for k, _ in sorted(kota.items(), key=lambda x: (-x[1], x[0]))]}
+    return {"pelanggan": out, "kota": _urut(kota), "tipe": _urut(tipe)}
 
 
 def cari_kembar(units, orders):
