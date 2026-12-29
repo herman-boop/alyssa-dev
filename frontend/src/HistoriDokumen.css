@@ -146,9 +146,9 @@
   .hd-alat > div { width: 100%; } .hd-alat > div > .hd-btn { flex: 1 1 auto; }
   .hd-row { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 14px 14px; }
   .hd-meta { flex-direction: row; flex-wrap: wrap; gap: 2px 12px; text-align: left; }
-  .hd-aksi { display: flex; } .hd-aksi > .hd-btn:not(.hd-btn-icon), .hd-aksi > .hd-split { flex: 1; } .hd-split > .hd-btn:first-child { flex: 1; padding: 0 10px; }
+  .hd-aksi { display: flex; } .hd-aksi > .hd-btn:not(.hd-btn-icon), .hd-aksi > .hd-split { flex: 1 1 auto; } .hd-split > .hd-btn:first-child { flex: 1; padding: 0 10px; }
   .hd-geser { display: none; }
-  .hd-aksi .hd-btn:not(.hd-btn-icon) { padding: 0 8px; min-width: 0; }
+  .hd-aksi .hd-btn:not(.hd-btn-icon) { padding: 0 8px; min-width: max-content; } .hd-aksi .hd-split > .hd-btn:last-child { min-width: 40px; }
   .hd-aksi { gap: 7px; } .hd-aksi .hd-btn:not(.hd-btn-icon) svg { display: none; } .hd-aksi .hd-btn-icon { flex: none; min-width: 42px; }
   .hd-pager { justify-content: center; }
   .hd-pager-n .hd-btn { min-width: 40px; }

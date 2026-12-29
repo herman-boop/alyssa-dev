@@ -1477,19 +1477,22 @@ def _valid_stempel(v):
 
 class StempelBody(BaseModel):
     stempel: Optional[str] = None
+    tanpa_meterai: bool = False      # khusus gambar bawaan: True = gambar TTD+stempel tanpa meterai (nominal sampai Rp5 juta)
 
 
 @api_router.get("/admin/doc-stempel", dependencies=[Depends(require_admin_pin)])
 async def get_doc_stempel_default():
-    """Gambar TTD+stempel+materai bawaan untuk faktur baru (keuangan)."""
+    """Gambar TTD+stempel+materai bawaan untuk faktur baru, dan versinya yang tanpa meterai (keuangan)."""
     d = await db.app_settings.find_one({"key": "doc_stempel_default"}, {"_id": 0, "value": 1})
-    return {"stempel": (d or {}).get("value")}
+    t = await db.app_settings.find_one({"key": "doc_stempel_tanpa_meterai"}, {"_id": 0, "value": 1})
+    return {"stempel": (d or {}).get("value"), "tanpa_meterai": (t or {}).get("value")}
 
 
 @api_router.put("/admin/doc-stempel", dependencies=[Depends(require_admin_pin)])
 async def set_doc_stempel_default(body: StempelBody):
     v = _valid_stempel(body.stempel)
-    await db.app_settings.update_one({"key": "doc_stempel_default"}, {"$set": {"key": "doc_stempel_default", "value": v}}, upsert=True)
+    kunci = "doc_stempel_tanpa_meterai" if body.tanpa_meterai else "doc_stempel_default"
+    await db.app_settings.update_one({"key": kunci}, {"$set": {"key": kunci, "value": v}}, upsert=True)
     return {"ok": True, "ada": bool(v)}
 
 
