@@ -19,7 +19,6 @@ export const COLS = {
     { key: "tujuan", label: "Tujuan", get: (r) => r.tujuan, filter: "text", w: 110 },
     { key: "harga", label: "Harga / unit", get: (r) => r.harga, num: true, filter: "range", w: 130, right: true },
     { key: "kendaraan", label: "Kendaraan", get: (r) => r.vehicle_type, filter: "text", w: 160 },
-    { key: "moda", label: "Pengiriman", get: (r) => r.moda || "", filter: "text", w: 120 },
     { key: "pihak", label: "Pelanggan", get: (r) => r.customer, filter: "text", w: 150 },
     { key: "tanggal", label: "Tanggal", get: (r) => String(r.tanggal || "").slice(0, 10), filter: "text", w: 96, fmt: tg },
     { key: "no", label: "No. Invoice", get: (r) => r.no_invoice, filter: "text", w: 150 },
@@ -93,10 +92,9 @@ export function rowsKePenawaran(rows, selIdx, mode, marginPct, moda) {
     const harga = mode === "beli" ? Math.ceil((base * (1 + m / 100)) / 1000) * 1000 : base;
     const rute = r.asal && r.tujuan ? `${r.asal} → ${r.tujuan}` : (r.rute || r.asal || r.tujuan || "-");
     const tipe = bersihKendaraan(r.vehicle_type);
-    const md = String(moda || r.moda || "");   // pilihan di layar menang; kalau kosong pakai jenis pengiriman dari invoice
-    const k = `${rute}|${tipe}|${harga}|${md}`;
+    const k = `${rute}|${tipe}|${harga}|${moda || ""}`;
     if (seen.has(k)) return; seen.add(k);
-    out.push({ rute, moda: md, tipe_kendaraan: tipe, harga_deal: harga, catatan: "", tanggal: String(r.tanggal || "").slice(0, 10) });
+    out.push({ rute, moda: String(moda || ""), tipe_kendaraan: tipe, harga_deal: harga, catatan: "", tanggal: String(r.tanggal || "").slice(0, 10) });
   });
   return out;
 }
