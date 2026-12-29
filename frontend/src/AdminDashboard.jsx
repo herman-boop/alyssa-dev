@@ -6641,7 +6641,7 @@ function InvoiceEditModal({ rec, headers, onClose, onSaved, onPrint }) {
 /* ── Cetak Faktur/Invoice (fungsi modul, bisa dicetak ulang dari Histori) ──
    extra: { customer_nama, order_id, jatuhTempo, no_po_pelanggan, pesan, ttdNama,
             ttdJabatan, stempel, no_invoice? }  → return nomor faktur */
-// Cetak faktur: "No. Rangka" dipindah ke baris yang sama dengan unit dan dipendekkan ke 7 karakter
+// Dot matrix dan laporan: "No. Rangka" dipindah ke baris yang sama dengan unit dan dipendekkan ke 7 karakter
 // terakhir (mis. MMBENKL30PH080777 → H080777) supaya tiap unit 1 baris dan faktur muat 1 halaman.
 // Hanya tampilan cetak; data tersimpan tetap lengkap.
 function ketSatuBaris(ket) {
@@ -6651,15 +6651,14 @@ function ketSatuBaris(ket) {
     return t ? ` · Rangka: ${t}` : "";
   });
 }
-// Tampilan cetak keterangan yang seragam di semua baris: "UNIT | RANGKA (ASAL–TUJUAN)".
-// Kalau teks keterangan bukan format sistem (diketik manual), pakai tampilan lama.
+// Tampilan cetak keterangan yang seragam di semua baris: "UNIT | NO. RANGKA LENGKAP (ASAL–TUJUAN)".
+// Kalau teks keterangan bukan format sistem (diketik manual), No. Rangka tetap lengkap di baris yang sama.
 function ketRapi(ket) {
   const t = ketBersih(ket);
   const m = t.match(/^(.*?)\s*\(([^()]*)\)\s*(?:<br\s*\/?>\s*No\.?\s*Rangka:\s*([^<]*))?$/i);
-  if (!m || !m[1].trim()) return ketSatuBaris(ket);
+  if (!m || !m[1].trim()) return t.replace(/<br\s*\/?>\s*No\.?\s*Rangka:\s*([^<]*)/gi, (_, r) => (String(r).trim() ? ` | ${String(r).trim()}` : ""));
   const rk = String(m[3] || "").trim();
-  const rkp = rk.length > 7 ? rk.slice(-7) : rk;
-  return `${m[1].trim()}${rkp ? ` | ${rkp}` : ""} (${m[2].trim()})`;
+  return `${m[1].trim()}${rk ? ` | ${rk}` : ""} (${m[2].trim()})`;
 }
 function FakturTplBar({ bank, setBank, onPreview, onImage, busy, disabled }) {
   return (
