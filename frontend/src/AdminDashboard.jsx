@@ -46,6 +46,7 @@ import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contac
 import DokModal from "./DokModal";
 import { fakturHtml } from "./fakturHtml";
 import { kwitansiHtml } from "./kwitansiHtml";
+import TanpaMeteraiModal from "./TanpaMeteraiModal";
 import { fakturDocx, fakturXlsx, kwitansiDocx, kwitansiXlsx } from "./fakturOffice";
 import { dokUnduhXlsx, tgl as tglDok } from "./dokumen";
 import { modelRekapInvoice } from "./modelLaporan";
@@ -307,7 +308,7 @@ function Dashboard({ pin, me, onLogout }) {
   CURRENT_ROLE = me?.role || null;
   useEffect(() => {
     if (!roleCanInvoice()) return;
-    axios.get(`${API}/admin/doc-stempel`, { headers }).then((r) => { DOC_DEFAULT_STEMPEL = r.data?.stempel || null; }).catch(() => {});
+    axios.get(`${API}/admin/doc-stempel`, { headers }).then((r) => { DOC_DEFAULT_STEMPEL = r.data?.stempel || null; DOC_STEMPEL_TANPA_METERAI = r.data?.tanpa_meterai || null; }).catch(() => {});
   }, [me?.role]); // eslint-disable-line
   const headers = useMemo(() => ({ "X-Admin-Pin": pin }), [pin]);
   useEffect(() => { setInvoiceAuthHeaders(headers); }, [headers]);
@@ -1596,6 +1597,15 @@ function CreateSheet({ onClose, onJadwalGab, onInvoiceGab, onInvoiceAsuransi, on
 /* Invoice = keuangan. Peran operasional/pembaca tidak melihat tombolnya (backend juga menolak simpan). */
 let CURRENT_ROLE = null;
 let DOC_DEFAULT_STEMPEL = null;   // gambar TTD+stempel+materai bawaan (dimuat sekali oleh Dashboard)
+let DOC_STEMPEL_TANPA_METERAI = null;   // gambar TTD+stempel tanpa meterai (dibuat di TanpaMeteraiModal)
+const BATAS_METERAI = 5000000;          // meterai hanya untuk nominal di atas Rp5 juta
+/* Gambar tanda tangan untuk satu dokumen. Nominal sampai Rp5 juta (atau diminta) memakai versi tanpa meterai, kalau gambarnya sudah dibuat. */
+function pilihStempel(milik, nominal, { polos, tanpaMeterai } = {}) {
+  if (polos) return null;
+  const biasa = milik || DOC_DEFAULT_STEMPEL;
+  if (tanpaMeterai) return DOC_STEMPEL_TANPA_METERAI;
+  return biasa && nominal <= BATAS_METERAI && DOC_STEMPEL_TANPA_METERAI ? DOC_STEMPEL_TANPA_METERAI : biasa;
+}
 const roleCanInvoice = () => !CURRENT_ROLE || CURRENT_ROLE === "pemilik" || CURRENT_ROLE === "keuangan";
 const FINANCE_TABS = ["kas-bank", "dana", "project", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "pembayaran-vendor", "rekap-supplier", "histori", "dokumen", "laporan"];
 const OPS1_TABS = ["pesanan", "minta-harga", "supplier", "kalkulator", "kontak", "kpi"];
@@ -5992,6 +6002,11 @@ function HistoriDokumen({ headers }) {
   const [payRec, setPayRec] = useState(null);        // faktur yang lagi dibuka modal pembayarannya
   const [editRec, setEditRec] = useState(null);      // faktur yang lagi dibuka modal Edit / Tambah Unit
   const [stempelRec, setStempelRec] = useState(null); // faktur yang lagi dibuka modal TTD / Stempel / Materai
+  const [tmRec, setTmRec] = useState(null);           // { rec, asli, cetak }: membuat gambar TTD + stempel tanpa meterai
+  const aturTanpaMeterai = async (rec, cetak) => {     // bahan awal: gambar di faktur ini, kalau tidak ada pakai bawaan
+    let asli = null; try { const r = await axios.get(`${API}/admin/doc-history/${rec.id}`, { headers }); asli = r.data?.meta?.stempel || null; } catch { /* pakai bawaan */ }
+    setTmRec({ rec, asli: asli || DOC_DEFAULT_STEMPEL, cetak });
+  };
   const [suratRec, setSuratRec] = useState(null);     // faktur yang lagi dibuka modal Surat Permohonan Pembayaran
   const [showDup, setShowDup] = useState(false);      // modal nomor faktur dobel
   const [showPPP, setShowPPP] = useState(false);      // laporan penjualan per pelanggan
@@ -6202,7 +6217,7 @@ function HistoriDokumen({ headers }) {
       } catch {}
       printInvoiceDotMatrix(rec, kontak);
     } else if (rec.jenis === "invoice") {
-      printInvoiceDoc(rec.lines, rec.meta?.withTax, { ...(rec.meta || {}), payments: rec.payments || [], tanpaStempel: !!(opts && opts.polos) });
+      printInvoiceDoc(rec.lines, rec.meta?.withTax, { ...(rec.meta || {}), payments: rec.payments || [], tanpaStempel: !!(opts && opts.polos), tanpaMeterai: !!(opts && opts.tanpaMeterai) });
     } else if (rec.jenis === "permohonan_bayar") {
       cetakUlangSurat(rec, DOC_DEFAULT_STEMPEL);   // nomor & isi sama seperti saat dibuat; tidak diarsipkan lagi
     } else if (rec.jenis === "penawaran") {
@@ -6281,7 +6296,8 @@ function HistoriDokumen({ headers }) {
       <>
         <button type="button" className="hd-btn" onClick={() => setPayRec(rec)} data-testid="dochist-pay"><Wallet {...ik} />Bayar</button>
         <HistSplit onClick={() => reprint(rec)} tid="dochist-print" menuLabel="Pilihan cetak" menuTid="dochist-print-menu" items={[
-          { key: "ttd", label: "Cetak biasa", note: "Dengan TTD dan stempel kalau terpasang", icon: <Printer {...ik} />, onClick: () => reprint(rec), tid: "dochist-print-ttd" },
+          { key: "ttd", label: "Cetak biasa", note: DOC_STEMPEL_TANPA_METERAI ? "TTD dan stempel, meterai hanya di atas Rp5 juta" : "Dengan TTD, stempel, dan meterai kalau terpasang", icon: <Printer {...ik} />, onClick: () => reprint(rec), tid: "dochist-print-ttd" },
+          { key: "tm", label: "Cetak tanpa meterai", note: "TTD dan stempel saja", icon: <Stamp {...ik} />, onClick: () => (DOC_STEMPEL_TANPA_METERAI ? reprint(rec, { tanpaMeterai: true }) : aturTanpaMeterai(rec, true)), tid: "dochist-print-tanpa-meterai" },
           { key: "polos", label: "Cetak polos", note: "Tanpa TTD dan stempel, untuk stempel basah", icon: <FileText {...ik} />, onClick: () => reprint(rec, { polos: true }), tid: "dochist-print-polos" },
           { key: "dot", label: "Cetak dot matrix", note: "Format seperti Jurnal Mekari", icon: <Printer {...ik} />, onClick: () => reprint(rec, { dotmatrix: true }), tid: "dochist-dotmatrix" },
           { key: "docx", label: "Word 365 (.docx)", note: "Unduh, bisa diedit di Word", icon: <FileText {...ik} />, onClick: () => kirimWaFaktur(rec, false, "docx"), tid: "dochist-docx" },
@@ -6295,6 +6311,7 @@ function HistoriDokumen({ headers }) {
           { key: "edit", label: "Edit atau tambah unit", icon: <Pencil {...ik} />, onClick: async () => setEditRec(await lengkap(rec)), tid: "dochist-edit" },
           { key: "no", label: "Ubah nomor", icon: <Hash {...ik} />, onClick: () => ubahNomor(rec), tid: "dochist-nomor" },
           { key: "ttd", label: "TTD, stempel, materai", icon: <Stamp {...ik} />, onClick: () => setStempelRec(rec), tid: "dochist-stempel" },
+          { key: "tm", label: "Atur gambar tanpa meterai", icon: <Stamp {...ik} />, onClick: () => aturTanpaMeterai(rec, false), tid: "dochist-atur-tanpa-meterai" },
           ...(roleCanInvoice() ? [{ key: "surat", label: "Surat permohonan bayar", icon: <Mail {...ik} />, onClick: async () => setSuratRec(await lengkap(rec)), tid: "dochist-surat" }] : []),
           hapus,
         ]} />
@@ -6432,6 +6449,10 @@ function HistoriDokumen({ headers }) {
       )}
       {showDup && (
         <DupFakturModal headers={headers} onClose={() => setShowDup(false)} onDone={() => load()} />
+      )}
+      {tmRec && (
+        <TanpaMeteraiModal asli={tmRec.asli} tersimpan={DOC_STEMPEL_TANPA_METERAI} lanjut={tmRec.cetak} onClose={() => setTmRec(null)}
+          onSimpan={async (img) => { await axios.put(`${API}/admin/doc-stempel`, { stempel: img, tanpa_meterai: true }, { headers }); DOC_STEMPEL_TANPA_METERAI = img; const r = tmRec; setTmRec(null); if (r.cetak) reprint(r.rec, { tanpaMeterai: true }); }} />
       )}
       {stempelRec && (
         <StempelModal
@@ -6734,7 +6755,6 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   const poHeader = String(extra.no_po_pelanggan || "").trim()
     || (extra.tipe === "asuransi" ? String(extra.po_customer || "").trim() : "")
     || [...new Set(lines.map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
-  const stempel = extra.tanpaStempel ? null : (extra.stempel || DOC_DEFAULT_STEMPEL);   // per-faktur, kalau tidak ada pakai bawaan; "tanpaStempel" = cetak polos (untuk stempel basah)
   const subtotal = lines.reduce((s, l) => s + (l.harga || 0) * (l.qty || 1), 0);
   // taxInclusive: harga SUDAH termasuk 1.1% → pajak dipecah dari dalam (total = subtotal).
   const dpp = withTax && taxInclusive ? Math.round(subtotal / 1.011) : subtotal;
@@ -6752,6 +6772,7 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   const pays = (Array.isArray(extra.payments) ? extra.payments : []).filter((p) => (Number(p.amount) || 0) > 0);
   const diterima = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const sisa = total - diterima;
+  const stempel = pilihStempel(extra.stempel, total, { polos: extra.tanpaStempel, tanpaMeterai: extra.tanpaMeterai });   // per-faktur, kalau tidak ada pakai bawaan; "tanpaStempel" = cetak polos (untuk stempel basah)
   const todayIso = new Date().toISOString().slice(0, 10);
   const noInvoice = extra.no_invoice || (opt.preview ? "(otomatis saat dicetak)" : await nextDocNo("invoice", "INV", { pelanggan: extra.customer_nama })); // nomor auto-increment per pelanggan (preview tidak mengambil nomor)
 
@@ -6933,7 +6954,7 @@ function dataKwitansi(rec, pay, kwNo, opt = {}) {
     || [...new Set((rec.lines || []).map((l) => (l.customer_po_number ?? l.po ?? "").toString().trim()).filter(Boolean))].join(", ");
   const customer = rec.customer || meta.customer_nama || "";
   // Cetak biasa: pakai gambar gabungan TTD + stempel + materai (milik faktur, atau bawaan). Polos: tanpa gambar, area TTD dikosongkan untuk tanda tangan basah.
-  const stempel = opt.polos ? null : (meta.stempel || DOC_DEFAULT_STEMPEL);
+  const stempel = pilihStempel(meta.stempel, amount, opt);
   // Tahap pembayaran otomatis dari urutan & sisa tagihan: pembayaran pertama yang belum melunasi = "DP", berikutnya yang belum
   // melunasi = "DP 2", "DP 3", ...; pembayaran yang menutup sisa setelah ada pembayaran sebelumnya = "Pelunasan"; sekali bayar lunas = tanpa tahap.
   const nBayar = idx >= 0 ? idx + 1 : 1;
