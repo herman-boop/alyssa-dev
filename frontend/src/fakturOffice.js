@@ -1,4 +1,4 @@
-/* FAKTUR / INVOICE untuk Microsoft 365: Word (.docx) dan Excel (.xlsx) sungguhan, bisa diedit. Tanpa pustaka tambahan.
+/* FAKTUR / INVOICE dan KWITANSI untuk Microsoft 365: Word (.docx) dan Excel (.xlsx) sungguhan, bisa diedit. Tanpa pustaka tambahan.
    Memakai data hitungan yang sama dengan cetak / PDF (lihat fakturHtml.js), A4 portrait, 1 halaman untuk faktur sampai 10 unit + riwayat pembayaran. */
 import { DOC_BRAND, terbilangRupiah } from "./docTheme";
 import { kerapatan, poBaris, poHeader, tgl, uang } from "./fakturHtml";
@@ -37,9 +37,8 @@ const EMU = 12700;                                                              
 
 /* ───────────────────────── Word (.docx) ───────────────────────── */
 const LEBAR = 10772;                                                                          // 190 mm dalam twip
-export async function fakturDocx(d) {
-  const { lines, extra, pays, sisa, bank, noInvoice } = d, bayar = pays.length > 0, asuransi = lines.some((l) => d.premiOf(l) > 0), lv = kerapatan(lines.length, bayar, asuransi), pilih = (...a) => a[lv];
-  const [logo, garis, stempel, logoBank] = await Promise.all([gambarPng("/logo.png", 320), garisGradasi(), gambarPng(d.stempel, 1000), gambarPng(bank.logo, 400)]);
+/* Alat Word bersama: potongan teks, paragraf, tabel, gambar, kop, identitas, tanda tangan, dan pembungkus berkas. */
+function kitWord() {
   const media = [], pakai = (g) => { if (!media.includes(g)) media.push(g); return media.indexOf(g) + 1; }; let idG = 0;
   // r = potongan teks; p = paragraf. sz dalam pt.
   const r = (t, o = {}) => bersih(t).split("\n").map((b, i) => `<w:r><w:rPr>${o.b ? "<w:b/>" : ""}${o.i ? "<w:i/>" : ""}<w:color w:val="${o.c || TINTA}"/><w:sz w:val="${Math.round((o.sz || 9.5) * 2)}"/><w:szCs w:val="${Math.round((o.sz || 9.5) * 2)}"/></w:rPr>${i ? "<w:br/>" : ""}${b.split("\t").map((q, k) => `${k ? "<w:tab/>" : ""}<w:t xml:space="preserve">${x(q)}</w:t>`).join("")}</w:r>`).join("");
@@ -51,15 +50,46 @@ export async function fakturDocx(d) {
   const tabel = (kol, isi) => `<w:tbl><w:tblPr><w:tblW w:w="${kol.reduce((a, v) => a + v, 0)}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${kol.map((k) => `<w:gridCol w:w="${k}"/>`).join("")}</w:tblGrid>${isi}</w:tbl>`;
   const jarak = (pt) => p("", { lh: Math.max(1, pt), lanjut: true });                         // Word butuh paragraf di antara dua tabel; sekaligus jadi jarak
   const KI = 5640, KA = LEBAR - KI;
-  const kepala = tabel([1220, KI - 1220, KA], brs(
+  const kop = (judul, logo, garis, lv) => {
+    const pilih = (...a) => a[lv];
+    return tabel([1220, KI - 1220, KA], brs(
     sel(1220, p(logo ? img(logo, ...muat(logo, 52, 52), "Logo PT Alyssa Auto Logistik") : ""), { v: "center" })
     + sel(KI - 1220, p(r(DOC_BRAND.name, { b: 1, sz: 13.5, c: NAVY }), { lh: 18 }) + p(r(DOC_BRAND.tagline, { b: 1, sz: 9.5, c: TEAL }), { lh: 14 }), { v: "center" })
-    + sel(KA, p(r("FAKTUR / INVOICE", { b: 1, sz: 17, c: NAVY }), { lh: 22, sa: 2 }) + [DOC_BRAND.address, `Telp: ${DOC_BRAND.phone}`, `NPWP: ${DOC_BRAND.npwp}`].map((t) => p(r(t, { sz: 9, c: ABU }), { lh: 12.5 })).join(""))));
-  const meta = [["Faktur #", noInvoice], ["Tanggal", tgl(d.tanggal)], ["Jatuh Tempo", tgl(extra.jatuhTempo)], ["No. PO Customer", poHeader(d.noPo, lines) || "-"]];
-  const pm = pilih(3, 2, 1.5, 1);
-  const blok = tabel([KI, 1700, KA - 1700], meta.map(([k, v], i) => { const t = i < 3 ? { bottom: ["single", 4, "E3E8EF"] } : null, kecil = String(v).length > 60; return brs(
-    (i ? sel(KI, p(""), { vm: 2 }) : sel(KI, p(r("DITAGIHKAN KEPADA", { b: 1, sz: 8.5, c: TEAL }), { lh: 13 }) + p(r(extra.customer_nama || "-", { b: 1, sz: 13, c: NAVY }), { lh: 17 }), { vm: 1, mar: [0, 0, 0, 300] }))
+    + sel(KA, p(r(judul, { b: 1, sz: 17, c: NAVY }), { lh: 22, sa: 2 }) + [DOC_BRAND.address, `Telp: ${DOC_BRAND.phone}`, `NPWP: ${DOC_BRAND.npwp}`].map((t) => p(r(t, { sz: 9, c: ABU }), { lh: 12.5 })).join("")))) + p(img(garis, 538, 2.4, "Garis"), { sb: pilih(8, 6, 5, 4), sa: pilih(9, 7, 5, 4) });
+  };
+  const identitas = (label, nama, meta, lv) => {
+    const pilih = (...a) => a[lv];
+    const pm = pilih(3, 2, 1.5, 1);
+    return tabel([KI, 1700, KA - 1700], meta.map(([k, v], i) => { const t = i < meta.length - 1 ? { bottom: ["single", 4, "E3E8EF"] } : null, kecil = String(v).length > 60; return brs(
+    (i ? sel(KI, p(""), { vm: 2 }) : sel(KI, p(r(label, { b: 1, sz: 8.5, c: TEAL }), { lh: 13 }) + p(r(nama || "-", { b: 1, sz: 13, c: NAVY }), { lh: 17 }), { vm: 1, mar: [0, 0, 0, 300] }))
     + sel(1700, p(r(k, { sz: 9.5, c: ABU }), { lh: 13, sb: pm, sa: pm }), { tepi: t }) + sel(KA - 1700, p(r(v, { b: 1, sz: kecil ? 7.5 : 9.5 }), { lh: kecil ? 10 : 13, sb: pm, sa: pm, j: "right" }), { tepi: t })); }).join(""));
+  };
+  const ttd = (extra, stempel, ruang) => {
+    const ts = stempel ? muat(stempel, 180, ruang) : null;
+    return p(r("Hormat Kami,", { sz: 9.5 }), { lh: 13, j: "center" }) + p(ts ? img(stempel, ts[0], ts[1], "Stempel dan tanda tangan") : "", ts ? { j: "center", sb: 3, sa: 3 } : { lh: ruang + 6 })
+    + p(r("PT. Alyssa Auto Logistik", { b: 1, sz: 10 }), { lh: 14, j: "center" }) + (extra.ttdNama ? p(r(`( ${extra.ttdNama} )`, { b: 1, sz: 10 }), { lh: 14, j: "center" }) : "") + (extra.ttdJabatan ? p(r(extra.ttdJabatan, { sz: 9, c: ABU }), { lh: 13, j: "center" }) : "");
+  };
+  const berkas = async (isi, nomor) => {
+  const NS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"`;
+  const dok = `${XML}<w:document ${NS}><w:body>${isi}<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="454" w:right="567" w:bottom="737" w:left="567" w:header="284" w:footer="397" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const kaki = `${XML}<w:ftr ${NS}>${p(r(`${nomor}\t${DOC_BRAND.tagline}\tPT Alyssa Auto Logistik`, { sz: 8, c: ABU }), { tab: [["center", LEBAR / 2], ["right", LEBAR]], atas: [4, GARIS, 4], lh: 11 })}</w:ftr>`;
+  const gaya = `${XML}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:eastAsia="${FONT}" w:hAnsi="${FONT}" w:cs="${FONT}"/><w:sz w:val="19"/><w:szCs w:val="19"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`;
+  const W = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+  const zip = await buatZip([
+    F("[Content_Types].xml", `${XML}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="${W}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${W}.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="${W}.footer+xml"/></Types>`),
+    F("_rels/.rels", rels([["rId1", "officeDocument", "word/document.xml"]])), F("word/document.xml", dok), F("word/styles.xml", gaya), F("word/footer1.xml", kaki),
+    F("word/_rels/document.xml.rels", rels([["rIdS", "styles", "styles.xml"], ["rIdF", "footer", "footer1.xml"], ...media.map((_, i) => [`rIdG${i + 1}`, "image", `media/gambar${i + 1}.png`])])),
+    ...media.map((g, i) => F(`word/media/gambar${i + 1}.png`, g.b)),
+  ]);
+  return new Blob([zip], { type: `${W}.document` });
+  };
+  return { r, p, img, sel, brs, tabel, jarak, kop, identitas, ttd, berkas };
+}
+export async function fakturDocx(d) {
+  const { lines, extra, pays, sisa, bank, noInvoice } = d, bayar = pays.length > 0, asuransi = lines.some((l) => d.premiOf(l) > 0), lv = kerapatan(lines.length, bayar, asuransi), pilih = (...a) => a[lv];
+  const [logo, garis, stempel, logoBank] = await Promise.all([gambarPng("/logo.png", 320), garisGradasi(), gambarPng(d.stempel, 1000), gambarPng(bank.logo, 400)]);
+  const k = kitWord(), { r, p, img, sel, brs, tabel, jarak } = k;
+  const meta = [["Faktur #", noInvoice], ["Tanggal", tgl(d.tanggal)], ["Jatuh Tempo", tgl(extra.jatuhTempo)], ["No. PO Customer", poHeader(d.noPo, lines) || "-"]];
   // tabel item
   const fs = pilih(9.5, 9, 8, 7.5), lh = pilih(13, 12, 10, 9.2), pad = pilih(6, 4, 2.5, 2), M = [0, 90, 0, 90], uangK = 1640;
   const po = lv > 1 ? 2200 : 1620, kol = asuransi ? [420, po - 520, 0, 460, 1360, 1400, 1360] : [440, po, 0, 540, lv > 1 ? 1640 : 1820, lv > 1 ? 1500 : 1700]; kol[2] = LEBAR - kol.reduce((a, v) => a + v, 0);
@@ -90,25 +120,13 @@ export async function fakturDocx(d) {
     + tabel(kb, th(["No", "Tanggal", "Metode", "Keterangan", "Jumlah (Rp)"], kb, rb) + pays.map((y, i) => brs([String(i + 1), tgl(y.tanggal), y.metode || "-", y.catatan || "-", uang(y.amount)].map((v, j) => sel(kb[j], p(r(v, { sz: fs }), { lh, sb: pad, sa: pad, j: rb(j), lanjut: true }), { mar: M, tepi: { bottom: ["dashed", 4, GARIS] } })).join(""))).join("")
       + brs(sel(kb[0], p("", { lh }), { tepi: { bottom: ["single", 10, NAVY] } }) + sel(kb[1] + kb[2] + kb[3], p(r("Total Diterima", { b: 1, sz: fs }), { lh, sb: pad, sa: pad }), { span: 3, mar: M, tepi: { bottom: ["single", 10, NAVY] } }) + sel(kb[4], p(r(uang(d.diterima), { b: 1, sz: fs }), { lh, sb: pad, sa: pad, j: "right" }), { mar: M, tepi: { bottom: ["single", 10, NAVY] } })));
   // rekening + tanda tangan
-  const TD = 3900, BK = LEBAR - TD - 400, WB = 1300, warna = "F3F8FB", ruang = pilih(84, 76, 62, 54), ts = stempel ? muat(stempel, 180, ruang) : null;
+  const TD = 3900, BK = LEBAR - TD - 400, WB = 1300, warna = "F3F8FB", ruang = pilih(84, 76, 62, 54);
   const rek = tabel([WB, BK - WB], brs(sel(WB, p(logoBank ? img(logoBank, ...muat(logoBank, 50, 22), bank.name) : r(bank.name, { b: 1, sz: 16, c: "0B4F9E" }), { j: "center" }), { isi: warna, v: "center", tepi: { left: ["single", 36, TEAL] }, mar: [90, 60, 90, 60] })
     + sel(BK - WB, p(r(bank.norek, { b: 1, sz: 12.5, c: NAVY }), { lh: 17 }) + p(r(`Cabang ${bank.cabang} \u00b7 a.n. ${bank.an}`, { sz: 8.5 }), { lh: 12 }), { isi: warna, v: "center", mar: [90, 60, 90, 60] })));
-  const ttd = p(r("Hormat Kami,", { sz: 9.5 }), { lh: 13, j: "center" }) + p(ts ? img(stempel, ts[0], ts[1], "Stempel dan tanda tangan") : "", ts ? { j: "center", sb: 3, sa: 3 } : { lh: ruang + 6 })
-    + p(r("PT. Alyssa Auto Logistik", { b: 1, sz: 10 }), { lh: 14, j: "center" }) + (extra.ttdNama ? p(r(`( ${extra.ttdNama} )`, { b: 1, sz: 10 }), { lh: 14, j: "center" }) : "") + (extra.ttdJabatan ? p(r(extra.ttdJabatan, { sz: 9, c: ABU }), { lh: 13, j: "center" }) : "");
+  const ttd = k.ttd(extra, stempel, ruang);
   const bawah = tabel([BK, 400, TD], brs(sel(BK, rek + p("", { lh: 1 })) + sel(400, p("", { lh: 1 })) + sel(TD, ttd)));
-  const NS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"`;
-  const isi = kepala + p(img(garis, 538, 2.4, "Garis"), { sb: pilih(8, 6, 5, 4), sa: pilih(9, 7, 5, 4) }) + blok + jarak(pilih(14, 10, 8, 6)) + item + jarak(pilih(12, 9, 6, 5)) + ringkas + riwayat + jarak(pilih(18, 12, 8, 6)) + bawah + p("", { lh: 1 });
-  const dok = `${XML}<w:document ${NS}><w:body>${isi}<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="454" w:right="567" w:bottom="737" w:left="567" w:header="284" w:footer="397" w:gutter="0"/></w:sectPr></w:body></w:document>`;
-  const kaki = `${XML}<w:ftr ${NS}>${p(r(`${noInvoice}\t${DOC_BRAND.tagline}\tPT Alyssa Auto Logistik`, { sz: 8, c: ABU }), { tab: [["center", LEBAR / 2], ["right", LEBAR]], atas: [4, GARIS, 4], lh: 11 })}</w:ftr>`;
-  const gaya = `${XML}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:eastAsia="${FONT}" w:hAnsi="${FONT}" w:cs="${FONT}"/><w:sz w:val="19"/><w:szCs w:val="19"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`;
-  const W = "application/vnd.openxmlformats-officedocument.wordprocessingml";
-  const zip = await buatZip([
-    F("[Content_Types].xml", `${XML}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="${W}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${W}.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="${W}.footer+xml"/></Types>`),
-    F("_rels/.rels", rels([["rId1", "officeDocument", "word/document.xml"]])), F("word/document.xml", dok), F("word/styles.xml", gaya), F("word/footer1.xml", kaki),
-    F("word/_rels/document.xml.rels", rels([["rIdS", "styles", "styles.xml"], ["rIdF", "footer", "footer1.xml"], ...media.map((_, i) => [`rIdG${i + 1}`, "image", `media/gambar${i + 1}.png`])])),
-    ...media.map((g, i) => F(`word/media/gambar${i + 1}.png`, g.b)),
-  ]);
-  return new Blob([zip], { type: `${W}.document` });
+  const isi = k.kop("FAKTUR / INVOICE", logo, garis, lv) + k.identitas("DITAGIHKAN KEPADA", extra.customer_nama, meta, lv) + jarak(pilih(14, 10, 8, 6)) + item + jarak(pilih(12, 9, 6, 5)) + ringkas + riwayat + jarak(pilih(18, 12, 8, 6)) + bawah + p("", { lh: 1 });
+  return k.berkas(isi, noInvoice);
 }
 
 /* ───────────────────────── Excel (.xlsx) dengan rumus ───────────────────────── */
@@ -127,27 +145,55 @@ function gayaXlsx() {
   s();
   return { s, xml: () => `${XML}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="4"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="dd\\-mm\\-yyyy"/><numFmt numFmtId="166" formatCode="&quot;Rp&quot;\\ #,##0"/><numFmt numFmtId="167" formatCode="\\-\\ &quot;Rp&quot;\\ #,##0"/></numFmts><fonts count="${fon.length}">${fon.join("")}</fonts><fills count="${isi.length}">${isi.join("")}</fills><borders count="${tep.length}">${tep.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xf.length}">${xf.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` };
 }
+/* Alat Excel bersama: sel, gaya, kop, gambar, dan pembungkus berkas. K = [[judul kolom, lebar]], blok kanan mulai kolom KN. */
+function kitExcel(K, KN, { kolNama = 1, ind = 6 } = {}) {
+  const { s, xml: gaya } = gayaXlsx(), akhir = K.length - 1;
+  const sel = {}, tinggi = {}, gab = [];
+  const set = (b, k, v, g, f) => { (sel[b] = sel[b] || {})[k] = { v, g: s(g), f }; };
+  const lebarG = (b, k1, k2, v, g, f) => { for (let k = k1; k <= k2; k++) set(b, k, k === k1 ? v : "", g, k === k1 ? f : ""); if (k2 > k1) gab.push(`${huruf(k1)}${b}:${huruf(k2)}${b}`); };
+  const barisTeks = (v, w) => Math.max(1, Math.ceil((String(v).length * 1.12 + 1) / w));
+  const px = (w) => w * 7 + 5, gbr = [];                                                      // lebar kolom Excel -> piksel
+  const kop = (judul, label, nama, meta) => {
+  lebarG(1, kolNama, KN - 1, DOC_BRAND.name, { b: 1, sz: 16, c: NAVY, ind }); lebarG(2, kolNama, KN - 1, DOC_BRAND.tagline, { b: 1, sz: 11, c: TEAL, ind });
+  lebarG(1, KN, akhir, judul, { b: 1, sz: 18, c: NAVY }); [DOC_BRAND.address, `Telp: ${DOC_BRAND.phone}`, `NPWP: ${DOC_BRAND.npwp}`].forEach((t, i) => lebarG(2 + i, KN, akhir, t, { sz: 9.5, c: ABU }));
+  tinggi[1] = 27; tinggi[2] = tinggi[3] = tinggi[4] = 15; tinggi[5] = 6; for (let k = 0; k <= akhir; k++) set(5, k, "", { bawah: ["medium", TEAL] }); tinggi[6] = 9;
+  lebarG(7, 0, KN - 1, label, { b: 1, sz: 9, c: TEAL });
+  for (let b = 8; b <= 10; b++) for (let k = 0; k < KN; k++) set(b, k, b === 8 && !k ? nama || "-" : "", { b: 1, sz: 14, c: NAVY, w: 1, v: "top" }); gab.push(`A8:${huruf(KN - 1)}10`);
+    const lKanan = K.slice(KN + 1).reduce((a, k) => a + k[1], 0);
+    meta.forEach(([k, v, nf], i) => {
+    const pjg = String(v).length > 60, g = { ...(i < 3 ? { bawah: ["thin", "E3E8EF"] } : {}), ...(pjg ? { v: "top" } : {}) }; set(7 + i, KN, k, { c: ABU, ...g }); lebarG(7 + i, KN + 1, akhir, v, { b: 1, j: "right", w: 1, n: nf, ...g, ...(pjg ? { sz: 8 } : {}) });
+    tinggi[7 + i] = pjg ? 4 + 11 * barisTeks(v, lKanan * 1.05) : 17 * (i === 3 ? barisTeks(v, lKanan) : 1); });
+  };
+  const gambar = (logo, stempel, t0, TK, LT) => {
+  if (logo) { const [w, h] = muat(logo, 74, 74); gbr.push({ g: logo, k: 0, dx: 6, b: 1, dy: 2, w, h, alt: "Logo" }); }
+  if (stempel) { const lb = K.slice(TK).reduce((a, k) => a + px(k[1]), 0), [w, h] = muat(stempel, 230, (LT - 6) / 0.75); let x0 = (lb - w) / 2, k = TK; while (x0 > px(K[k][1])) { x0 -= px(K[k][1]); k++; } gbr.push({ g: stempel, k, dx: x0, b: t0 + 1, dy: 4, w, h, alt: "Stempel dan tanda tangan" }); }
+  };
+  const berkas = async (nama, b) => {
+  const PX = 9525, lukis = `${XML}<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="${A}">${gbr.map((q, i) => `<xdr:oneCellAnchor><xdr:from><xdr:col>${q.k}</xdr:col><xdr:colOff>${Math.round(q.dx * PX)}</xdr:colOff><xdr:row>${q.b - 1}</xdr:row><xdr:rowOff>${q.dy * PX}</xdr:rowOff></xdr:from><xdr:ext cx="${Math.round(q.w * PX)}" cy="${Math.round(q.h * PX)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Gambar ${i + 1}" descr="${q.alt}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${REL}" r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(q.w * PX)}" cy="${Math.round(q.h * PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`).join("")}</xdr:wsDr>`;
+  const barisX = Array.from({ length: b }, (_, i) => i + 1).map((q) => `<row r="${q}"${tinggi[q] ? ` ht="${tinggi[q]}" customHeight="1"` : ""}>${Object.keys(sel[q] || {}).map(Number).sort((a, z) => a - z).map((k) => { const { v, g, f } = sel[q][k], a = `r="${huruf(k)}${q}" s="${g}"`, fx = f ? `<f>${x(f)}</f>` : ""; return typeof v === "number" ? `<c ${a}>${fx}<v>${v}</v></c>` : v === "" || v == null ? `<c ${a}/>` : `<c ${a} t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`; }).join("")}</row>`).join("");
+  const lembar = `${XML}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${huruf(akhir)}${b}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${K.map((k, i) => `<col min="${i + 1}" max="${i + 1}" width="${k[1].toFixed(2)}" customWidth="1"/>`).join("")}</cols><sheetData>${barisX}</sheetData><mergeCells count="${gab.length}">${gab.map((g) => `<mergeCell ref="${g}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.3937" right="0.3937" top="0.315" bottom="0.315" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/>${gbr.length ? '<drawing r:id="rId1"/>' : ""}</worksheet>`;
+  const SS = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+  const zip = await buatZip([
+    F("[Content_Types].xml", `${XML}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="${SS}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${SS}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${SS}.styles+xml"/>${gbr.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ""}</Types>`),
+    F("_rels/.rels", rels([["rId1", "officeDocument", "xl/workbook.xml"]])),
+    F("xl/workbook.xml", `${XML}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets><sheet name="${nama}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">${nama}!$A$1:$${huruf(akhir)}$${b}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`),
+    F("xl/_rels/workbook.xml.rels", rels([["rId1", "worksheet", "worksheets/sheet1.xml"], ["rId2", "styles", "styles.xml"]])), F("xl/styles.xml", gaya()), F("xl/worksheets/sheet1.xml", lembar),
+    ...(gbr.length ? [F("xl/worksheets/_rels/sheet1.xml.rels", rels([["rId1", "drawing", "../drawings/drawing1.xml"]])), F("xl/drawings/drawing1.xml", lukis), F("xl/drawings/_rels/drawing1.xml.rels", rels(gbr.map((_, i) => [`rId${i + 1}`, "image", `../media/gambar${i + 1}.png`]))), ...gbr.map((q, i) => F(`xl/media/gambar${i + 1}.png`, q.g.b))] : []),
+  ]);
+  return new Blob([zip], { type: `${SS}.sheet` });
+  };
+  return { sel, tinggi, gab, set, lebarG, barisTeks, kop, gambar, berkas };
+}
 export async function fakturXlsx(d) {
   const { lines, extra, pays, sisa, bank, noInvoice } = d, bayar = pays.length > 0, asuransi = lines.some((l) => d.premiOf(l) > 0), n = lines.length;
-  const [logo, stempel] = await Promise.all([gambarPng("/logo.png", 320), gambarPng(d.stempel, 1000)]), { s, xml: gaya } = gayaXlsx();
+  const [logo, stempel] = await Promise.all([gambarPng("/logo.png", 320), gambarPng(d.stempel, 1000)]);
   const data = lines.map((l) => { const u = d.urai(l.ket), nm = namaKhusus(l), kosong = !String(l.ket || "").trim(); return { po: poBaris(l) || "-", nopol: u.nopol || "-", unit: [nm, kosong ? (nm ? "" : l.nama || POLOS) : teks(u.unit).join(" ")].filter(Boolean).join(", "), rangka: teks(u.noRangka).join(" ") || "-", rute: u.asal || u.tujuan ? `${u.asal || "-"} - ${u.tujuan || "-"}` : "-", l }; });
   // kolom: 1 data = 1 kolom, lebar mengikuti isi (dibatasi, sisanya turun baris)
   const pj = (a, min, maks) => Math.max(min, Math.min(maks, Math.max(...a.map((v) => String(v).length)) * 1.1 + 1.5));
   const K = [["No", 5], ["No. PO", pj(data.map((q) => q.po), 12, 24)], ["No. Polisi", pj(data.map((q) => q.nopol), 11, 14)], ["Unit / Kendaraan", pj(data.map((q) => q.unit), 16, 21)], ["No. Rangka", pj(data.map((q) => q.rangka), 13, 21)], ["Rute", pj(data.map((q) => q.rute), 18, 20)], ["Qty", 5], ["Harga Satuan", 14], ...(asuransi ? [["Nilai Pertanggungan", 14], ["Premi Asuransi", 12]] : []), ["Jumlah", 17]];
   const akhir = K.length - 1, C = (nm) => K.findIndex((k) => k[0] === nm), cQ = C("Qty"), cH = C("Harga Satuan"), cN = C("Nilai Pertanggungan"), cP = C("Premi Asuransi"), KN = 5;   // blok kanan mulai kolom Rute
-  const sel = {}, tinggi = {}, gab = [];
-  const set = (b, k, v, g, f) => { (sel[b] = sel[b] || {})[k] = { v, g: s(g), f }; };
-  const lebarG = (b, k1, k2, v, g, f) => { for (let k = k1; k <= k2; k++) set(b, k, k === k1 ? v : "", g, k === k1 ? f : ""); if (k2 > k1) gab.push(`${huruf(k1)}${b}:${huruf(k2)}${b}`); };
-  const barisTeks = (v, w) => Math.max(1, Math.ceil((String(v).length * 1.12 + 1) / w));
-  // header
-  lebarG(1, 1, KN - 1, DOC_BRAND.name, { b: 1, sz: 16, c: NAVY, ind: 6 }); lebarG(2, 1, KN - 1, DOC_BRAND.tagline, { b: 1, sz: 11, c: TEAL, ind: 6 });
-  lebarG(1, KN, akhir, "FAKTUR / INVOICE", { b: 1, sz: 18, c: NAVY }); [DOC_BRAND.address, `Telp: ${DOC_BRAND.phone}`, `NPWP: ${DOC_BRAND.npwp}`].forEach((t, i) => lebarG(2 + i, KN, akhir, t, { sz: 9.5, c: ABU }));
-  tinggi[1] = 27; tinggi[2] = tinggi[3] = tinggi[4] = 15; tinggi[5] = 6; for (let k = 0; k <= akhir; k++) set(5, k, "", { bawah: ["medium", TEAL] }); tinggi[6] = 9;
-  lebarG(7, 0, KN - 1, "DITAGIHKAN KEPADA", { b: 1, sz: 9, c: TEAL });
-  for (let b = 8; b <= 10; b++) for (let k = 0; k < KN; k++) set(b, k, b === 8 && !k ? extra.customer_nama || "-" : "", { b: 1, sz: 14, c: NAVY, w: 1, v: "top" }); gab.push(`A8:${huruf(KN - 1)}10`);
-  const poA = poHeader(d.noPo, lines) || "-", lKanan = K.slice(KN + 1).reduce((a, k) => a + k[1], 0);
-  [["Faktur #", noInvoice], ["Tanggal", seri(d.tanggal) ?? "-", "tgl"], ["Jatuh Tempo", seri(extra.jatuhTempo) ?? "-", "tgl"], ["No. PO Customer", poA]].forEach(([k, v, nf], i) => {
-    const g = i < 3 ? { bawah: ["thin", "E3E8EF"] } : {}; set(7 + i, KN, k, { c: ABU, ...g }); lebarG(7 + i, KN + 1, akhir, v, { b: 1, j: "right", w: 1, n: nf, ...g }); tinggi[7 + i] = 17 * (i === 3 ? barisTeks(v, lKanan) : 1); });
+  const x1 = kitExcel(K, KN), { sel, tinggi, gab, set, lebarG, barisTeks } = x1;
+  x1.kop("FAKTUR / INVOICE", "DITAGIHKAN KEPADA", extra.customer_nama, [["Faktur #", noInvoice], ["Tanggal", seri(d.tanggal) ?? "-", "tgl"], ["Jatuh Tempo", seri(extra.jatuhTempo) ?? "-", "tgl"], ["No. PO Customer", poHeader(d.noPo, lines) || "-"]]);
   tinggi[11] = 9;
   // tabel item
   let b = 12; const thS = (j) => ({ b: 1, c: "FFFFFF", isi: NAVY, j, w: 1 }), rata = (k) => (k === 0 || k === cQ ? "center" : k > cQ ? "right" : "left");
@@ -192,20 +238,54 @@ export async function fakturXlsx(d) {
   tinggi[t0 + 2] = LT - 20; b = t0 + 2;   // stempel menempati baris t0+1 dan t0+2, nama di bawahnya
   [["PT. Alyssa Auto Logistik", { b: 1 }], ...(extra.ttdNama ? [[`( ${extra.ttdNama} )`, { b: 1 }]] : []), ...(extra.ttdJabatan ? [[extra.ttdJabatan, { sz: 9.5, c: ABU }]] : [])].forEach(([t, g]) => { b++; lebarG(b, TK, akhir, t, { j: "center", ...g }); tinggi[b] = 16; });
   b++; tinggi[b] = 8; b++; tinggi[b] = 15; const gf = { sz: 8.5, c: ABU, atas: ["thin", GARIS] }; lebarG(b, 0, 2, noInvoice, gf); lebarG(b, 3, 5, DOC_BRAND.tagline, { ...gf, j: "center" }); lebarG(b, 6, akhir, "PT Alyssa Auto Logistik", { ...gf, j: "right" });
-  // gambar
-  const px = (w) => w * 7 + 5, gbr = [];                                                      // lebar kolom Excel -> piksel
-  if (logo) { const [w, h] = muat(logo, 74, 74); gbr.push({ g: logo, k: 0, dx: 6, b: 1, dy: 2, w, h, alt: "Logo" }); }
-  if (stempel) { const lb = K.slice(TK).reduce((a, k) => a + px(k[1]), 0), [w, h] = muat(stempel, 230, (LT - 6) / 0.75); let x0 = (lb - w) / 2, k = TK; while (x0 > px(K[k][1])) { x0 -= px(K[k][1]); k++; } gbr.push({ g: stempel, k, dx: x0, b: t0 + 1, dy: 4, w, h, alt: "Stempel dan tanda tangan" }); }
-  const PX = 9525, lukis = `${XML}<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="${A}">${gbr.map((q, i) => `<xdr:oneCellAnchor><xdr:from><xdr:col>${q.k}</xdr:col><xdr:colOff>${Math.round(q.dx * PX)}</xdr:colOff><xdr:row>${q.b - 1}</xdr:row><xdr:rowOff>${q.dy * PX}</xdr:rowOff></xdr:from><xdr:ext cx="${Math.round(q.w * PX)}" cy="${Math.round(q.h * PX)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="Gambar ${i + 1}" descr="${q.alt}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${REL}" r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(q.w * PX)}" cy="${Math.round(q.h * PX)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`).join("")}</xdr:wsDr>`;
-  const barisX = Array.from({ length: b }, (_, i) => i + 1).map((q) => `<row r="${q}"${tinggi[q] ? ` ht="${tinggi[q]}" customHeight="1"` : ""}>${Object.keys(sel[q] || {}).map(Number).sort((a, z) => a - z).map((k) => { const { v, g, f } = sel[q][k], a = `r="${huruf(k)}${q}" s="${g}"`, fx = f ? `<f>${x(f)}</f>` : ""; return typeof v === "number" ? `<c ${a}>${fx}<v>${v}</v></c>` : v === "" || v == null ? `<c ${a}/>` : `<c ${a} t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`; }).join("")}</row>`).join("");
-  const lembar = `${XML}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${kA}${b}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${K.map((k, i) => `<col min="${i + 1}" max="${i + 1}" width="${k[1].toFixed(2)}" customWidth="1"/>`).join("")}</cols><sheetData>${barisX}</sheetData><mergeCells count="${gab.length}">${gab.map((g) => `<mergeCell ref="${g}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.3937" right="0.3937" top="0.315" bottom="0.315" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/>${gbr.length ? '<drawing r:id="rId1"/>' : ""}</worksheet>`;
-  const SS = "application/vnd.openxmlformats-officedocument.spreadsheetml";
-  const zip = await buatZip([
-    F("[Content_Types].xml", `${XML}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="${SS}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${SS}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${SS}.styles+xml"/>${gbr.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ""}</Types>`),
-    F("_rels/.rels", rels([["rId1", "officeDocument", "xl/workbook.xml"]])),
-    F("xl/workbook.xml", `${XML}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets><sheet name="Faktur" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">Faktur!$A$1:$${kA}$${b}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`),
-    F("xl/_rels/workbook.xml.rels", rels([["rId1", "worksheet", "worksheets/sheet1.xml"], ["rId2", "styles", "styles.xml"]])), F("xl/styles.xml", gaya()), F("xl/worksheets/sheet1.xml", lembar),
-    ...(gbr.length ? [F("xl/worksheets/_rels/sheet1.xml.rels", rels([["rId1", "drawing", "../drawings/drawing1.xml"]])), F("xl/drawings/drawing1.xml", lukis), F("xl/drawings/_rels/drawing1.xml.rels", rels(gbr.map((_, i) => [`rId${i + 1}`, "image", `../media/gambar${i + 1}.png`]))), ...gbr.map((q, i) => F(`xl/media/gambar${i + 1}.png`, q.g.b))] : []),
-  ]);
-  return new Blob([zip], { type: `${SS}.sheet` });
+  x1.gambar(logo, stempel, t0, TK, LT);
+  return x1.berkas("Faktur", b);
+}
+
+/* ───────────────────────── KWITANSI ───────────────────────── */
+const persen = (n) => (n * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+/* Baris rincian pembayaran: [judul, nominal, tanda, tebal]. Sama dengan kwitansiHtml.js. */
+const barisRinci = ({ rinci: q, tt }) => [["Jasa pengiriman (DPP)", q.kJasa, 1], ...(tt.ppn > 0 ? [["PPN Logistik (1,1%)", q.kPpn, 1]] : []), ...(tt.pph > 0 ? [["Potongan PPh 23 (2%)", q.kPph, -1]] : []),
+  ...(q.kPremi > 0 ? [["Subtotal jasa (dasar faktur pajak)", q.kJasa + q.kPpn - q.kPph, 0], ["Premi asuransi (tanpa PPN, di luar faktur pajak)", q.kPremi, 1]] : []), ...(q.kLebih > 0 ? [["Kelebihan pembayaran", q.kLebih, 1]] : [])];
+const metaKwitansi = (d, t) => [["Kwitansi #", d.kwNo], ["Tanggal", t(d.pay.tanggal) ?? "-", "tgl"], ["Faktur #", d.noInv], ["No. PO Customer", d.poPel || "-"]];
+const isianKwitansi = (d) => [["Uang sejumlah", terbilangRupiah(d.amount)], ["Untuk pembayaran", d.untuk], ["Metode pembayaran", d.pay.metode || "-"], ...(d.keterangan ? [["Keterangan", d.keterangan]] : [])];
+const BUKTI = "Kwitansi ini merupakan bukti penerimaan pembayaran atas faktur tersebut di atas.", perluMeterai = (d) => d.amount > 5000000 && !d.stempel && !d.opt.polos;   // polos = tanpa stempel dan tanpa tanda meterai
+
+export async function kwitansiDocx(d) {
+  const [logo, garis, stempel] = await Promise.all([gambarPng("/logo.png", 320), garisGradasi(), gambarPng(d.stempel, 1000)]), k = kitWord(), { r, p, sel, brs, tabel, jarak } = k, rp = (v) => `Rp ${uang(v)}`;
+  const isian = tabel([2600, LEBAR - 2600], isianKwitansi(d).map(([a, v], i) => { const t = { ...(i ? {} : { top: ["single", 10, NAVY] }), bottom: ["dashed", 4, GARIS] }; return brs(sel(2600, p(r(a, { sz: 10, c: ABU }), { lh: 14, sb: 6, sa: 6 }), { tepi: t }) + sel(LEBAR - 2600, p(r(v, { b: 1, sz: 10, i: !i }), { lh: 14, sb: 6, sa: 6 }), { tepi: t })); }).join(""));
+  const jumlah = tabel([LEBAR / 2, LEBAR / 2], brs(sel(LEBAR / 2, p(r("Jumlah Diterima", { b: 1, sz: 11, c: "FFFFFF" }), { lh: 26, sb: 6, sa: 6 }), { isi: NAVY, v: "center", mar: [0, 200, 0, 0] }) + sel(LEBAR / 2, p(r(rp(d.amount), { b: 1, sz: 17, c: "FFFFFF" }), { lh: 26, sb: 6, sa: 6, j: "right" }), { isi: NAVY, v: "center", mar: [0, 0, 0, 200] })));
+  const SP = 400, WB = (LEBAR - SP) / 2, tab = [["right", WB]], jd = (t) => p(r(t, { b: 1, sz: 10, c: NAVY }), { lh: 15, sa: 2, lanjut: true }), rw = (a, v, b, o = {}) => p(r(`${a}\t`, { sz: 9.5, c: b ? NAVY : ABU, b }) + r(v, { sz: 9.5, b: 1, c: b ? NAVY : TINTA }), { tab, lh: 16, lanjut: true, ...o });
+  const kiri = !d.rinci ? p("") : jd(`Rincian pembayaran ini${d.rinci.pecahan ? ` (${persen(d.rinci.rt)}% dari total tagihan)` : ""}`) + barisRinci(d).map(([a, v, t], i) => (a.length > 40 ? p(r(a, { sz: 8.5, c: ABU }), { lh: 12, lanjut: true }) + rw("", rp(v)) : rw(a, `${t < 0 ? "- " : ""}${rp(v)}`, !t, i ? (t ? {} : { atas: [4, GARIS, 2] }) : { atas: [10, NAVY, 3] }))).join("") + rw("Jumlah diterima", rp(d.amount), 1, { atas: [4, GARIS, 2], sb: 2 });
+  const wr = d.sisa > 0 ? MERAH : HIJAU, kanan = jd("Posisi tagihan") + rw("Total Tagihan Faktur", rp(d.total), 0, { atas: [10, NAVY, 3] }) + rw("Total Diterima (sampai kwitansi ini)", rp(d.cum)) + p(r(`${d.sisa < 0 ? "Kelebihan Bayar" : "Sisa Tagihan"}\t${rp(Math.abs(d.sisa))}`, { b: 1, sz: 11, c: wr }), { tab, lh: 17, sb: 2, atas: [4, GARIS, 2] });
+  const dua = tabel([WB, SP, WB], brs(sel(WB, kiri) + sel(SP, p("")) + sel(WB, kanan)));
+  const TD = 3900, KR = LEBAR - TD, WS = d.sisa <= 0 ? 1100 : 2700, kotak = ["single", 10, wr], tepiS = { top: kotak, left: kotak, bottom: kotak, right: kotak }, gm = ["dashed", 6, "7F8A9A"];
+  const status = tabel([WS], brs(sel(WS, p(r(d.sisa <= 0 ? "LUNAS" : "PEMBAYARAN SEBAGIAN", { b: 1, sz: 9, c: wr }), { lh: 13, sb: 2, sa: 2, j: "center" }), { tepi: tepiS })));
+  const meterai = perluMeterai(d) ? jarak(10) + tabel([1900], brs(sel(1900, p(r("Meterai Rp10.000", { b: 1, sz: 8, c: ABU }), { lh: 12, sb: 16, j: "center" }) + p(r("(nominal di atas Rp5 juta)", { sz: 7.5, c: ABU }), { lh: 12, sa: 16, j: "center" }), { tepi: { top: gm, left: gm, bottom: gm, right: gm } }))) : "";
+  const bawah = tabel([KR, TD], brs(sel(KR, p(r(BUKTI, { sz: 9, c: ABU }), { lh: 13, sa: 6 }) + status + meterai + p("", { lh: 1 }), { mar: [0, 0, 0, 300] }) + sel(TD, k.ttd(d.meta, stempel, 84))));
+  return k.berkas(k.kop("KWITANSI", logo, garis, 0) + k.identitas("TELAH TERIMA DARI", d.customer, metaKwitansi(d, tgl), 0) + jarak(12) + isian + jarak(12) + jumlah + jarak(12) + dua + jarak(20) + bawah + p("", { lh: 1 }), d.kwNo);
+}
+
+export async function kwitansiXlsx(d) {
+  const [logo, stempel] = await Promise.all([gambarPng("/logo.png", 320), gambarPng(d.stempel, 1000)]);
+  const K = [["", 26], ["", 21], ["", 5], ["", 30], ["", 27]], KN = 3, x1 = kitExcel(K, KN, { kolNama: 0, ind: 9 }), { tinggi, gab, set, lebarG } = x1;
+  x1.kop("KWITANSI", "TELAH TERIMA DARI", d.customer, metaKwitansi(d, seri)); let b = 11;
+  isianKwitansi(d).forEach(([a, v], i) => { b++; const g = { atas: i ? undefined : ["medium", NAVY], bawah: ["hair", "7F8A9A"], v: "center", w: 1 }; set(b, 0, a, { ...g, c: ABU }); lebarG(b, 1, 4, v, { ...g, b: 1, i: !i }); tinggi[b] = 8 + 14 * Math.max(1, Math.ceil((String(v).length * 1.12) / 78)); });
+  b++; tinggi[b] = 10; b++; tinggi[b] = 32; const bj = b, gj = { b: 1, c: "FFFFFF", isi: NAVY }; lebarG(b, 0, 2, "  Jumlah Diterima", { ...gj, sz: 12 }); set(b, 3, "", gj); set(b, 4, d.amount, { ...gj, sz: 16, j: "right", n: "rp" }); b++; tinggi[b] = 10;
+  const r0 = b + 1, jd = { b: 1, sz: 11, c: NAVY, bawah: ["medium", NAVY] }, ab = { c: ABU, w: 1 }, tb = { b: 1, c: NAVY, atas: ["thin", GARIS] }, nl = { b: 1, j: "right", n: "rp" }; let bl = r0, br = r0;
+  if (d.rinci) {   // rincian = pembagian proporsional dari aplikasi; subtotal dan jumlahnya rumus
+    lebarG(bl, 0, 1, `Rincian pembayaran ini${d.rinci.pecahan ? ` (${persen(d.rinci.rt)}% dari total tagihan)` : ""}`, jd); const plus = [];
+    barisRinci(d).forEach(([a, v, t]) => { bl++; const f = t ? "" : plus.join("").replace(/^\+/, ""); set(bl, 0, a, t ? ab : tb); set(bl, 1, v, { ...nl, n: t < 0 ? "rpm" : "rp", ...(t ? {} : tb) }, f); if (t) plus.push(`${t < 0 ? "-" : "+"}B${bl}`); tinggi[bl] = a.length > 28 ? 30 : 18; });
+    bl++; set(bl, 0, "Jumlah diterima", tb); set(bl, 1, d.amount, { ...nl, ...tb }, plus.join("").replace(/^\+/, "")); tinggi[bl] = 18;
+  }
+  lebarG(br, 3, 4, "Posisi tagihan", jd); tinggi[r0] = 20; const kn = (a, v, f, g = {}) => { br++; set(br, 3, a, { ...ab, ...g }); set(br, 4, v, { ...nl, ...g }, f); tinggi[br] = Math.max(tinggi[br] || 0, 18); return `E${br}`; };
+  const cT = kn("Total Tagihan Faktur", d.total), cS = kn("Diterima sebelum kwitansi ini", d.cum - d.amount), cC = kn("Total Diterima", d.cum, `${cS}+E${bj}`), wr = d.sisa > 0 ? MERAH : HIJAU;
+  kn(d.sisa < 0 ? "Kelebihan Bayar" : "Sisa Tagihan", Math.abs(d.sisa), d.sisa < 0 ? `${cC}-${cT}` : `${cT}-${cC}`, { b: 1, sz: 12, c: wr, atas: ["thin", GARIS] }); tinggi[br] = Math.max(tinggi[br], 21);
+  b = Math.max(bl, br) + 1; tinggi[b] = 14; const t0 = b + 1, LT = 84;
+  for (let q = t0; q <= t0 + 1; q++) for (let k = 0; k <= 1; k++) set(q, k, q === t0 && !k ? BUKTI : "", { sz: 9, c: ABU, w: 1, v: "top" }); gab.push(`A${t0}:B${t0 + 1}`); tinggi[t0] = tinggi[t0 + 1] = 17;
+  lebarG(t0, KN, 4, "Hormat Kami,", { j: "center" }); tinggi[t0 + 2] = LT - 20; b = t0 + 2;
+  const teksM = perluMeterai(d) ? "\nTempat meterai Rp10.000 (nominal di atas Rp5 juta)" : ""; set(b, 0, (d.sisa <= 0 ? "Status: LUNAS" : "Status: PEMBAYARAN SEBAGIAN") + teksM, { b: 1, c: wr, w: 1, v: "top" }); set(b, 1, "", { w: 1 }); gab.push(`A${b}:B${b}`);
+  [["PT. Alyssa Auto Logistik", { b: 1 }], ...(d.meta.ttdNama ? [[`( ${d.meta.ttdNama} )`, { b: 1 }]] : []), ...(d.meta.ttdJabatan ? [[d.meta.ttdJabatan, { sz: 9.5, c: ABU }]] : [])].forEach(([t, g]) => { b++; lebarG(b, KN, 4, t, { j: "center", ...g }); tinggi[b] = 16; });
+  b++; tinggi[b] = 8; b++; tinggi[b] = 15; const gf = { sz: 8.5, c: ABU, atas: ["thin", GARIS] }; set(b, 0, d.kwNo, gf); lebarG(b, 1, 3, DOC_BRAND.tagline, { ...gf, j: "center" }); set(b, 4, "PT Alyssa Auto Logistik", { ...gf, j: "right" });
+  x1.gambar(logo, stempel, t0, KN, LT); return x1.berkas("Kwitansi", b);
 }
