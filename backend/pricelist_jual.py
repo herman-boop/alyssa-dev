@@ -52,7 +52,7 @@ def rows_from_invoices(invoices, limit=5000):
             out.append({"doc_id": d.get("id"), "no_invoice": no, "customer": d.get("customer") or meta.get("customer_nama") or "",
                         "tanggal": tgl, "asal": asal, "tujuan": tuj,
                         "rute": f"{asal} → {tuj}" if asal and tuj else (asal or tuj or "-"),
-                        "vehicle_type": veh or str(l.get("nama") or ""), "harga": harga,
+                        "vehicle_type": veh or str(l.get("nama") or ""), "harga": harga, "moda": _plain(l.get("moda")),
                         "qty": int(l.get("qty") or 1)})
     out.sort(key=lambda r: r["tanggal"], reverse=True)
     return out[:limit]

@@ -70,3 +70,10 @@ def test_baris_biaya_tambahan_bukan_harga_unit():
     rows = pj.rows_from_invoices(inv)
     assert [r["harga"] for r in rows] == [35500000]
     assert rows[0]["asal"] == "JAKARTA" and rows[0]["tujuan"] == "KALIMANTAN TENGAH"
+
+
+def test_jenis_pengiriman_ikut_ke_daftar_harga():
+    inv = [{"id": "a", "no_dokumen": "INV06", "customer": "PT RUNA PERSADA", "created_at": "2026-12-29T00:00:00Z", "meta": {},
+            "lines": [{"ket": "SIDE DUMP SDT0852611001 (BALARAJA–MUSI BANYUASIN)", "qty": 1, "harga": 17000000, "moda": " Self Drive "},
+                      {"ket": "SIDE DUMP SDT0852611002 (BALARAJA–MUSI BANYUASIN)", "qty": 1, "harga": 17000000}]}]   # invoice lama tanpa isian
+    assert [r["moda"] for r in pj.rows_from_invoices(inv)] == ["Self Drive", ""]

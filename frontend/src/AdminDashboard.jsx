@@ -39,7 +39,7 @@ import LabaRugiPage from "@/LabaRugiPage";
 import KompensasiPage from "@/KompensasiPage";
 import MobileVendorPayment from "@/MobileVendorPayment";
 import PermintaanHargaPage from "@/PermintaanHargaPage";
-import { htmlKePng, bagikanPng, printPenawaran, simpanPenawaranGambar } from "./PenawaranCetak";
+import { htmlKePng, bagikanPng, METODE_LIST, printPenawaran, simpanPenawaranGambar } from "./PenawaranCetak";
 import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager, HistKosong, HistMemuat } from "./HistoriUi";
 import { Activity, AlertTriangle, Anchor, ArrowLeftRight, ArrowRight, Award, BookOpen, Building2, Calculator, Car, Check, ChevronDown, ChevronUp, CircleUser, ClipboardCopy, ClipboardList, Clock, Contact, Copy, CopyCheck, Diff, Download, FileChartColumn, FileText, Files, Flag, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Link2, ListChecks, LogOut, Mail, MapPin, MessageCircle, Moon, Package, Paperclip, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RefreshCw, RotateCw, Route, ScanLine, ScanSearch, Search, Send, Settings, ShieldCheck, Ship, SlidersHorizontal, Stamp, Sun, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet, X } from "lucide-react";
@@ -4133,6 +4133,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     checked: (u.status_invoice || "Belum Ditagih") === "Belum Ditagih",
     harga: "",
     po: (u.customer_po_number || "").toString(),  // No. PO Customer per unit (opsional)
+    moda: "",                                      // Jenis pengiriman: tampil di faktur dan Daftar Harga
     ins: "",                                       // Nilai pertanggungan asuransi per unit (opsional)
     tambah: "",                                    // Biaya tambahan per unit (mis. Self Loader), ikut penawaran; masuk total & pembukuan
     tambahNama: "Self Loader",
@@ -4205,7 +4206,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     .map((r, i) => ({ r, u: orderUnits[i] }))
     .filter(({ r }) => r.checked && hargaNum(r.harga) > 0)
     .flatMap(({ r, u }) => {
-      const utama = { nama: isCargo ? "Jasa Pengiriman Cargo" : "Jasa Pengiriman", ket: unitKet(u), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null,
+      const utama = { nama: isCargo ? "Jasa Pengiriman Cargo" : "Jasa Pengiriman", ket: unitKet(u), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null, ...((r.moda || "").trim() ? { moda: r.moda.trim() } : {}),
         ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) };
       if (tambahRow(r) <= 0) return [utama];
       const nm = String(r.tambahNama || "").trim() || "Biaya Tambahan";
@@ -4263,6 +4264,13 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
             {order.asal_kota || "—"} &rarr; {order.tujuan_kota || "—"} · <strong>{orderUnits.length} unit</strong> di PO ini
           </div>
           <div style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 700, marginBottom: 8 }}>Unit yang Ditagih &amp; Harga (per unit)</div>
+          <ModaDatalist />
+          {rows.length > 1 && (
+          <label style={{ display: "block", marginBottom: 10 }}>
+            <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Pengiriman untuk semua unit</span>
+            <input type="text" className="adm-input" list="inv-moda-dl" maxLength={60} value={modaSama(rows.map((r) => r.moda))} onChange={(e) => { const v = e.target.value; setRows((rs) => rs.map((r) => ({ ...r, moda: v }))); }} placeholder="Pengiriman: Self Drive, Kapal Laut, atau ketik sendiri" data-testid="adm-invu-moda-semua" />
+          </label>
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
             {rows.map((r, i) => {
               const u = orderUnits[i];
@@ -4286,6 +4294,9 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
                     <input inputMode="numeric" value={r.harga ? hargaNum(r.harga).toLocaleString("id-ID") : ""} placeholder="0"
                       onChange={(e) => setRow(i, { harga: e.target.value, checked: hargaNum(e.target.value) > 0 ? true : r.checked })} data-testid={`adm-invu-harga-${i}`} />
                   </div>
+                  <input type="text" className="adm-input" list="inv-moda-dl" maxLength={60} style={{ flexBasis: "100%", fontSize: 12, padding: "7px 9px" }}
+                    value={r.moda} onChange={(e) => setRow(i, { moda: e.target.value })}
+                    placeholder="Pengiriman: Self Drive, Kapal Laut, atau ketik sendiri" data-testid={`adm-invu-moda-${i}`} />
                   <input type="text" className="adm-input" style={{ flexBasis: "100%", fontSize: 12, padding: "7px 9px" }}
                     value={r.po} onChange={(e) => setRow(i, { po: e.target.value })}
                     placeholder="No. PO Customer (opsional) — kosongkan jika tanpa PO" data-testid={`adm-invu-po-${i}`} />
@@ -4314,7 +4325,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
           </div>
           <div style={{ fontSize: 10.5, color: "var(--text-mute)", marginTop: -8, marginBottom: 16 }}>
             ➕ <b>Biaya tambahan</b> (mis. Self Loader, sesuai penawaran) jadi baris tersendiri di bawah unitnya, ikut dihitung di subtotal, pajak, dan total, jadi otomatis masuk pembukuan. Kosongkan kalau tidak ada.<br />
-            💡 Isi <b>No. PO Customer</b> kalau transaksi pakai PO — otomatis muncul di invoice sebagai pengganti "Jasa Pengiriman". Kosongkan kalau tanpa PO. Tak perlu pilih Retail/Corporate.
+            <b>Pengiriman</b> tercetak di faktur dan ikut ke Daftar Harga. Isi <b>No. PO Customer</b> kalau transaksi pakai PO; kosongkan kalau tanpa PO.
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: -6, marginBottom: 16, flexWrap: "wrap" }}>
             <span style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 700 }}>🛡️ Rate asuransi (%)</span>
@@ -6570,6 +6581,11 @@ function InvoiceEditModal({ rec, headers, onClose, onSaved, onPrint }) {
           </div>
 
           <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: ".4px", marginBottom: 6 }}>Unit di invoice</div>
+          <ModaDatalist />
+          <label style={{ display: "block", marginBottom: 10 }}>
+            <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Pengiriman untuk semua unit</span>
+            <input type="text" className="adm-input" list="inv-moda-dl" maxLength={60} value={modaSama(lines.filter((l) => !l.tambahan).map((l) => l.moda))} onChange={(e) => { const v = e.target.value; setLines((ls) => ls.map((l) => (l.tambahan ? l : { ...l, moda: v }))); }} placeholder="Pengiriman: Self Drive, Kapal Laut, atau ketik sendiri" data-testid="invedit-moda-semua" />
+          </label>
           {lines.map((l, i) => {
             const f = (editIdx === i && draft) ? draft : parseKet(l.ket);
             return (
@@ -6660,6 +6676,10 @@ function ketRapi(ket) {
   const rk = String(m[3] || "").trim();
   return `${m[1].trim()}${rk ? ` | ${rk}` : ""} (${m[2].trim()})`;
 }
+/* Pilihan jenis pengiriman untuk isian "Pengiriman" di invoice (boleh ketik sendiri). */
+const ModaDatalist = () => <datalist id="inv-moda-dl">{METODE_LIST.filter((m) => m !== "Lainnya").map((m) => <option key={m} value={m} />)}</datalist>;
+const modaSama = (xs) => (xs.length && xs.every((v) => (v || "") === (xs[0] || "")) ? xs[0] || "" : "");   // isi yang sama di semua unit, atau kosong kalau berbeda
+
 function FakturTplBar({ bank, setBank, onPreview, onImage, busy, disabled }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 16px", borderTop: "1px solid var(--border, #30363d)" }} data-testid="faktur-tplbar">
@@ -7386,6 +7406,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
     order_id: c.order_id, customer_nama: c.customer_nama,
     asal_kota: c.asal_kota, tujuan_kota: c.tujuan_kota, unit: c.unit, harga: "",
     po: (c.unit?.customer_po_number || "").toString(),  // No. PO Customer per unit (opsional)
+    moda: "",                                           // Jenis pengiriman: tampil di faktur dan Daftar Harga
     ins: "",                                            // Nilai pertanggungan asuransi per unit (opsional)
   })));
   const [insRate, setInsRate] = useState("0.15");       // rate asuransi (%), sama untuk semua unit
@@ -7467,7 +7488,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
   };
   const buildGab = () => {
     const lines = rows.filter((r) => hargaNum(r.harga) > 0)
-      .map((r) => ({ nama: "Jasa Pengiriman", ket: unitKet(r), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null,
+      .map((r) => ({ nama: "Jasa Pengiriman", ket: unitKet(r), qty: 1, harga: hargaNum(r.harga), customer_po_number: (r.po || "").trim() || null, ...((r.moda || "").trim() ? { moda: r.moda.trim() } : {}),
         ...(hargaNum(r.ins) > 0 ? { ins_nilai: hargaNum(r.ins) } : {}) }));
     const orderIds = Array.from(new Set(rows.map((r) => r.order_id).filter(Boolean)));
     const cust = billTo.trim() || (customers.length === 1 ? customers[0] : `${customers.length} customer`);
@@ -7522,6 +7543,13 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
             <span style={{ display: "block", fontSize: 10.5, color: "var(--text-mute)", marginTop: 5 }}>Nama ini yang tercetak di "Ditagihkan Kepada". Otomatis terisi dari PO — ubah kalau perlu.</span>
           </div>
           <div style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 700, marginBottom: 8 }}>Unit yang Ditagih &amp; Harga (per unit)</div>
+          <ModaDatalist />
+          {rows.length > 1 && (
+          <label style={{ display: "block", marginBottom: 10 }}>
+            <span style={{ display: "block", fontSize: 12, color: "var(--text-3)", marginBottom: 5, fontWeight: 700 }}>Pengiriman untuk semua unit</span>
+            <input type="text" className="adm-input" list="inv-moda-dl" maxLength={60} value={modaSama(rows.map((r) => r.moda))} onChange={(e) => { const v = e.target.value; setRows((rs) => rs.map((r) => ({ ...r, moda: v }))); }} placeholder="Pengiriman: Self Drive, Kapal Laut, atau ketik sendiri" data-testid="adm-invgab-moda-semua" />
+          </label>
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
             {rows.map((r, i) => {
               const u = r.unit || {};
@@ -7538,6 +7566,9 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
                     <input inputMode="numeric" value={r.harga ? hargaNum(r.harga).toLocaleString("id-ID") : ""} placeholder="0"
                       onChange={(e) => setRow(i, { harga: e.target.value })} data-testid={`adm-invgab-harga-${i}`} />
                   </div>
+                  <input type="text" className="adm-input" list="inv-moda-dl" maxLength={60} style={{ flexBasis: "100%", fontSize: 12, padding: "7px 9px" }}
+                    value={r.moda} onChange={(e) => setRow(i, { moda: e.target.value })}
+                    placeholder="Pengiriman: Self Drive, Kapal Laut, atau ketik sendiri" data-testid={`adm-invgab-moda-${i}`} />
                   <input type="text" className="adm-input" style={{ flexBasis: "100%", fontSize: 12, padding: "7px 9px" }}
                     value={r.po} onChange={(e) => setRow(i, { po: e.target.value })}
                     placeholder="No. PO Customer (opsional) — kosongkan jika tanpa PO" data-testid={`adm-invgab-po-${i}`} />
@@ -7553,7 +7584,7 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
             })}
           </div>
           <div style={{ fontSize: 10.5, color: "var(--text-mute)", marginTop: -8, marginBottom: 16 }}>
-            💡 Isi <b>No. PO Customer</b> per unit kalau pakai PO — otomatis muncul di invoice. Kosongkan kalau tanpa PO.
+            <b>Pengiriman</b> tercetak di faktur dan ikut ke Daftar Harga. Isi <b>No. PO Customer</b> per unit kalau pakai PO; kosongkan kalau tanpa PO.
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: -6, marginBottom: 16, flexWrap: "wrap" }}>
             <span style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 700 }}>🛡️ Rate asuransi (%)</span>

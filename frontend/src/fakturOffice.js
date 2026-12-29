@@ -1,7 +1,7 @@
 /* FAKTUR / INVOICE dan KWITANSI untuk Microsoft 365: Word (.docx) dan Excel (.xlsx) sungguhan, bisa diedit. Tanpa pustaka tambahan.
    Memakai data hitungan yang sama dengan cetak / PDF (lihat fakturHtml.js), A4 portrait, 1 halaman untuk faktur sampai 10 unit + riwayat pembayaran. */
 import { DOC_BRAND, terbilangRupiah } from "./docTheme";
-import { kerapatan, poBaris, poHeader, tgl, uang } from "./fakturHtml";
+import { adaPo, infoModa, kerapatan, poBaris, poHeader, tgl, uang } from "./fakturHtml";
 import { buatZip } from "./zipSimple";
 
 const NAVY = "0F2A5C", TEAL = "0B6F80", ABU = "46536A", TINTA = "18212F", GARIS = "B8C2D0", MERAH = "B42318", HIJAU = "0B6B43", FONT = "Segoe UI";
@@ -93,14 +93,16 @@ export async function fakturDocx(d) {
   // tabel item
   const fs = pilih(9.5, 9, 8, 7.5), lh = pilih(13, 12, 10, 9.2), pad = pilih(6, 4, 2.5, 2), M = [0, 90, 0, 90], uangK = 1640;
   const po = lv > 1 ? 2200 : 1620, kol = asuransi ? [420, po - 520, 0, 460, 1360, 1400, 1360] : [440, po, 0, 540, lv > 1 ? 1640 : 1820, lv > 1 ? 1500 : 1700]; kol[2] = LEBAR - kol.reduce((a, v) => a + v, 0);
-  const jd = ["No", "No. PO", "Keterangan", "Qty", "Harga Satuan (Rp)", ...(asuransi ? ["Premi Asuransi (Rp)"] : []), "Jumlah (Rp)"], rata = (i) => (i === 0 || i === 3 ? "center" : i > 3 ? "right" : "left");
+  const pakaiPo = adaPo(lines), moda = infoModa(lines), jd = ["No", "No. PO", "Keterangan", "Qty", "Harga Satuan (Rp)", ...(asuransi ? ["Premi Asuransi (Rp)"] : []), "Jumlah (Rp)"], rata = (i) => (i === 0 || i === 3 ? "center" : i > 3 ? "right" : "left");
   const th = (a, ks, rt) => brs(a.map((t, i) => sel(ks[i], p(r(t, { b: 1, sz: fs, c: "FFFFFF" }), { lh, sb: pad, sa: pad, j: rt(i), lanjut: true }), { isi: NAVY, v: "center", mar: M })).join(""), true);
-  const item = tabel(kol, th(jd, kol, rata) + lines.map((l, i) => {
-    const akhir = i === lines.length - 1, t = { bottom: akhir ? ["single", 10, NAVY] : ["dashed", 4, GARIS] }, nm = namaKhusus(l), k = teks(d.ket(l.ket)), ln = nm ? [nm, ...k] : k.length ? k : [String(l.nama || POLOS)];
+  const P = (a) => a.filter((_, j) => pakaiPo || j !== 1); if (!pakaiPo) kol[2] += kol[1];   // tanpa PO: kolom No. PO hilang, Keterangan melebar
+  const item = tabel(P(kol), th(P(jd), P(kol), (i) => rata(pakaiPo || !i ? i : i + 1)) + lines.map((l, i) => {
+    const akhir = i === lines.length - 1, t = { bottom: akhir ? ["single", 10, NAVY] : ["dashed", 4, GARIS] }, nm = namaKhusus(l), k = teks(d.ket(l.ket)), ln = nm ? [nm, ...k] : k.length ? [...k] : [String(l.nama || POLOS)];
+    if (moda.baris(l)) ln[ln.length - 1] += `, ${moda.baris(l)}`;
     const s = (j, isi) => sel(kol[j], isi, { tepi: t, mar: M }), q = (v, o = {}) => p(r(v, { sz: fs, ...o }), { lh, sb: pad, sa: pad, j: o.j });
     const c = [q(String(i + 1), { j: "center" }), q(poBaris(l) || "-"), p(ln.map((v, z) => r((z ? "\n" : "") + v, { sz: fs, b: nm && !z })).join(""), { lh, sb: pad, sa: pad }), q(String(l.qty || 1), { j: "center" }), q(uang(l.harga), { j: "right" }),
       ...(asuransi ? [q(d.premiOf(l) > 0 ? uang(d.premiOf(l)) : "-", { j: "right" })] : []), q(uang((l.harga || 0) * (l.qty || 1)), { b: 1, j: "right" })];
-    return brs(c.map((v, j) => s(j, v)).join(""));
+    return brs(P(c.map((v, j) => s(j, v))).join(""));
   }).join(""));
   // ringkasan
   const RK = 4700, tab = [["right", RK]], fr = pilih(9.5, 9.5, 9, 8.5), lr = pilih(16, 15, 13.5, 12.5), rp = (v) => `Rp ${uang(v)}`;
@@ -111,7 +113,7 @@ export async function fakturDocx(d) {
     bayar ? rw("Pembayaran Diterima", `- ${rp(d.diterima)}`) + p(r(`${sisa < 0 ? "Kelebihan Bayar" : sisa === 0 ? "Sisa Tagihan (LUNAS)" : "Sisa Tagihan"}\t${rp(Math.abs(sisa))}`, { b: 1, sz: 11, c: sisa > 0 ? MERAH : HIJAU }), { tab, lh: 16, sb: 2, atas: [4, GARIS, 2] }) : ""].join("");
   const cat = (b, t, o = {}) => p(r(`${b} `, { b: 1, sz: fr }) + r(t, { sz: fr, ...o }), { lh: pilih(14, 13, 12, 11.5), sa: pilih(4, 3, 2, 1) });
   const catatan = (d.pesan.length ? p(r("Pesan:", { b: 1, sz: fr }), { lh: 13 }) + d.pesan.map((t) => p(r(`\u2022\t${t}`, { sz: fr }), { ind: 220, tab: [["left", 220]], lh: 12.5 })).join("") + p("", { lh: 3 }) : "")
-    + (extra.tipe === "asuransi" ? cat("Jenis:", `Reimburse asuransi${d.withTax ? "" : ", tidak dikenakan PPN"}.`) : cat("Jumlah Unit:", String(lines.filter((l) => !l.tambahan).length)))
+    + (extra.tipe === "asuransi" ? cat("Jenis:", `Reimburse asuransi${d.withTax ? "" : ", tidak dikenakan PPN"}.`) : cat("Jumlah Unit:", String(lines.filter((l) => !l.tambahan).length))) + (moda.umum ? cat("Pengiriman:", moda.umum) : "")
     + (d.premi > 0 ? cat("Asuransi:", `premi ${String(d.insRate).replace(".", ",")}% dari nilai pertanggungan ${rp(d.insBase)}, tidak dikenakan PPN.`) : "")
     + cat(`Terbilang${bayar ? " (Sisa)" : ""}:`, terbilangRupiah(bayar ? Math.abs(sisa) : d.total), { i: 1 });
   const ringkas = tabel([LEBAR - RK, RK], brs(sel(LEBAR - RK, catatan, { mar: [0, 0, 0, 400] }) + sel(RK, total)));
@@ -187,10 +189,11 @@ function kitExcel(K, KN, { kolNama = 1, ind = 6 } = {}) {
 export async function fakturXlsx(d) {
   const { lines, extra, pays, sisa, bank, noInvoice } = d, bayar = pays.length > 0, asuransi = lines.some((l) => d.premiOf(l) > 0), n = lines.length;
   const [logo, stempel] = await Promise.all([gambarPng("/logo.png", 320), gambarPng(d.stempel, 1000)]);
-  const data = lines.map((l) => { const u = d.urai(l.ket), nm = namaKhusus(l), kosong = !String(l.ket || "").trim(); return { po: poBaris(l) || "-", nopol: u.nopol || "-", unit: [nm, kosong ? (nm ? "" : l.nama || POLOS) : teks(u.unit).join(" ")].filter(Boolean).join(", "), rangka: teks(u.noRangka).join(" ") || "-", rute: u.asal || u.tujuan ? `${u.asal || "-"} - ${u.tujuan || "-"}` : "-", l }; });
+  const pakaiPo = adaPo(lines), judul2 = pakaiPo ? "No. PO" : "Pengiriman", moda = infoModa(lines);   // tanpa PO kolomnya dipakai untuk jenis pengiriman
+  const data = lines.map((l) => { const u = d.urai(l.ket), nm = namaKhusus(l), kosong = !String(l.ket || "").trim(); return { po: (pakaiPo ? poBaris(l) : String(l.moda || "").trim() || (l.tambahan ? "Biaya tambahan" : POLOS)) || "-", nopol: u.nopol || "-", unit: [nm, kosong ? (nm ? "" : l.nama || POLOS) : teks(u.unit).join(" ")].filter(Boolean).join(", "), rangka: teks(u.noRangka).join(" ") || "-", rute: u.asal || u.tujuan ? `${u.asal || "-"} - ${u.tujuan || "-"}` : "-", l }; });
   // kolom: 1 data = 1 kolom, lebar mengikuti isi (dibatasi, sisanya turun baris)
   const pj = (a, min, maks) => Math.max(min, Math.min(maks, Math.max(...a.map((v) => String(v).length)) * 1.1 + 1.5));
-  const K = [["No", 5], ["No. PO", pj(data.map((q) => q.po), 12, 24)], ["No. Polisi", pj(data.map((q) => q.nopol), 11, 14)], ["Unit / Kendaraan", pj(data.map((q) => q.unit), 16, 21)], ["No. Rangka", pj(data.map((q) => q.rangka), 13, 21)], ["Rute", pj(data.map((q) => q.rute), 18, 20)], ["Qty", 5], ["Harga Satuan", 14], ...(asuransi ? [["Nilai Pertanggungan", 14], ["Premi Asuransi", 12]] : []), ["Jumlah", 17]];
+  const K = [["No", 5], [judul2, pj([judul2, ...data.map((q) => q.po)], 12, 24)], ["No. Polisi", pj(data.map((q) => q.nopol), 11, 14)], ["Unit / Kendaraan", pj(data.map((q) => q.unit), 16, 21)], ["No. Rangka", pj(data.map((q) => q.rangka), 13, 21)], ["Rute", pj(data.map((q) => q.rute), 18, 20)], ["Qty", 5], ["Harga Satuan", 14], ...(asuransi ? [["Nilai Pertanggungan", 14], ["Premi Asuransi", 12]] : []), ["Jumlah", 17]];
   const akhir = K.length - 1, C = (nm) => K.findIndex((k) => k[0] === nm), cQ = C("Qty"), cH = C("Harga Satuan"), cN = C("Nilai Pertanggungan"), cP = C("Premi Asuransi"), KN = 5;   // blok kanan mulai kolom Rute
   const x1 = kitExcel(K, KN), { sel, tinggi, gab, set, lebarG, barisTeks } = x1;
   x1.kop("FAKTUR / INVOICE", "DITAGIHKAN KEPADA", extra.customer_nama, [["Faktur #", noInvoice], ["Tanggal", seri(d.tanggal) ?? "-", "tgl"], ["Jatuh Tempo", seri(extra.jatuhTempo) ?? "-", "tgl"], ["No. PO Customer", poHeader(d.noPo, lines) || "-"]]);
@@ -218,7 +221,7 @@ export async function fakturXlsx(d) {
   rk("total", "Total Tagihan", d.total, `${ref.dpp}${d.withTax ? `+${ref.ppn}` : ""}${ref.pph ? `-${ref.pph}` : ""}${ref.premi ? `+${ref.premi}` : ""}`, "rp", { b: 1, sz: 13, c: NAVY, atas: ["medium", NAVY] });
   let brTerima = 0;
   if (bayar) { rk("terima", "Pembayaran Diterima", d.diterima, "@", "rpm"); brTerima = br; rk("sisa", sisa < 0 ? "Kelebihan Bayar" : sisa === 0 ? "Sisa Tagihan (LUNAS)" : "Sisa Tagihan", Math.abs(sisa), sisa < 0 ? `${ref.terima}-${ref.total}` : `${ref.total}-${ref.terima}`, "rp", { b: 1, sz: 12, c: sisa > 0 ? MERAH : HIJAU, atas: ["thin", GARIS] }); }
-  const lKiri = K.slice(0, KN - 1).reduce((a, k) => a + k[1], 0), cat = [...(d.pesan.length ? [`Pesan: ${d.pesan.join("; ")}`] : []), extra.tipe === "asuransi" ? `Jenis: Reimburse asuransi${d.withTax ? "" : ", tidak dikenakan PPN"}.` : `Jumlah Unit: ${lines.filter((l) => !l.tambahan).length}`,
+  const lKiri = K.slice(0, KN - 1).reduce((a, k) => a + k[1], 0), cat = [...(d.pesan.length ? [`Pesan: ${d.pesan.join("; ")}`] : []), extra.tipe === "asuransi" ? `Jenis: Reimburse asuransi${d.withTax ? "" : ", tidak dikenakan PPN"}.` : `Jumlah Unit: ${lines.filter((l) => !l.tambahan).length}`, ...(pakaiPo && moda.umum ? [`Pengiriman: ${moda.umum}`] : pakaiPo ? [...new Set(lines.map((l) => moda.baris(l)).filter(Boolean))].slice(0, 1).map(() => `Pengiriman: ${lines.map((l, i) => (moda.baris(l) ? `no. ${i + 1} ${moda.baris(l)}` : "")).filter(Boolean).join(", ")}`) : []),
     ...(d.premi > 0 ? [`Asuransi: premi ${String(d.insRate).replace(".", ",")}% dari nilai pertanggungan, tidak dikenakan PPN.`] : [])];
   const tb = `Terbilang${bayar ? " (Sisa)" : ""}: ${terbilangRupiah(bayar ? Math.abs(sisa) : d.total)}`;
   let bk = r0 - 1; [...cat, tb].forEach((t, i) => { const nb = barisTeks(t, lKiri), a = bk + 1; bk += nb; for (let q = a; q <= bk; q++) for (let k = 0; k < KN - 1; k++) set(q, k, q === a && !k ? t : "", { w: 1, v: "top", i: i === cat.length }); gab.push(`A${a}:${huruf(KN - 2)}${bk}`); for (let q = a; q <= bk; q++) tinggi[q] = Math.max(tinggi[q] || 0, 15); });
