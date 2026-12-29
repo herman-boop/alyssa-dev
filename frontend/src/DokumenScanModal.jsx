@@ -1,334 +1,313 @@
-/* Pratinjau scan dokumen sebelum diunggah (seperti aplikasi pemindai di HP):
-   foto dipotong otomatis, diluruskan A4/F4, dibersihkan & dipertajam. Dua mode:
-   - Hitam-putih (tajam): teks hitam pekat di atas kertas putih, layak untuk lampiran invoice/arsip perusahaan.
-   - Warna: kertas putih bersih, warna asli (logo, stempel) dipertahankan.
-   Admin lihat hasilnya, boleh pakai foto asli, lalu Simpan. */
+/* Scan Berkas: 1) ambil/pilih foto, 2) potong otomatis dan bersihkan, 3) beri nama lalu simpan.
+   Pemrosesan gambar ada di docScan.js (potong, luruskan, putihkan kertas, jaga stempel); di sini hanya alur dan tampilan.
+   Dipakai dua cara: kirimSatu(file) -> layar tetap terbuka sampai semua berkas terkirim (Scan Berkas di pesanan);
+   onSave(files) -> berkas diserahkan ke pemanggil (Dokumen trip). */
 import { useEffect, useRef, useState } from "react";
-import { scanDokumen } from "./docScan";
+import { createPortal } from "react-dom";
+import { AlertCircle, ArrowLeft, ArrowRight, Camera, CheckCircle2, Crop, Download, ExternalLink, FileText, Images, Info, Move, Paperclip, Plus, RefreshCw, RotateCw, Save, Share2, Trash2, X } from "lucide-react";
+import { scanDokumen, ubahGambar } from "./docScan";
 import SudutEditor from "./SudutEditor";
 import { sudutKertasAI, bacaDokumenAI, pisahLembar, potongPratinjau } from "./scanAI";
-import { buatZip } from "./zipSimple";
 import { namaBerkas, namaGabungan, namaAman, unikkan, ekstensiAsli, ringkasMeta, hariIni, NAMA_JENIS } from "./scanNama";
-import { buatPdfA4, namaPdf } from "./docPdf";
+import { buatPdfA4 } from "./docPdf";
+import { adalahPdf, perluasPdf } from "./pdfHalaman";
+import "./scan.css";
 
-const LS_ON = "alyssa_scan_dokumen_otomatis";
-const bacaOn = () => { try { return localStorage.getItem(LS_ON) !== "0"; } catch (e) { return true; } };
-const simpanLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* abaikan */ } };
+const IK = { size: 19, strokeWidth: 1.75, "aria-hidden": true };
+const FILTER = [["warna", "Magic Scan", "Kertas putih, stempel tetap"], ["lembut", "Scan Warna", "Warna alami, bayangan hilang"], ["bw", "Hitam Putih Tegas", "Semua tinta jadi hitam"], ["asli", "Foto Asli", "Tanpa potong dan filter"]];
+const FORMAT = [["pdf", "PDF A4"], ["jpg", "Gambar JPG"], ["png", "Gambar PNG"]];
 const adalahFoto = (f) => /^image\//.test(f.type || "") && !/heic|heif/i.test(f.type || "");
-const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
-
 const adalahHeic = (f) => /heic|heif/i.test((f && f.type) || "") || /\.(heic|heif)$/i.test((f && f.name) || "");
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const dasarNama = (f) => String((f && f.name) || "").replace(/\.[^.]+$/, "");
 const metaDari = (l) => ({ jenis: l.jenis || null, no_dok: l.no_dok || null, nopol: l.nopol || null, tanggal: l.tanggal || null });
+let urutId = 0;
+const itemBaru = (f) => ({ id: `h${(urutId += 1)}`, asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, quad: null, quadAwal: null, quadAI: false, ai: undefined, rot: 0, mode: "warna", meta: null, nama: "", namaSentuh: false, bagian: 1, dari: 1, dibaca: false });
+const lepasUrl = (x) => { if (x.urlAsli) URL.revokeObjectURL(x.urlAsli); if (x.urlPotong) URL.revokeObjectURL(x.urlPotong); Object.values(x.cache).forEach((c) => c.url && URL.revokeObjectURL(c.url)); };
+const unduhBlob = (blob, nama) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nama; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
-export default function DokumenScanModal({ files, onSave, onClose, headers, gabungAwal, konteks }) {
+export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClose, headers, konteks, tersimpan = [] }) {
   const cad = { nopol: (konteks && konteks.nopol) || "", tanggal: hariIni() };      // cadangan nama berkas: nopol dari pesanan, tanggal hari ini
-  const [mode, setMode] = useState("warna");        // SELALU mulai "Warna (Stempel Aman)" tiap dokumen diunggah; pilihan Hitam-putih hanya berlaku selama modal ini terbuka
-  const [auto, setAuto] = useState(bacaOn);
-  const [bikin, setBikin] = useState(false);
-  const [errPdf, setErrPdf] = useState("");
-  // cache hasil per file per mode: { bw: {file,url}, warna: {file,url} | {gagal:true} }
-  const [edit, setEdit] = useState(null);       // indeks file yang sedang diatur sudutnya
-  const [rev, setRev] = useState(0);            // naik tiap sudut diubah -> pindai ulang file itu
-  const [item, setItem] = useState(() => files.map((f) => ({ asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, quad: null, ai: undefined, proses: false, pakai: bacaOn() ? "scan" : "asli", meta: null, nama: "", namaSentuh: false, quadAI: false, bagian: 1, dari: 1 })));
-  const [baca, setBaca] = useState("proses");           // tahap 1: baca isi dokumen (jumlah lembar + jenis/no./nopol/tanggal) sebelum memindai
+  const [item, setItem] = useState(() => files.map(itemBaru));
+  const [langkah, setLangkah] = useState(2);            // 2 = potong & bersihkan, 3 = simpan (1 = belum ada foto)
+  const [aktif, setAktif] = useState(0);
+  const [sesudah, setSesudah] = useState(true);         // pratinjau di HP: Sebelum / Sesudah
+  const [edit, setEdit] = useState(false);
+  const [rev, setRev] = useState(0);                    // naik tiap ada yang perlu dipindai ulang
+  const [baru, setBaru] = useState(0);                  // naik tiap ada foto baru yang perlu dibaca
+  const [membaca, setMembaca] = useState(files.length > 0);
+  const [bukaPdf, setBukaPdf] = useState(false);
+  const [fmt, setFmt] = useState("pdf");
+  const [gabung, setGabung] = useState(true);
   const [namaGab, setNamaGab] = useState(null);         // nama PDF gabungan yang diketik sendiri (null = otomatis)
-  const batal = useRef(false);
+  const [sibuk, setSibuk] = useState("");
+  const [err, setErr] = useState(""), [info, setInfo] = useState("");
+  const [hasilKirim, setHasilKirim] = useState(null);
   const itemRef = useRef(item); itemRef.current = item;
+  const terkirim = useRef(new Map());                   // berkas yang sudah masuk; kalau koneksi putus lalu diulang, tidak dikirim dua kali
+  const kamera = useRef(null), galeri = useRef(null), ganti = useRef(null), isiRef = useRef(null);
 
-  // Nama otomatis tiap berkas (tanpa ekstensi). Yang sudah diketik sendiri (namaSentuh) tidak disentuh. Kembar diberi -2, -3.
-  const namaDefault = (x) => (!x.foto && !x.meta ? (namaAman(dasarNama(x.asli)) || namaBerkas(null, cad)) : namaBerkas(x.meta, cad));   // PDF/format lain yang tak terbaca: pertahankan nama aslinya
+  // Nama otomatis (tanpa ekstensi). Yang diketik sendiri tidak disentuh. Kembar diberi -2, -3.
+  const namaDefault = (x) => (!x.foto && !x.meta ? (namaAman(dasarNama(x.asli)) || namaBerkas(null, cad)) : namaBerkas(x.meta, cad));
   const beriNama = (list) => {
-    const dasar = list.map((x) => (x.namaSentuh ? namaAman(x.nama) || namaDefault(x) : namaDefault(x)));
-    const uniq = unikkan(dasar, list.map((x) => (x.foto ? ".pdf" : ekstensiAsli(x.asli))));
+    const uniq = unikkan(list.map((x) => (x.namaSentuh ? namaAman(x.nama) || namaDefault(x) : namaDefault(x))), list.map((x) => (x.foto ? ".pdf" : ekstensiAsli(x.asli))));
     return list.map((x, i) => (x.namaSentuh ? x : { ...x, nama: uniq[i] }));
   };
-  // nama awal (sebelum hasil baca AI tiba)
-  useEffect(() => { setItem((a) => beriNama(a)); }, []);   // eslint-disable-line
+  const ubah = (id, p) => setItem((a) => a.map((x) => (x.id === id ? { ...x, ...(typeof p === "function" ? p(x) : p) } : x)));
 
-  // Tahap 1: baca isi dokumen. Satu foto berisi >= 2 lembar (mis. BAST + Cek List) dipecah jadi halaman terpisah bila AI yakin; kalau ragu/gagal tetap 1 halaman.
+  const tambahFoto = async (fl) => {
+    if (!fl.length) return;
+    setErr(""); setInfo("");
+    let daftar = fl;
+    if (fl.some(adalahPdf)) {
+      setBukaPdf(true);
+      try {
+        const r = await perluasPdf(fl); daftar = r.files;
+        const t = [...r.gagal.map((n) => `${n}: tidak bisa dibaca per halaman, disimpan apa adanya.`), ...r.terpotong.map((x) => `${x.nama}: ${x.total} halaman, yang dipindai ${x.diambil} halaman pertama.`)];
+        if (t.length) setInfo(t.join("\n"));
+      } catch (e) { setErr("PDF gagal dibuka. Coba berkas lain."); daftar = []; }
+      setBukaPdf(false);
+    }
+    if (!daftar.length) return;
+    setAktif(itemRef.current.length); setSesudah(true); setLangkah(2); setMembaca(true);
+    setItem((a) => beriNama([...a, ...daftar.map(itemBaru)])); setBaru((n) => n + 1);
+  };
+  const gantiFoto = (f) => {      // Ulangi: foto halaman ini diganti, halaman lain tidak berubah
+    const x = itemRef.current[aktif]; if (!f || !x) return;
+    lepasUrl(x); setErr(""); setSesudah(true); setMembaca(true);
+    setItem((a) => beriNama(a.map((y) => (y.id === x.id ? itemBaru(f) : y)))); setBaru((n) => n + 1);
+  };
+  const hapus = () => { const x = item[aktif]; lepasUrl(x); setItem((a) => a.filter((y) => y.id !== x.id)); setAktif((n) => Math.max(0, Math.min(n, item.length - 2))); };
+
+  // Baca isi dokumen: jumlah lembar di foto + jenis/no./nopol/tanggal. Satu foto berisi >= 2 lembar dipecah bila AI yakin; kalau ragu tetap 1 halaman.
   useEffect(() => {
+    const antre = itemRef.current.filter((x) => !x.dibaca);
+    if (!antre.length) return undefined;
     let live = true;
     (async () => {
-      const awal = itemRef.current;
-      const hasil = await Promise.all(awal.map(async (x) => {
+      const hasil = new Map(await Promise.all(antre.map(async (x) => {
         let foto = x.foto;
-        if (!foto && adalahHeic(x.asli) && typeof createImageBitmap === "function") { try { const b = await createImageBitmap(x.asli); if (b && b.close) b.close(); foto = true; } catch (e) { /* browser tak bisa membuka HEIC: diunggah apa adanya, server yang mengonversi */ } }
-        const b = foto && headers ? await bacaDokumenAI(x.asli, headers) : null;
-        return { foto, b };
-      }));
+        if (!foto && adalahHeic(x.asli) && typeof createImageBitmap === "function") { try { const b = await createImageBitmap(x.asli); if (b && b.close) b.close(); foto = true; } catch (e) { /* peramban tak bisa membuka HEIC: disimpan apa adanya, server yang mengonversi */ } }
+        return [x.id, { foto, b: foto && headers ? await bacaDokumenAI(x.asli, headers) : null }];
+      })));
       if (!live) return;
-      setItem((lama) => beriNama(lama.flatMap((x, i) => {
-        const { foto, b } = hasil[i] || {};
-        const urlAsli = foto && !x.urlAsli ? URL.createObjectURL(x.asli) : x.urlAsli;
-        const dasar = { ...x, foto: !!foto, urlAsli };
-        const pisah = pisahLembar(b);
-        if (pisah) return pisah.map((l, k) => ({ ...dasar, urlAsli: k === 0 ? urlAsli : URL.createObjectURL(x.asli), quad: l.sudut, quadAI: true, bagian: k + 1, dari: pisah.length, meta: metaDari(l) }));
-        const l = b && b.lembar && b.lembar[0];
+      setItem((lama) => beriNama(lama.flatMap((x) => {
+        const h = hasil.get(x.id); if (!h) return [x];
+        const urlAsli = h.foto && !x.urlAsli ? URL.createObjectURL(x.asli) : x.urlAsli, dasar = { ...x, foto: !!h.foto, urlAsli, dibaca: true };
+        const pisah = pisahLembar(h.b);
+        if (pisah) return pisah.map((l, k) => ({ ...dasar, id: k ? `${x.id}-${k}` : x.id, urlAsli: k === 0 ? urlAsli : URL.createObjectURL(x.asli), quad: l.sudut, quadAwal: l.sudut, quadAI: true, bagian: k + 1, dari: pisah.length, meta: metaDari(l) }));
+        const l = h.b && h.b.lembar && h.b.lembar[0];
         return [{ ...dasar, meta: l ? metaDari(l) : null }];
       })));
-      setBaca("selesai");
+      setMembaca(false); setRev((n) => n + 1);
     })();
     return () => { live = false; };
-  }, []);   // eslint-disable-line
+  }, [baru]);   // eslint-disable-line
 
-  // Pratinjau "Asli" per lembar hasil pisah: potongan foto asli di sekitar lembar itu (bukan seluruh tangkapan layar yang kecil dan gelap).
-  // Jalan setelah daftar lembar hasil pisah ter-render (baca === "selesai"), jadi membaca daftar yang sudah baru.
+  // Pratinjau "Sebelum" per lembar hasil pisah: potongan foto asli di sekitar lembar itu.
   useEffect(() => {
-    if (baca !== "selesai") return undefined;
     let live = true;
     (async () => {
-      for (let i = 0; i < itemRef.current.length; i++) {
-        const it = itemRef.current[i];
+      for (const it of itemRef.current) {
         if (!live) return;
-        if (it.dari > 1 && it.quad && !it.urlPotong && !it.potongMinta) {
-          setItem((a) => a.map((x, k) => (k === i ? { ...x, potongMinta: true } : x)));
-          const u = await potongPratinjau(it.asli, it.quad);
-          if (!live) { if (u) URL.revokeObjectURL(u); return; }
-          if (u) setItem((a) => a.map((x, k) => (k === i ? { ...x, urlPotong: u } : x)));
-        }
+        if (it.dari > 1 && it.quad && !it.urlPotong) { const u = await potongPratinjau(it.asli, it.quad); if (!live) { if (u) URL.revokeObjectURL(u); return; } if (u) ubah(it.id, { urlPotong: u }); }
       }
     })();
     return () => { live = false; };
-  }, [baca]);   // eslint-disable-line
+  }, [rev]);   // eslint-disable-line
 
-  // Pindai berurutan (hemat memori HP) untuk mode yang dipilih; hasil per mode disimpan supaya ganti mode tidak mengulang.
+  // Pindai berurutan (hemat memori HP). Hasil disimpan per mode, jadi ganti filter bolak-balik tidak mengulang. Halaman yang sedang dilihat didahulukan.
   useEffect(() => {
-    if (baca !== "selesai") return undefined;
-    let live = true; batal.current = false;
+    let live = true;
+    const perlu = (x) => x.dibaca && x.foto && x.mode !== "asli" && !x.cache[x.mode];
     (async () => {
-      for (let i = 0; i < itemRef.current.length; i++) {
-        if (!live || batal.current) return;
-        const it = itemRef.current[i];
-        if (!it.foto || it.cache[mode]) continue;
-        setItem((a) => a.map((x, k) => (k === i ? { ...x, proses: true } : x)));
-        // Tepi kertas: sudut manual (bila diatur) > AI vision (sekali per foto, hasilnya dipakai ulang saat ganti mode) > deteksi lokal
+      for (;;) {
+        const semua = itemRef.current, it = (semua[aktif] && perlu(semua[aktif]) && semua[aktif]) || semua.find(perlu);
+        if (!live || !it) return;
+        const mode = it.mode;
+        // Tepi kertas: sudut manual > AI (sekali per foto) > deteksi lokal
         let q = it.quad, dariAI = !!it.quadAI;
         if (!q && headers) {
           let ai = it.ai;
-          if (ai === undefined) { ai = await sudutKertasAI(it.asli, headers); if (!live || batal.current) return; setItem((a) => a.map((x, k) => (k === i ? { ...x, ai } : x))); }
+          if (ai === undefined) { ai = await sudutKertasAI(it.asli, headers); if (!live) return; ubah(it.id, { ai }); }
           if (ai) { q = ai; dariAI = true; }
         }
-        const hasil = await scanDokumen(it.asli, { mode, sudut: q, bersihTepi: dariAI });
-        if (!live || batal.current) return;
-        const ok = hasil && hasil !== it.asli;
-        let pdf = null;
-        if (ok) { try { pdf = new File([await buatPdfA4([hasil])], namaPdf(it.asli.name), { type: "application/pdf" }); } catch (e) { pdf = null; } }   // langsung dibungkus PDF A4 di memori
-        if (!live || batal.current) return;
-        const entri = ok ? { file: hasil, url: URL.createObjectURL(hasil), pdf } : { gagal: true };
-        setItem((a) => a.map((x, k) => (k === i ? { ...x, proses: false, cache: { ...x.cache, [mode]: entri } } : x)));
-        // Lembar hasil pisah: baca ULANG dari hasil potongannya sendiri. Label jenis/no./nopol/tanggal jadi sesuai isi halaman itu (bukan tebakan
-        // dari foto gabungan) dan lebih tajam karena kertas memenuhi gambar.
-        if (ok && headers && it.dari > 1 && !it.bacaUlang) {
-          const gambar = hasil.type ? hasil : new File([hasil], "halaman.jpg", { type: "image/jpeg" });
-          const b2 = await bacaDokumenAI(gambar, headers);
-          if (!live || batal.current) return;
-          const l = b2 && b2.lembar && b2.lembar[0];
-          const terbaca = l && (l.jenis || l.no_dok || l.nopol || l.tanggal);
-          setItem((a) => beriNama(a.map((x, k) => (k === i ? { ...x, bacaUlang: true, ...(terbaca ? { meta: metaDari(l) } : {}) } : x))));
+        const dasar = await scanDokumen(it.asli, { mode, sudut: q, bersihTepi: dariAI });
+        if (!live) return;
+        const kini = itemRef.current.find((x) => x.id === it.id);
+        if (!kini) continue;
+        const ok = dasar && dasar !== it.asli, putar = ok && kini.rot ? await ubahGambar(dasar, { putar: kini.rot }) : dasar;
+        if (!live) return;
+        const c = ok && putar ? { dasar, file: putar, url: URL.createObjectURL(putar) } : { gagal: true };
+        itemRef.current = itemRef.current.map((x) => (x.id === it.id ? { ...x, cache: { ...x.cache, [mode]: c } } : x));
+        ubah(it.id, (x) => ({ cache: { ...x.cache, [mode]: c } }));
+        // Lembar hasil pisah: baca ulang dari potongannya sendiri supaya jenis/no./nopol sesuai isi halaman itu.
+        if (c.file && headers && it.dari > 1 && !it.bacaUlang) {
+          const b2 = await bacaDokumenAI(c.file, headers);
+          if (!live) return;
+          const l = b2 && b2.lembar && b2.lembar[0], terbaca = l && (l.jenis || l.no_dok || l.nopol || l.tanggal);
+          setItem((a) => beriNama(a.map((x) => (x.id === it.id ? { ...x, bacaUlang: true, ...(terbaca ? { meta: metaDari(l) } : {}) } : x))));
         }
       }
     })();
     return () => { live = false; };
-  }, [mode, rev, baca]);   // eslint-disable-line
-  useEffect(() => () => { batal.current = true; itemRef.current.forEach((x) => { if (x.urlAsli) URL.revokeObjectURL(x.urlAsli); if (x.urlPotong) URL.revokeObjectURL(x.urlPotong); Object.values(x.cache).forEach((c) => c.url && URL.revokeObjectURL(c.url)); }); }, []);
+  }, [rev]);   // eslint-disable-line
+  useEffect(() => () => { itemRef.current.forEach(lepasUrl); }, []);
+  useEffect(() => { if (isiRef.current) isiRef.current.scrollTop = 0; }, [langkah, hasilKirim]);
+  const isiAda = item.length > 0 && !hasilKirim;
+  const tutup = () => { if (sibuk) return; if (isiAda && !window.confirm("Hasil scan belum disimpan. Tutup dan buang?")) return; onClose(); };
+  useEffect(() => { const k = (e) => { if (e.key === "Escape" && !edit) tutup(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); });
 
-  const ubahMode = (m) => setMode(m);
-  const ubahAuto = (v) => { setAuto(v); simpanLS(LS_ON, v ? "1" : "0"); setItem((a) => a.map((x) => ({ ...x, pakai: v ? "scan" : "asli" }))); };
-  const pilih = (i, p) => setItem((a) => a.map((x, k) => (k === i ? { ...x, pakai: p } : x)));
-  const terapkanSudut = (i, quad) => {      // sudut manual: buang hasil lama file ini, pindai ulang memakai sudut itu
-    setItem((a) => a.map((x, k) => { if (k !== i) return x; Object.values(x.cache).forEach((c) => c.url && URL.revokeObjectURL(c.url)); return { ...x, quad, quadAI: false, cache: {}, pakai: "scan" }; }));
-    setEdit(null); setRev((r) => r + 1);
+  const x = item[aktif] || item[0], c = x && x.cache[x.mode];
+  const pakaiMode = (m) => { ubah(x.id, { mode: m }); setSesudah(true); setRev((n) => n + 1); };
+  const samakan = () => { setItem((a) => a.map((y) => ({ ...y, mode: x.mode }))); setRev((n) => n + 1); };
+  const pindaiUlang = (p) => { Object.values(x.cache).forEach((k) => k.url && URL.revokeObjectURL(k.url)); ubah(x.id, (y) => ({ ...p, cache: {}, mode: y.mode === "asli" ? "warna" : y.mode })); setSesudah(true); setRev((n) => n + 1); };
+  const autoCrop = () => pindaiUlang({ quad: x.quadAwal, quadAI: !!x.quadAwal, ai: x.ai || undefined });
+  const putar = async () => {
+    const rot = (x.rot + 1) % 4, cache = {};
+    setSibuk("putar");
+    for (const [m, k] of Object.entries(x.cache)) { if (!k.dasar) { cache[m] = k; continue; } const f = rot ? await ubahGambar(k.dasar, { putar: rot }) : k.dasar; if (f) { cache[m] = { dasar: k.dasar, file: f, url: URL.createObjectURL(f) }; URL.revokeObjectURL(k.url); } }
+    ubah(x.id, { rot, cache }); setSesudah(true); setSibuk("");
   };
-  const hasilDari = (x) => (x.cache[mode] && x.cache[mode].file) || null;
-  const efektif = (x) => (x.pakai === "scan" && hasilDari(x) ? "scan" : "asli");
-  const sibukScan = item.some((x) => x.foto && !x.cache[mode]);
-  const tunggu = baca !== "selesai" || (auto && sibukScan);       // baca dokumen / memindai belum selesai: tombol simpan menunggu
-  const jumlahScan = item.filter((x) => efektif(x) === "scan").length;
-  const idxScan = item.map((x, i) => (efektif(x) === "scan" ? i : -1)).filter((i) => i >= 0);
-  const jumlahAsli = new Set(item.filter((x) => efektif(x) === "asli").map((x) => x.asli)).size;   // foto asli yang sama (dipecah jadi beberapa lembar) dihitung SEKALI
-  const jmlKeluar = (gabungSemua) => (gabungSemua && jumlahScan > 1 ? 1 : jumlahScan) + jumlahAsli;
-  // Nama PDF gabungan: yang diketik sendiri > nama halaman pertama bila diketik sendiri (+N hal) > otomatis dari isi semua halaman
-  const namaGabAuto = () => (item[idxScan[0]] && item[idxScan[0]].namaSentuh ? `${namaAman(item[idxScan[0]].nama)}-${idxScan.length}hal` : namaGabungan(idxScan.map((i) => item[i].meta), cad));
-  const namaGabAkhir = () => namaAman(namaGab) || namaGabAuto();
-  // Susun berkas keluaran dengan nama final. fmt: "pdf" | "jpg"; gabung: semua lembar scan jadi 1 PDF (hanya fmt "pdf").
-  // "Simpan Asli" -> berkas asli. Foto asli yang sama (satu foto dipecah jadi beberapa lembar) hanya disimpan SEKALI, bernama gabungan isi lembarnya.
-  const susun = async ({ fmt, gabung }) => {
-    const gabungOn = fmt === "pdf" && gabung && idxScan.length > 1;
-    const entri = []; const asliSudah = new Set(); let gabSudah = false;
-    for (let i = 0; i < item.length; i++) {
-      const x = item[i], efek = efektif(x);
-      if (efek === "scan" && gabungOn) {
-        if (gabSudah) continue; gabSudah = true;
-        const blob = await buatPdfA4(idxScan.map((k) => hasilDari(item[k])));
-        entri.push({ nama: namaGabAkhir(), ext: ".pdf", data: blob, tipe: "application/pdf" });
-      } else if (efek === "scan") {
-        const c = x.cache[mode];
-        const data = fmt === "pdf" ? (c.pdf || (await buatPdfA4([c.file]))) : c.file;
-        entri.push({ nama: namaAman(x.nama) || namaDefault(x), ext: fmt === "pdf" ? ".pdf" : ".jpg", data, tipe: fmt === "pdf" ? "application/pdf" : "image/jpeg" });
-      } else {
-        if (asliSudah.has(x.asli)) continue; asliSudah.add(x.asli);
-        const kembar = item.filter((y) => y.asli === x.asli && efektif(y) === "asli");
-        entri.push({ nama: kembar.length > 1 ? namaGabungan(kembar.map((y) => y.meta), cad) : namaAman(x.nama) || namaDefault(x), ext: ekstensiAsli(x.asli), data: x.asli, tipe: x.asli.type || "application/octet-stream" });
+
+  const pindai = (y) => y.foto && y.mode !== "asli" && !(y.cache[y.mode] && y.cache[y.mode].gagal);      // dikeluarkan sebagai hasil scan
+  const siap = (y) => y.dibaca && (!pindai(y) || !!y.cache[y.mode]);
+  const semuaSiap = item.length > 0 && !membaca && !bukaPdf && item.every(siap);
+  const scan = item.filter(pindai), gabungOn = fmt === "pdf" && gabung && scan.length > 1;
+  const namaGabAuto = () => (scan[0] && scan[0].namaSentuh ? `${namaAman(scan[0].nama)}-${scan.length}hal` : namaGabungan(scan.map((y) => y.meta), cad));
+  // Susun berkas keluaran dengan nama final. Foto asli yang sama (dipecah jadi beberapa lembar) hanya disimpan sekali.
+  const susun = async () => {
+    const entri = [], asliSudah = new Set(); let gabSudah = false;
+    for (const y of item) {
+      if (pindai(y)) {
+        const f = y.cache[y.mode].file, nama = namaAman(y.nama) || namaDefault(y);
+        if (gabungOn) { if (!gabSudah) { gabSudah = true; entri.push({ nama: namaAman(namaGab) || namaGabAuto(), ext: ".pdf", data: await buatPdfA4(scan.map((z) => z.cache[z.mode].file)), tipe: "application/pdf" }); } }
+        else if (fmt === "pdf") entri.push({ nama, ext: ".pdf", data: await buatPdfA4([f]), tipe: "application/pdf" });
+        else if (fmt === "png") { const p = await ubahGambar(f, { tipe: "image/png" }); if (!p) throw new Error("PNG gagal dibuat, coba JPG"); entri.push({ nama, ext: ".png", data: p, tipe: "image/png" }); }
+        else entri.push({ nama, ext: ".jpg", data: f, tipe: "image/jpeg" });
+      } else if (!asliSudah.has(y.asli)) {
+        asliSudah.add(y.asli);
+        const kembar = item.filter((z) => z.asli === y.asli && !pindai(z)), nama = kembar.length > 1 ? namaGabungan(kembar.map((z) => z.meta), cad) : namaAman(y.nama) || namaDefault(y);
+        const p = y.foto && y.rot ? await ubahGambar(y.asli, { putar: y.rot }) : null;
+        entri.push(p ? { nama, ext: ".jpg", data: p, tipe: "image/jpeg" } : { nama, ext: ekstensiAsli(y.asli), data: y.asli, tipe: y.asli.type || "application/octet-stream" });
       }
     }
     const uniq = unikkan(entri.map((e) => e.nama), entri.map((e) => e.ext));
     return entri.map((e, k) => new File([e.data], uniq[k] + e.ext, { type: e.tipe }));
   };
-  const simpan = async (opsi) => {
-    setBikin(true); setErrPdf("");
-    try { onSave(await susun(opsi)); } catch (e) { setErrPdf("Gagal membuat berkas: " + (e && e.message ? e.message : "coba lagi")); }
-    setBikin(false);
-  };
-  const unduhBlob = (blob, nama) => {
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nama;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  };
-  const unduh = async () => {   // unduh PDF A4 (semua lembar scan digabung) ke perangkat, mis. untuk dilampirkan ke invoice/email (tidak mengunggah)
-    setBikin(true); setErrPdf("");
-    try {
-      const pakai = idxScan.map((i) => item[i]);
-      const siap = pakai.map((x) => x.cache[mode] && x.cache[mode].pdf);
-      const blob = pakai.length === 1 && siap[0] ? siap[0] : await buatPdfA4(pakai.map((x) => hasilDari(x)));
-      unduhBlob(blob, (pakai.length > 1 ? namaGabAkhir() : namaAman(pakai[0].nama) || namaDefault(pakai[0])) + ".pdf");
-    } catch (e) { setErrPdf("Gagal membuat PDF: " + (e && e.message ? e.message : "")); }
-    setBikin(false);
-  };
-  const unduhZip = async () => {   // ZIP berisi JPG tiap lembar (plus berkas asli yang dipilih), tidak mengunggah
-    setBikin(true); setErrPdf("");
-    try { unduhBlob(await buatZip(await susun({ fmt: "jpg", gabung: false })), `${namaGabAuto()}-JPG.zip`); }
-    catch (e) { setErrPdf("Gagal membuat ZIP: " + (e && e.message ? e.message : "")); }
-    setBikin(false);
-  };
-  const ubahJenis = (i, v) => setItem((a) => beriNama(a.map((x, k) => (k === i ? { ...x, meta: { jenis: v || null, no_dok: (x.meta && x.meta.no_dok) || null, nopol: (x.meta && x.meta.nopol) || null, tanggal: (x.meta && x.meta.tanggal) || null } } : x))));
-  const ubahNama = (i, v) => setItem((a) => a.map((x, k) => (k === i ? { ...x, nama: v, namaSentuh: true } : x)));
-  const rapikanNama = (i) => setItem((a) => beriNama(a.map((x, k) => { if (k !== i) return x; const n = namaAman(x.nama); return n ? { ...x, nama: n, namaSentuh: true } : { ...x, namaSentuh: false }; })));   // kosong = kembali otomatis
-  const simpanAsliSemua = () => setItem((a) => a.map((x) => ({ ...x, pakai: "asli" })));
+  const jalan = async (apa, fn) => { setSibuk(apa); setErr(""); try { await fn(); } catch (e) { setErr(e && e.message ? e.message : "Terjadi kesalahan. Coba lagi."); } setSibuk(""); };
+  const simpan = () => jalan("simpan", async () => {
+    const fs = await susun();
+    if (!kirimSatu) { onSave(fs); return; }
+    const jadi = [];
+    for (const f of fs) {
+      const k = `${f.name}|${f.size}`;
+      try { if (!terkirim.current.has(k)) terkirim.current.set(k, await kirimSatu(f)); }
+      catch (e) { throw new Error(`${jadi.length} dari ${fs.length} berkas tersimpan. ${f.name} gagal dikirim: ${(e && e.response && e.response.data && e.response.data.detail) || "cek koneksi"}. Tekan Simpan lagi, yang sudah masuk tidak akan dobel.`); }
+      jadi.push({ file: f, ...terkirim.current.get(k) });
+    }
+    setHasilKirim(jadi);
+  });
+  const unduh = () => jalan("unduh", async () => { for (const f of await susun()) { unduhBlob(f, f.name); await new Promise((r) => setTimeout(r, 350)); } });
+  const bisaBagi = (fs) => { try { return !!(navigator.canShare && navigator.canShare({ files: fs })); } catch (e) { return false; } };
+  const bagikan = async (fs) => { try { await navigator.share({ files: fs }); } catch (e) { /* dibatalkan pengguna */ } };
+  const lagi = () => { itemRef.current.forEach(lepasUrl); terkirim.current = new Map(); setItem([]); setHasilKirim(null); setAktif(0); setLangkah(2); setNamaGab(null); setErr(""); setInfo(""); };
+  const ubahJenis = (id, v) => setItem((a) => beriNama(a.map((y) => (y.id === id ? { ...y, meta: { no_dok: null, nopol: null, tanggal: null, ...(y.meta || {}), jenis: v || null } } : y))));
+  const rapikanNama = (id) => setItem((a) => beriNama(a.map((y) => { if (y.id !== id) return y; const n = namaAman(y.nama); return n ? { ...y, nama: n, namaSentuh: true } : { ...y, namaSentuh: false }; })));   // kosong = kembali otomatis
 
-  const aksi = (utama, mati) => ({ padding: "9px 14px", borderRadius: 9, border: `1px solid ${mati ? "#2a3344" : utama ? "#2ea043" : "#30363d"}`, background: mati ? "#11161f" : utama ? "#0d2a17" : "#0d1117", color: mati ? "#4b5563" : utama ? "#3fb950" : "#c9d1d9", fontWeight: 800, fontSize: 12.5, cursor: mati ? "default" : "pointer" });
-  const btn = (aktif) => ({ padding: "6px 10px", borderRadius: 8, border: `1px solid ${aktif ? "#1f6feb" : "#2a3344"}`, background: aktif ? "#0b1d3a" : "#0d1117", color: aktif ? "#58a6ff" : "#8b949e", fontWeight: 700, fontSize: 12, cursor: "pointer" });
+  const kini = hasilKirim ? 4 : !item.length ? 1 : langkah;
+  const proses = x && (!x.dibaca || (x.foto && x.mode !== "asli" && !c));
+  const ambil = (ref, fn) => (e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; fn(fl); };
+  const simpanan = tersimpan.filter((a) => a && a.url);
 
-  return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.75)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 10 }} onClick={(e) => { e.stopPropagation(); onClose(); }}>
-      <div onClick={(e) => e.stopPropagation()} data-testid="scan-modal" style={{ background: "#0d1117", border: "1px solid #2a3344", borderRadius: 12, padding: 14, width: "100%", maxWidth: 880, maxHeight: "94vh", overflowY: "auto", color: "#e6edf3" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ fontWeight: 800, fontSize: 15 }}>📄 Scan Dokumen</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", color: "#8b949e", fontSize: 18, cursor: "pointer" }}>✕</button>
-        </div>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, margin: "10px 0 6px", fontSize: 12.5 }}>
-          <input type="checkbox" checked={auto} onChange={(e) => ubahAuto(e.target.checked)} data-testid="scan-auto" />
-          <span><b>Scan otomatis</b> (potong, luruskan A4, bersihkan bayangan, pertajam)</span>
-        </label>
-        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }} data-testid="scan-mode">
-          <span style={{ fontSize: 11.5, color: "#8b949e", fontWeight: 700 }}>Mode:</span>
-          <button onClick={() => ubahMode("bw")} style={btn(mode === "bw")} data-testid="scan-mode-bw" title="Teks hitam pekat di kertas putih. Peringatan: stempel/logo berwarna ikut jadi hitam-putih">⚫⚪ Hitam-putih (tajam)</button>
-          <button onClick={() => ubahMode("warna")} style={btn(mode === "warna")} data-testid="scan-mode-warna" title="Kertas putih bersih, warna asli (logo, stempel biru/merah) dipertahankan">🎨 Warna (Stempel Aman)</button>
-        </div>
-        {!tunggu && (
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }} data-testid="scan-format">
-            <span data-testid="scan-ringkas" style={{ padding: "5px 10px", borderRadius: 999, background: jumlahScan > 0 ? "#0d2a17" : "#2a1d05", border: `1px solid ${jumlahScan > 0 ? "#2ea043" : "#9a6700"}`, color: jumlahScan > 0 ? "#3fb950" : "#f0a742", fontWeight: 800, fontSize: 12 }}>
-              {jumlahScan > 0 ? `✅ ${jumlahScan} lembar hasil scan siap` : "📎 Semua berkas akan disimpan asli"}{jumlahScan > 0 && jumlahAsli > 0 ? ` · ${jumlahAsli} berkas asli` : ""}
-            </span>
-            {jumlahScan > 1 && (
-              <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12 }}>
-                <span style={{ color: "#8b949e" }}>Nama file jika digabung:</span>
-                <input value={namaGab == null ? namaGabAuto() : namaGab} onChange={(e) => setNamaGab(e.target.value)} onBlur={() => setNamaGab((v) => (v != null && namaAman(v) ? namaAman(v) : null))}
-                  data-testid="scan-nama-gabungan" aria-label="Nama file gabungan" style={{ width: 300, maxWidth: "100%", padding: "4px 8px", borderRadius: 6, border: "1px solid #2a3344", background: "#0d1117", color: "#e6edf3", fontSize: 12 }} />.pdf
-              </span>
-            )}
-            <button onClick={simpanAsliSemua} data-testid="scan-asli-semua" title="Lewati hasil scan: semua berkas disimpan persis seperti aslinya (mis. bila teks kecil, QR, atau cap waktu rusak oleh potong/filter)"
-              style={{ background: "none", border: "none", padding: 0, color: "#6b7280", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>📎 Simpan Asli (semua)</button>
+  return createPortal((
+    <div className="sc" role="dialog" aria-modal="true" aria-label="Scan Berkas" onClick={(e) => e.stopPropagation()} data-testid="scan-modal">
+      <input ref={kamera} type="file" accept="image/*" capture="environment" hidden onChange={ambil(kamera, tambahFoto)} data-testid="scan-in-kamera" />
+      <input ref={galeri} type="file" accept="image/*,application/pdf" multiple hidden onChange={ambil(galeri, tambahFoto)} data-testid="scan-in-galeri" />
+      <input ref={ganti} type="file" accept="image/*" hidden onChange={ambil(ganti, (fl) => gantiFoto(fl[0]))} data-testid="scan-in-ulangi" />
+      <div className="sc-atas"><div className="sc-w">
+        <div className="sc-hd"><b>Scan Berkas</b><button type="button" className="sc-b ik" onClick={tutup} aria-label="Tutup" data-testid="scan-tutup"><X {...IK} /></button></div>
+        <ol className="sc-lk">{["Ambil foto", "Potong dan bersihkan", "Simpan"].map((t, i) => <li key={t} className={kini === i + 1 ? "kini" : kini > i + 1 ? "beres" : ""} aria-current={kini === i + 1 ? "step" : undefined}>{i + 1}. {t}</li>)}</ol>
+      </div></div>
+
+      <div className="sc-isi" ref={isiRef}><div className="sc-w">
+        {err && <div className="sc-er" role="alert" data-testid="scan-err"><AlertCircle {...IK} />{err}</div>}
+        {info && <div className="sc-info"><Info {...IK} />{info}</div>}
+
+        {kini === 1 && (<>
+          <h2>Foto dokumennya</h2><p>Kertas dipotong dan dibersihkan otomatis. Stempel dan tanda tangan tetap berwarna.</p>
+          {bukaPdf ? <div className="sc-kartu sc-tg"><i className="sc-put" />Membuka PDF…</div> : <div className="sc-pilih">
+            <button type="button" className="sc-besar u" onClick={() => kamera.current.click()} data-testid="scan-kamera"><Camera size={28} strokeWidth={1.6} aria-hidden="true" /><b>Ambil Foto</b><small>Buka kamera HP</small></button>
+            <button type="button" className="sc-besar" onClick={() => galeri.current.click()} data-testid="scan-galeri"><Images size={28} strokeWidth={1.6} aria-hidden="true" /><b>Pilih dari Galeri</b><small>Foto atau PDF, boleh beberapa</small></button>
+          </div>}
+          <div className="sc-kartu"><h3>Supaya hasilnya tajam</h3><ul className="sc-tips"><li>Keempat sudut kertas terlihat di foto.</li><li>Alas berwarna gelap atau beda dari kertas.</li><li>Ambil dari atas, jangan terlalu miring.</li></ul></div>
+          {simpanan.length > 0 && <div className="sc-kartu"><h3>Sudah tersimpan di pesanan ini</h3><ul className="sc-ls" data-testid="scan-tersimpan">{simpanan.slice().reverse().map((a, i) => <li key={i}><FileText {...IK} style={{ color: "#0b5cad", flex: "none" }} /><span>{a.filename || "Berkas"}{a.ts && <small>{String(a.ts).slice(0, 10).split("-").reverse().join("/")}</small>}</span><a className="sc-b" href={a.url} target="_blank" rel="noreferrer"><ExternalLink {...IK} />Buka</a></li>)}</ul></div>}
+        </>)}
+
+        {kini === 2 && x && (<div className="sc-kerja">
+          <div className="sc-hal" aria-label="Halaman">
+            {item.map((y, i) => { const k = y.cache[y.mode]; return <button key={y.id} type="button" aria-current={y.id === x.id} onClick={() => { setAktif(i); setSesudah(true); }} aria-label={`Halaman ${i + 1}`} data-testid={`scan-hal-${i}`}>{(k && k.url) || y.urlAsli ? <img src={(k && k.url) || y.urlAsli} alt="" /> : <FileText size={26} strokeWidth={1.5} />}{i + 1}</button>; })}
+            <button type="button" onClick={() => galeri.current.click()} disabled={bukaPdf} data-testid="scan-tambah"><Plus size={24} strokeWidth={1.6} aria-hidden="true" />Tambah</button>
           </div>
-        )}
-        {tunggu && <div style={{ fontSize: 12, color: "#8b949e", marginBottom: 8 }} data-testid="scan-proses">{baca !== "selesai" ? "🔎 Membaca dokumen (jenis, nomor, nopol, tanggal)…" : "⏳ Memindai…"}</div>}
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))", gap: 10 }}>
-          {item.map((x, i) => {
-            const c = x.cache[mode];
-            const pakaiScan = efektif(x) === "scan";
-            const ukuran = (pakaiScan ? c.file : x.asli).size;
-            const ringkas = ringkasMeta(x.meta);
-            const panel = (judul, url, dipakai, id, urlBuka) => (
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 10.5, fontWeight: 800, color: dipakai ? "#3fb950" : "#6b7280", marginBottom: 3 }}>{judul}{dipakai ? " ✓ dipakai" : ""}</div>
-                <div style={{ height: 250, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", borderRadius: 6, overflow: "hidden", border: `2px solid ${dipakai ? "#2ea043" : "transparent"}` }}>
-                  {url ? <img src={url} alt={judul} title="Ketuk untuk lihat foto ukuran penuh" onClick={() => window.open(urlBuka || url, "_blank")} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", cursor: "zoom-in" }} data-testid={id} />
-                    : <div style={{ color: "#666", fontSize: 11.5, padding: 8, textAlign: "center" }}>{!x.foto ? "PDF / format lain — diunggah apa adanya" : "…"}</div>}
-                </div>
-              </div>
-            );
-            return (
-              <div key={i} data-testid={`scan-item-${i}`} style={{ border: "1px solid #1a2130", borderRadius: 10, padding: 8, background: "#0a0e16" }}>
-                {x.dari > 1 && <div style={{ fontSize: 11, color: "#58a6ff", marginBottom: 4 }} data-testid={`scan-bagian-${i}`}>✂️ Lembar {x.bagian} dari {x.dari} — dipisah otomatis dari 1 foto</div>}
-                <div style={{ display: "grid", gridTemplateColumns: x.foto ? "1fr 1fr" : "1fr", gap: 6 }}>
-                  {panel(x.urlPotong ? "Asli (lembar ini, garis oranye = sudut terdeteksi)" : "Asli", x.urlPotong || x.urlAsli, !pakaiScan && !!x.foto, `scan-img-asli-${i}`, x.urlAsli)}
-                  {x.foto && panel(c && c.gagal ? "Hasil scan (gagal)" : "Hasil scan", c && c.url, pakaiScan, `scan-img-${i}`)}
-                </div>
-                <div style={{ fontSize: 11, color: "#8b949e", margin: "6px 0 2px", wordBreak: "break-all" }}>{x.asli.name}{ukuran ? ` · ${kb(ukuran)}` : ""}</div>
-                {x.foto && x.proses && !c && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Memindai…</div>}
-                {baca === "selesai" && headers && x.foto && (ringkas
-                  ? <div style={{ fontSize: 11, color: "#3fb950", marginBottom: 4 }} data-testid={`scan-meta-${i}`}>🔎 Terbaca: {ringkas}</div>
-                  : <div style={{ fontSize: 11, color: "#f0a742", marginBottom: 4 }} data-testid={`scan-meta-${i}`}>🔎 Isi dokumen tidak terbaca otomatis — nama memakai cadangan, cek lalu edit bila perlu</div>)}
-                {x.foto && baca === "selesai" && (
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#8b949e", marginBottom: 4 }}>Jenis dokumen:
-                    <select value={(x.meta && x.meta.jenis) || ""} onChange={(e) => ubahJenis(i, e.target.value)} data-testid={`scan-jenis-${i}`} title="Salah baca? Pilih jenis yang benar, nama berkas ikut berubah"
-                      style={{ flex: 1, minWidth: 0, padding: "3px 6px", borderRadius: 6, border: "1px solid #2a3344", background: "#0d1117", color: "#e6edf3", fontSize: 11.5 }}>
-                      <option value="">(tidak diketahui)</option>
-                      {Object.keys(NAMA_JENIS).map((k) => <option key={k} value={k}>{NAMA_JENIS[k]}</option>)}
-                    </select>
-                  </label>
-                )}
-                <div style={{ display: "flex", alignItems: "center", gap: 4, margin: "4px 0 6px" }}>
-                  <input value={x.nama} onChange={(e) => ubahNama(i, e.target.value)} onBlur={() => rapikanNama(i)}
-                    data-testid={`scan-nama-${i}`} aria-label="Nama berkas" title="Nama berkas (boleh diubah). Bila PDF digabung, nama ikut kolom 'Nama file jika digabung'."
-                    style={{ flex: 1, minWidth: 0, padding: "5px 8px", borderRadius: 6, border: "1px solid #2a3344", background: "#0d1117", color: "#e6edf3", fontSize: 12 }} />
-                  <span style={{ fontSize: 11.5, color: "#6b7280" }}>{pakaiScan ? ".pdf/.jpg" : ekstensiAsli(x.asli)}</span>
-                </div>
-                {x.foto && c && c.file && auto && <div style={{ fontSize: 10.5, color: "#6b7280", marginBottom: 4 }} data-testid={`scan-sumber-${i}`}>{x.quadAI ? "✨ Tepi lembar dari AI (dipisah dari foto)" : x.quad ? "Tepi: manual" : x.ai ? "✨ Tepi kertas dari AI" : "Tepi: deteksi lokal (AI tidak tersedia)"}</div>}
-                {c && c.gagal && <div style={{ fontSize: 11.5, color: "#f0a742" }}>Scan tidak berhasil — pakai foto asli.</div>}
-                {x.foto && auto && (c || !x.proses) && (
-                  <button onClick={() => setEdit(i)} style={{ background: "none", border: "none", padding: "0 0 6px", color: x.quad && !x.quadAI ? "#58a6ff" : "#6b7280", fontSize: 11, textDecoration: "underline", cursor: "pointer" }} data-testid={`scan-sudut-${i}`} title="Hanya bila potong otomatis kurang pas: geser sendiri 4 sudut kertas">Atur sudut manual{x.quad && !x.quadAI ? " (aktif)" : ""}</button>
-                )}
-                {c && c.file && (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    <button onClick={() => pilih(i, "scan")} style={btn(x.pakai === "scan")} data-testid={`scan-pakai-scan-${i}`}>✅ Pakai hasil scan</button>
-                    <button onClick={() => pilih(i, "asli")} style={btn(x.pakai === "asli")} data-testid={`scan-pakai-asli-${i}`} title="Simpan foto persis seperti aslinya, tanpa potong/filter">📎 Simpan Asli</button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {edit !== null && <SudutEditor file={item[edit].asli} url={item[edit].urlAsli} awal={item[edit].quadAI ? null : item[edit].quad} onTerapkan={(q) => terapkanSudut(edit, q)} onBatal={() => setEdit(null)} />}
-        {errPdf && <div style={{ marginTop: 10, fontSize: 12.5, color: "#f85149" }} data-testid="scan-err">{errPdf}</div>}
-        <div style={{ marginTop: 14, borderTop: "1px solid #1a2130", paddingTop: 12 }} data-testid="scan-bar">
-          {bikin && <div style={{ fontSize: 12, color: "#8b949e", textAlign: "right", marginBottom: 6 }}>⏳ Menyiapkan…</div>}
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            {jumlahScan > 0 ? (
-              <>
-                <button onClick={() => simpan({ fmt: "jpg", gabung: false })} disabled={bikin || tunggu} data-testid="scan-simpan-jpg" style={aksi(false, bikin || tunggu)}
-                  title="Setiap lembar disimpan sebagai gambar JPG sendiri-sendiri">🖼️ Simpan JPG (per lembar · {jmlKeluar(false)} file)</button>
-                <button onClick={() => simpan({ fmt: "pdf", gabung: false })} disabled={bikin || tunggu} data-testid="scan-simpan-pisah" style={aksi(!gabungAwal || jumlahScan < 2, bikin || tunggu)}
-                  title="Setiap lembar menjadi PDF A4 sendiri-sendiri">{jumlahScan > 1 ? `📄 Simpan PDF Terpisah (per lembar · ${jmlKeluar(false)} file)` : `📄 Simpan PDF A4 (${jmlKeluar(false)} file)`}</button>
-                {jumlahScan > 1 && (
-                  <button onClick={() => simpan({ fmt: "pdf", gabung: true })} disabled={bikin || tunggu} data-testid="scan-simpan-gabung" style={aksi(!!gabungAwal, bikin || tunggu)}
-                    title="Semua lembar scan digabung jadi satu PDF A4 bernama sesuai kolom 'Nama file jika digabung'">📕 Simpan PDF A4 (Gabung {jmlKeluar(true)} file)</button>
-                )}
-              </>
-            ) : (
-              <button onClick={() => simpan({ fmt: "pdf", gabung: false })} disabled={bikin || tunggu} data-testid="scan-simpan-asli" style={aksi(true, bikin || tunggu)}>📎 Simpan Asli ({jumlahAsli} file)</button>
-            )}
-          </div>
-          <div style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-            <button onClick={onClose} style={btn(false)}>Batal</button>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {jumlahScan > 0 && <button onClick={unduh} disabled={bikin || tunggu} data-testid="scan-unduh" style={btn(false)} title="Unduh PDF A4 ke HP/laptop (tidak mengunggah)">📥 Unduh PDF{jumlahScan > 1 ? " (gabung)" : ""}</button>}
-              {jumlahScan > 1 && <button onClick={unduhZip} disabled={bikin || tunggu} data-testid="scan-unduh-zip" style={btn(false)} title="Unduh ZIP berisi JPG tiap lembar (tidak mengunggah)">📦 Unduh ZIP (JPG)</button>}
+          <div className="sc-lihat">
+            <div className="sc-seg" role="group" aria-label="Bandingkan">{[[false, "Sebelum"], [true, "Sesudah"]].map(([v, t]) => <button key={t} type="button" aria-pressed={sesudah === v} onClick={() => setSesudah(v)} data-testid={`scan-${t.toLowerCase()}`}>{t}</button>)}</div>
+            <div className="sc-gbr">
+              <figure className={sesudah ? "" : "on"}><figcaption>Sebelum</figcaption><div className="k">{x.urlPotong || x.urlAsli ? <img src={x.urlPotong || x.urlAsli} alt="Foto sebelum dirapikan" data-testid="scan-img-asli" /> : <span className="sc-tg">Berkas ini disimpan apa adanya.</span>}</div></figure>
+              <figure className={sesudah ? "on" : ""}><figcaption>Sesudah</figcaption><div className="k" aria-live="polite">
+                {proses ? <span className="sc-tg" data-testid="scan-proses"><i className="sc-put" />{!x.dibaca ? "Membaca dokumen…" : "Memotong dan membersihkan…"}</span>
+                  : !x.foto ? <span className="sc-tg">Berkas ini disimpan apa adanya.</span>
+                    : c && c.gagal ? <span className="sc-tg">Foto ini tidak bisa dirapikan. Tekan Ulangi, atau simpan foto aslinya.</span>
+                      : <img src={x.mode === "asli" ? x.urlAsli : c.url} alt="Hasil scan" style={x.mode === "asli" && x.rot ? { transform: `rotate(${x.rot * 90}deg)` } : undefined} data-testid="scan-img" />}
+              </div></figure>
             </div>
           </div>
-        </div>
-      </div>
+          <div className="sc-samping">
+            {x.dari > 1 && <p className="sc-kecil" style={{ margin: "0 0 10px" }}>Lembar {x.bagian} dari {x.dari}, dipisah otomatis dari satu foto.</p>}
+            {x.foto && <div className="sc-kartu" style={{ marginTop: 0 }}><h3>Filter</h3><div className="sc-flt" role="radiogroup" aria-label="Filter">{FILTER.map(([k, a, b]) => <button key={k} type="button" role="radio" aria-checked={x.mode === k} onClick={() => pakaiMode(k)} data-testid={`scan-mode-${k}`}>{a}<small>{b}</small></button>)}</div>
+              {item.length > 1 && item.some((y) => y.mode !== x.mode) && <button type="button" className="sc-b" style={{ width: "100%", marginTop: 8 }} onClick={samakan} data-testid="scan-samakan">Pakai filter ini di semua halaman</button>}</div>}
+            <div className="sc-kartu"><h3>Rapikan</h3><div className="sc-alat">
+              <button type="button" className="sc-b" onClick={autoCrop} disabled={!x.foto || proses || !!sibuk} data-testid="scan-autocrop"><Crop {...IK} />Auto-Crop</button>
+              <button type="button" className="sc-b" onClick={() => setEdit(true)} disabled={!x.foto || proses || !!sibuk} data-testid="scan-sudut"><Move {...IK} />Geser sudut</button>
+              <button type="button" className="sc-b" onClick={putar} disabled={!x.foto || proses || !!sibuk} data-testid="scan-putar"><RotateCw {...IK} />Putar 90°</button>
+              <button type="button" className="sc-b" onClick={() => ganti.current.click()} disabled={!!sibuk} data-testid="scan-ulangi"><RefreshCw {...IK} />Ulangi</button>
+              {item.length > 1 && <button type="button" className="sc-b" onClick={hapus} disabled={!!sibuk} data-testid="scan-hapus"><Trash2 {...IK} />Hapus</button>}
+            </div></div>
+          </div>
+        </div>)}
+
+        {kini === 3 && (<>
+          <h2>Simpan hasil scan</h2><p>{item.length} halaman siap{konteks && konteks.order_id ? ` untuk pesanan ${konteks.order_id}` : ""}.</p>
+          {scan.length > 0 && <div className="sc-kartu"><h3>Format</h3><div className="sc-flt sc-fmt" role="radiogroup" aria-label="Format">{FORMAT.map(([k, a]) => <button key={k} type="button" role="radio" aria-checked={fmt === k} onClick={() => setFmt(k)} data-testid={`scan-fmt-${k}`}>{a}</button>)}</div>
+            {fmt === "pdf" && scan.length > 1 && <label className="sc-cek" style={{ marginTop: 8 }}><input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" />Gabungkan {scan.length} halaman jadi satu PDF</label>}
+            {fmt === "png" && <p className="sc-kecil">PNG paling tajam, tapi ukurannya jauh lebih besar. Untuk WhatsApp, pakai JPG atau PDF.</p>}
+            {gabungOn && <label style={{ marginTop: 8 }}>Nama berkas<input value={namaGab == null ? namaGabAuto() : namaGab} onChange={(e) => setNamaGab(e.target.value)} onBlur={() => setNamaGab((v) => (v != null && namaAman(v) ? namaAman(v) : null))} data-testid="scan-nama-gabungan" /></label>}</div>}
+          <div className="sc-kartu"><h3>{gabungOn ? "Isi halaman" : "Nama berkas"}</h3>
+            {item.map((y, i) => { const r = ringkasMeta(y.meta); return (
+              <div className="sc-frm" key={y.id} data-testid={`scan-item-${i}`}>
+                {y.foto && <label>Halaman {i + 1}: jenis dokumen<select value={(y.meta && y.meta.jenis) || ""} onChange={(e) => ubahJenis(y.id, e.target.value)} data-testid={`scan-jenis-${i}`}><option value="">Belum diketahui</option>{Object.keys(NAMA_JENIS).map((k) => <option key={k} value={k}>{NAMA_JENIS[k]}</option>)}</select></label>}
+                {!(gabungOn && pindai(y)) && <label>Nama berkas<input value={y.nama} onChange={(e) => ubah(y.id, { nama: e.target.value, namaSentuh: true })} onBlur={() => rapikanNama(y.id)} data-testid={`scan-nama-${i}`} /></label>}
+                {r && <p className="sc-kecil" style={{ margin: 0 }}>Terbaca: {r}</p>}
+              </div>); })}
+          </div>
+        </>)}
+
+        {kini === 4 && (<div className="sc-ok" data-testid="scan-selesai"><CheckCircle2 size={42} strokeWidth={1.5} aria-hidden="true" /><h2>Tersimpan di pesanan</h2><p>Bisa dibuka lagi dari Scan Berkas, bagian Berkas di pesanan, dan Histori Dokumen.</p>
+          {hasilKirim.some((h) => h.histori === false) && <div className="sc-info" style={{ marginTop: 12 }}><Info {...IK} />Sebagian berkas belum tercatat di Histori Dokumen, tapi sudah terlampir di pesanan.</div>}
+          <div className="sc-kartu"><ul className="sc-ls sc-jadi">{hasilKirim.map((h, i) => <li key={i}><Paperclip {...IK} style={{ color: "#0b5cad", flex: "none" }} /><span>{h.file.name}<small>{kb(h.file.size)}</small></span>
+            {h.url && <a className="sc-b" href={h.url} target="_blank" rel="noreferrer"><ExternalLink {...IK} />Buka</a>}<button type="button" className="sc-b" onClick={() => unduhBlob(h.file, h.file.name)}><Download {...IK} />Unduh</button></li>)}</ul></div>
+        </div>)}
+      </div></div>
+
+      {kini > 1 && <div className="sc-bawah"><div className="sc-w">
+        {kini === 2 && <button type="button" className="sc-b u" onClick={() => { setErr(""); setLangkah(3); }} disabled={!semuaSiap || !!sibuk} data-testid="scan-lanjut">{semuaSiap ? <>Lanjut simpan<ArrowRight {...IK} /></> : "Memproses…"}</button>}
+        {kini === 3 && (<><button type="button" className="sc-b" onClick={() => setLangkah(2)} disabled={!!sibuk} data-testid="scan-kembali"><ArrowLeft {...IK} />Kembali</button>
+          <button type="button" className="sc-b" onClick={unduh} disabled={!!sibuk || !semuaSiap} data-testid="scan-unduh"><Download {...IK} />{sibuk === "unduh" ? "Menyiapkan…" : "Unduh"}</button>
+          <button type="button" className="sc-b u" onClick={simpan} disabled={!!sibuk || !semuaSiap} data-testid="scan-simpan"><Save {...IK} />{sibuk === "simpan" ? "Menyimpan…" : "Simpan ke Berkas"}</button></>)}
+        {kini === 4 && (<>{bisaBagi(hasilKirim.map((h) => h.file)) && <button type="button" className="sc-b" onClick={() => bagikan(hasilKirim.map((h) => h.file))} data-testid="scan-bagikan"><Share2 {...IK} />Kirim ke WhatsApp</button>}
+          <button type="button" className="sc-b" onClick={lagi} data-testid="scan-lagi"><Camera {...IK} />Scan lagi</button><button type="button" className="sc-b u" onClick={onClose} data-testid="scan-beres">Selesai</button></>)}
+      </div></div>}
+
+      {edit && x && <SudutEditor file={x.asli} url={x.urlAsli} awal={x.quad || x.ai || null} otomatis={x.quadAwal || x.ai || null} onTerapkan={(q) => { setEdit(false); pindaiUlang({ quad: q, quadAI: false }); }} onBatal={() => setEdit(false)} />}
     </div>
-  );
+  ), document.body);
 }
