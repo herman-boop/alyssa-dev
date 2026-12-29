@@ -45,6 +45,7 @@ import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager,
 import { Activity, AlertTriangle, ArrowLeftRight, Award, Calculator, Car, Contact, CopyCheck, Diff, Download, FileChartColumn, FileText, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Mail, MessageCircle, Package, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RotateCw, Route, ScanSearch, Search, Settings, Ship, SlidersHorizontal, Stamp, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet } from "lucide-react";
 import DokModal from "./DokModal";
 import { fakturHtml } from "./fakturHtml";
+import { fakturDocx, fakturXlsx } from "./fakturOffice";
 import { dokUnduhXlsx, tgl as tglDok } from "./dokumen";
 import { modelRekapInvoice } from "./modelLaporan";
 import DaftarHargaGrid from "./DaftarHargaGrid";
@@ -1433,14 +1434,14 @@ function InvoiceAsuransiModal({ headers, customerNames, onClose, onDone }) {
     const { lines, extra } = build();
     previewInvoiceDoc(lines, withTax, extra);
   };
-  const doImage = async () => {
+  const doImage = async (format) => {
     if (!check()) return;
     const { lines, extra } = build();
     setImgBusy(true);
     try {
-      const r = await imageInvoiceDoc(lines, withTax, extra);
+      const r = await imageInvoiceDoc(lines, withTax, extra, format);
       if (r.hasil !== "batal") persist(lines, extra, r.noInvoice);
-    } catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat gambar. Coba lagi."); }
+    } catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat berkas. Coba lagi."); }
     setImgBusy(false);
   };
   const doSave = async () => {
@@ -3893,8 +3894,8 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
               }, headers);
               setShowInvoice(false);
             }}
-            onImage={async (lines, withTax, extra) => {
-              const r = await imageInvoiceDoc(lines, withTax, { ...(extra || {}), customer_nama: order.customer_nama, order_id: order.order_id });
+            onImage={async (lines, withTax, extra, format) => {
+              const r = await imageInvoiceDoc(lines, withTax, { ...(extra || {}), customer_nama: order.customer_nama, order_id: order.order_id }, format);
               if (r.hasil === "batal") return false;
               saveDocHistory({
                 jenis: "invoice", no_dokumen: r.noInvoice, customer: order.customer_nama || "",
@@ -4240,12 +4241,12 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     if (!lines.length) return;
     previewInvoiceDoc(lines, withTax, { ...buildExtra(), customer_nama: order.customer_nama, order_id: order.order_id });
   };
-  const doImage = async () => {
+  const doImage = async (format) => {
     const lines = buildLines();
     if (!lines.length) return;
     setImgBusy(true);
-    try { const ok = await onImage(lines, withTax, buildExtra()); if (ok) markInvoiced(); }
-    catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat gambar. Coba lagi."); }
+    try { const ok = await onImage(lines, withTax, buildExtra(), format); if (ok) markInvoiced(); }
+    catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat berkas. Coba lagi."); }
     setImgBusy(false);
   };
   const [saving, setSaving] = useState(false);
@@ -6130,15 +6131,15 @@ function HistoriDokumen({ headers }) {
   // Kirim faktur lewat WhatsApp sebagai gambar tajam (Web Share → pilih WhatsApp/kontak; fallback unduh).
   // polos=true → tanpa TTD/stempel (untuk stempel basah); polos=false → dengan TTD/stempel terpasang.
   // Nomor faktur sudah ada → tidak mengambil nomor baru & tidak membuat faktur baru di Histori.
-  const kirimWaFaktur = async (rec0, polos) => {
-    setFakturWaBusy(rec0.id + (polos ? ":p" : ":s"));
+  const kirimWaFaktur = async (rec0, polos, format) => {   // format "docx" / "xlsx" = unduh Word / Excel, bukan gambar
+    setFakturWaBusy(rec0.id + (format ? `:${format}` : polos ? ":p" : ":s"));
     try {
       let rec = rec0;
       try { const resp = await axios.get(`${API}/admin/doc-history/${rec0.id}`, { headers }); if (resp.data) rec = resp.data; } catch {}
       const meta = rec.meta || {};
-      const r = await imageInvoiceDoc(rec.lines, meta.withTax, { ...meta, no_invoice: rec.no_dokumen || meta.no_invoice, payments: rec.payments || [], tanpaStempel: !!polos });
-      if (r.hasil === "diunduh") alert("Gambar faktur diunduh. Buka WhatsApp lalu kirim dari galeri/unduhan.");
-    } catch (e) { alert("Gagal membuat gambar faktur. Coba lagi."); }
+      const r = await imageInvoiceDoc(rec.lines, meta.withTax, { ...meta, no_invoice: rec.no_dokumen || meta.no_invoice, payments: rec.payments || [], tanpaStempel: !!polos }, format);
+      if (r.hasil === "diunduh" && !format) alert("Gambar faktur diunduh. Buka WhatsApp lalu kirim dari galeri/unduhan.");
+    } catch (e) { if (!(e && e.pwBatal)) alert(`Gagal membuat ${format ? "berkas" : "gambar"} faktur. Coba lagi.`); }
     setFakturWaBusy("");
   };
 
@@ -6279,6 +6280,8 @@ function HistoriDokumen({ headers }) {
           { key: "ttd", label: "Cetak biasa", note: "Dengan TTD dan stempel kalau terpasang", icon: <Printer {...ik} />, onClick: () => reprint(rec), tid: "dochist-print-ttd" },
           { key: "polos", label: "Cetak polos", note: "Tanpa TTD dan stempel, untuk stempel basah", icon: <FileText {...ik} />, onClick: () => reprint(rec, { polos: true }), tid: "dochist-print-polos" },
           { key: "dot", label: "Cetak dot matrix", note: "Format seperti Jurnal Mekari", icon: <Printer {...ik} />, onClick: () => reprint(rec, { dotmatrix: true }), tid: "dochist-dotmatrix" },
+          { key: "docx", label: "Word 365 (.docx)", note: "Unduh, bisa diedit di Word", icon: <FileText {...ik} />, onClick: () => kirimWaFaktur(rec, false, "docx"), tid: "dochist-docx" },
+          { key: "xlsx", label: "Excel 365 (.xlsx)", note: "Unduh, lengkap dengan rumus", icon: <Table2 {...ik} />, onClick: () => kirimWaFaktur(rec, false, "xlsx"), tid: "dochist-xlsx" },
         ]}><Printer {...ik} />Cetak</HistSplit>
         <HistMenu label="Kirim lewat WhatsApp" busy={!!fakturWaBusy} tid="dochist-wa-menu" items={[
           { key: "s", label: "Kirim dengan stempel", note: "Gambar faktur dengan TTD dan stempel", icon: <Stamp {...ik} />, onClick: () => kirimWaFaktur(rec, false), tid: "dochist-wa-stempel" },
@@ -6665,7 +6668,9 @@ function FakturTplBar({ bank, setBank, onPreview, onImage, busy, disabled }) {
         </select>
       </>) : null}
       <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled} onClick={onPreview} data-testid="faktur-preview">👁️ Preview</button>
-      <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled || busy} onClick={onImage} data-testid="faktur-gambar">{busy ? "Membuat gambar…" : "🖼️ Simpan Gambar (WhatsApp)"}</button>
+      <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled || busy} onClick={() => onImage()} data-testid="faktur-gambar">{busy ? "Membuat…" : "🖼️ Simpan Gambar (WhatsApp)"}</button>
+      <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled || busy} onClick={() => onImage("docx")} data-testid="faktur-docx"><FileText size={16} strokeWidth={1.75} aria-hidden="true" /> Word 365 (.docx)</button>
+      <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" disabled={disabled || busy} onClick={() => onImage("xlsx")} data-testid="faktur-xlsx"><Table2 size={16} strokeWidth={1.75} aria-hidden="true" /> Excel 365 (.xlsx)</button>
     </div>
   );
 }
@@ -6694,9 +6699,17 @@ async function previewInvoiceDoc(lines, withTax, extra) {
 }
 // Simpan sebagai gambar PNG resolusi tinggi (dirender langsung ≥2–3×, bukan screenshot diperbesar).
 // Return { noInvoice, hasil } — hasil: "dibagikan" | "diunduh" | "batal".
-async function imageInvoiceDoc(lines, withTax, extra) {
+// format "docx" / "xlsx" = file Word / Excel (Microsoft 365), langsung diunduh; selain itu gambar PNG.
+async function imageInvoiceDoc(lines, withTax, extra, format) {
   lines = normInvoiceLines(lines);
   await ensureInvoiceAccess();
+  if (format === "docx" || format === "xlsx") {
+    const r = await buildInvoiceHtml(lines, withTax, extra, { office: true });
+    const blob = await (format === "docx" ? fakturDocx : fakturXlsx)(r.data);
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = `Faktur_${String(r.noInvoice).replace(/[^\w.-]+/g, "_")}.${format}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return { noInvoice: r.noInvoice, hasil: "diunduh" };
+  }
   const r = await buildInvoiceHtml(lines, withTax, extra, { forImage: true });
   const blob = await htmlKePng(r.html, r.contW, ".doc-sheet");
   if (!blob) throw new Error("gambar kosong");
@@ -6735,9 +6748,9 @@ async function buildInvoiceHtml(lines, withTax, extra, opt) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const noInvoice = extra.no_invoice || (opt.preview ? "(otomatis saat dicetak)" : await nextDocNo("invoice", "INV", { pelanggan: extra.customer_nama })); // nomor auto-increment per pelanggan (preview tidak mengambil nomor)
 
-  const html = fakturHtml({ lines, noInvoice, extra, withTax, termasuk: !!(withTax && taxInclusive), subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa,
-    stempel, bank: docBank(extra.bank), ket: ketRapi, pesan: pesanItems, noPo: poHeader, tanggal: extra.tanggalInvoice || todayIso, opt });
-  return { html, noInvoice, contW: 751 };
+  const data = { lines, noInvoice, extra, withTax, termasuk: !!(withTax && taxInclusive), subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa,
+    stempel, bank: docBank(extra.bank), ket: ketRapi, pesan: pesanItems, noPo: poHeader, tanggal: extra.tanggalInvoice || todayIso, urai: parseKet, opt };
+  return { html: opt.office ? "" : fakturHtml(data), data, noInvoice, contW: 766 };
 }
 
 
@@ -7550,14 +7563,14 @@ function InvoiceGabunganModal({ cart, headers, onClose, onDone }) {
     if (!lines.length) { alert("Isi harga minimal 1 unit dulu."); return; }
     previewInvoiceDoc(lines, withTax, extra);
   };
-  const doImage = async () => {
+  const doImage = async (format) => {
     const { lines, orderIds, cust, extra } = buildGab();
     if (!lines.length) { alert("Isi harga minimal 1 unit dulu."); return; }
     setImgBusy(true);
     try {
-      const r = await imageInvoiceDoc(lines, withTax, extra);
+      const r = await imageInvoiceDoc(lines, withTax, extra, format);
       if (r.hasil !== "batal") persistInvoice(lines, extra, orderIds, cust, r.noInvoice);
-    } catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat gambar. Coba lagi."); }
+    } catch (e) { if (!(e && e.pwBatal)) alert("Gagal membuat berkas. Coba lagi."); }
     setImgBusy(false);
   };
   const doSave = async () => {
