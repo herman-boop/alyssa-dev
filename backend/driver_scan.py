@@ -31,7 +31,7 @@ ALLOWED_MEDIA = {"image/jpeg", "image/png", "image/webp"}
 MAX_BYTES = 8 * 1024 * 1024
 
 
-def call_ai(data: bytes, media_type: str, key: str, model: str, post) -> dict:
+def call_ai(data: bytes, media_type: str, key: str, model: str, post, prompt: str = PROMPT) -> dict:
     """Panggil API Anthropic (vision). `post` = requests.post (disuntik supaya bisa dites).
     Mengembalikan dict mentah dari AI; melempar ValueError(pesan) bila gagal."""
     b64 = base64.b64encode(data).decode()
@@ -42,7 +42,7 @@ def call_ai(data: bytes, media_type: str, key: str, model: str, post) -> dict:
             json={"model": model, "max_tokens": 1500,
                   "messages": [{"role": "user", "content": [
                       {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}},
-                      {"type": "text", "text": PROMPT}]}]},
+                      {"type": "text", "text": prompt}]}]},
             timeout=90,
         )
     except Exception as e:  # jaringan

@@ -7595,8 +7595,8 @@ async def delete_driver(driver_id: str):
 
 @api_router.post("/admin/drivers/{driver_id}/foto/{slot}", dependencies=[Depends(require_admin_pin)])
 async def upload_driver_foto(driver_id: str, slot: str, foto: UploadFile = File(...)):
-    """slot: ktp | sim | selfie"""
-    if slot not in ("ktp", "sim", "selfie"):
+    """slot: ktp | sim | selfie | mobil | stnk (dua terakhir untuk Surat Pengantar)"""
+    if slot not in ("ktp", "sim", "selfie", "mobil", "stnk"):
         raise HTTPException(400, "Slot tidak valid")
     drv = await db.drivers.find_one({"driver_id": driver_id})
     if not drv: raise HTTPException(404, "Driver tidak ditemukan")
@@ -7623,6 +7623,38 @@ async def scan_dokumen_driver(foto: UploadFile = File(...)):
     except ValueError as e:
         raise HTTPException(422 if "tidak terbaca" in str(e) else 502, str(e))
     return driver_scan.normalisasi(raw)
+
+
+class DriverNopolBody(BaseModel):
+    nopol_mobil: str = ""
+
+
+@api_router.patch("/admin/drivers/{driver_id}/nopol", dependencies=[Depends(require_admin_pin)])
+async def patch_driver_nopol(driver_id: str, body: DriverNopolBody):
+    """No. polisi kendaraan yang dibawa driver, tercetak di Surat Pengantar."""
+    v = " ".join(body.nopol_mobil.upper().split())[:20]
+    r = await db.drivers.update_one({"driver_id": driver_id}, {"$set": {"nopol_mobil": v, "updated_at": datetime.utcnow().isoformat()}})
+    if not r.matched_count:
+        raise HTTPException(404, "Driver tidak ditemukan")
+    return {"ok": True, "nopol_mobil": v}
+
+
+@api_router.post("/admin/drivers/scan-kendaraan/{jenis}", dependencies=[Depends(require_admin_pin)])
+async def scan_kendaraan_driver(jenis: str, foto: UploadFile = File(...)):
+    """Letak mobil / 4 sudut STNK dan nopolnya untuk potong otomatis. TIDAK menyimpan apa pun."""
+    import kendaraan_scan
+    if jenis not in kendaraan_scan.JENIS:
+        raise HTTPException(400, "Jenis foto tidak valid")
+    if not ANTHROPIC_API_KEY:
+        raise HTTPException(503, "Potong otomatis AI belum aktif: ANTHROPIC_API_KEY belum diisi di Railway.")
+    media = (foto.content_type or "").split(";")[0].strip().lower()
+    data = await foto.read()
+    if media not in kendaraan_scan.driver_scan.ALLOWED_MEDIA or not data or len(data) > 8 * 1024 * 1024:
+        raise HTTPException(400, "Foto harus JPG, PNG, atau WEBP, maksimal 8 MB.")
+    try:
+        return await asyncio.to_thread(kendaraan_scan.baca, data, media, jenis, ANTHROPIC_API_KEY, ANTHROPIC_MODEL, _requests.post)
+    except ValueError as e:
+        raise HTTPException(502, str(e))
 
 
 @api_router.post("/admin/scan/sudut-kertas", dependencies=[Depends(require_admin_pin)])

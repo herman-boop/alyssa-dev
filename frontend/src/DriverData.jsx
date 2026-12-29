@@ -4,7 +4,8 @@ import axios from "axios";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { scanFoto } from "./dokumenScan";
-import { htmlSuratPengantar, modeSuratAwal } from "./suratPengantar";
+import { fotoKendaraan, htmlSuratPengantar, modeSuratAwal } from "./suratPengantar";
+import FotoKendaraan from "./FotoKendaraan";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -130,6 +131,15 @@ function cariDriver(drivers, q, limit) {
   return limit ? r.slice(0, limit) : r;
 }
 
+/* Halaman 2: STNK sebesar mungkin langsung dari foto (tanpa html2canvas) supaya tulisannya terbaca. */
+function lampiranStnk(pdf, im, drv) {
+  const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0);
+  pdf.addPage(); pdf.setTextColor(15, 41, 66); pdf.setFont("helvetica", "bold"); pdf.setFontSize(14); pdf.text("LAMPIRAN: STNK", 12, 20);
+  pdf.setTextColor(107, 114, 128); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10); pdf.text([drv.nama, drv.nopol_mobil].filter(Boolean).join(", "), 12, 26);
+  const k = Math.min(186 / c.width, 253 / c.height), w = c.width * k;
+  pdf.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", (210 - w) / 2, 32, w, c.height * k);
+}
+
 /* ── Cetak Surat: search & pick driver ── */
 function PrintSuratSearch({ drivers, onPrint, headers }) {
   const [q, setQ] = useState("");
@@ -240,21 +250,28 @@ export default function DriverData({ embedded = false }) {
   };
 
   // Surat Pengantar: pilih tampilan dulu (KTP + SIM berdampingan, atau SIM saja), lalu dibuat PDF.
-  const [suratPilih, setSuratPilih] = useState(null); // { drv, mode }
-  const bukaSurat = (drv) => setSuratPilih({ drv, mode: modeSuratAwal(drv) });
-  const printSurat = async (drv, mode = modeSuratAwal(drv)) => {
+  const [suratPilih, setSuratPilih] = useState(null); // { drv, mode, ken: {mobil, stnk} }
+  const [fotoKen, setFotoKen] = useState(null);         // { jenis, file } yang sedang dirapikan
+  const bukaSurat = (drv) => setSuratPilih({ drv, mode: modeSuratAwal(drv), ken: { mobil: true, stnk: true } });
+  const simpanNopol = async (id, v) => { try { await axios.patch(`${API}/admin/drivers/${id}/nopol`, { nopol_mobil: v }, { headers }); return true; } catch { flash("Gagal menyimpan no. polisi"); return false; } };
+  const printSurat = async (drv, mode = modeSuratAwal(drv), ken = {}) => {
     const tgl = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
+    // foto kendaraan dimuat dulu: ukurannya dipakai supaya tidak gepeng, dan STNK dipakai lagi di lampiran
+    const fk = {}, rasio = {};
+    await Promise.all(fotoKendaraan(drv, ken).map((f) => new Promise((res) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { fk[f.k] = im; rasio[f.k] = im.naturalWidth / im.naturalHeight; res(); }; im.onerror = res; im.src = f.src; })));
     const container = document.createElement("div");
     container.style.cssText = "position:fixed;left:-9999px;top:0;width:700px;background:#F6F4F0;";
-    container.innerHTML = htmlSuratPengantar(drv, { mode, tgl, logoUrl: `${window.location.origin}/logo.png` });
+    container.innerHTML = htmlSuratPengantar(drv, { mode, tgl, logoUrl: `${window.location.origin}/logo.png`, kendaraan: { mobil: !!fk.mobil, stnk: !!fk.stnk }, rasio });
     document.body.appendChild(container);
+    // html2canvas mengukur garis dasar huruf dengan <img> 1px; aturan img{display:block} situs ini membuat ukurannya meleset dan semua teks turun
+    const ukurHuruf = document.createElement("style"); ukurHuruf.textContent = 'img[width="1"]{display:inline !important}'; document.head.appendChild(ukurHuruf);
 
     try {
       const imgs = Array.from(container.querySelectorAll("img"));
       await Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((res) => { img.onload = img.onerror = res; }))));
       await new Promise((r) => setTimeout(r, 60));
 
-      const canvas = await html2canvas(container, { backgroundColor: "#F6F4F0", scale: 2, useCORS: true, logging: false });
+      const canvas = await html2canvas(container, { backgroundColor: "#F6F4F0", scale: fk.mobil || fk.stnk ? 3 : 2, useCORS: true, logging: false });
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
 
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
@@ -263,12 +280,13 @@ export default function DriverData({ embedded = false }) {
       const margin = 12;
       const usableW = pageW - margin * 2;
       const imgH = (canvas.height / canvas.width) * usableW;
-      const finalH = Math.min(imgH, pageH - margin * 2);
+      const skala = Math.min(1, (pageH - margin * 2) / imgH);   // terlalu tinggi: dikecilkan utuh, bukan digepengkan
       pdf.setFillColor(246, 244, 240); pdf.rect(0, 0, pageW, pageH, "F"); // kanvas putih gading satu halaman penuh
-      pdf.addImage(imgData, "JPEG", margin, margin, usableW, finalH, undefined, "FAST");
+      pdf.addImage(imgData, "JPEG", margin + (usableW * (1 - skala)) / 2, margin, usableW * skala, imgH * skala, undefined, "FAST");
+      if (fk.stnk) lampiranStnk(pdf, fk.stnk, drv);
       pdf.save(`Surat-Pengantar-Driver-${(drv.nama || "driver").trim().replace(/\s+/g, "_")}.pdf`);
     } finally {
-      document.body.removeChild(container);
+      document.body.removeChild(container); ukurHuruf.remove();
     }
   };
 
@@ -374,16 +392,28 @@ export default function DriverData({ embedded = false }) {
       {suratPilih && (() => {
         const dv = suratPilih.drv, md = suratPilih.mode;
         const tab = (val, label, ket) => (
-          <button key={val} onClick={() => setSuratPilih({ drv: dv, mode: val })} data-testid={`surat-tab-${val}`}
+          <button key={val} onClick={() => setSuratPilih({ ...suratPilih, mode: val })} data-testid={`surat-tab-${val}`}
             style={{ flex: 1, padding: "12px 10px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit", textAlign: "left",
               background: md === val ? "#EF9F2722" : "#161b22", border: `1px solid ${md === val ? "#EF9F27" : "#30363d"}`, color: "#e6edf3" }}>
             <div style={{ fontWeight: 800, fontSize: 13 }}>{label}</div>
             <div style={{ fontSize: 11, color: "#8b949e", marginTop: 3 }}>{ket}</div>
           </button>);
-        const adaKtp = !!dv.foto_ktp, adaSim = !!dv.foto_sim;
+        const adaKtp = !!dv.foto_ktp, adaSim = !!dv.foto_sim, ken = suratPilih.ken;
+        const slot = (k, label) => {
+          const ada = !!dv[`foto_${k}`];
+          return (
+            <div key={k} style={{ flex: 1, minWidth: 0 }} data-testid={`surat-slot-${k}`}>
+              <label style={{ display: "block", cursor: "pointer" }}>
+                <div style={{ aspectRatio: "4 / 3", borderRadius: 10, border: `1px ${ada ? "solid" : "dashed"} #6b7688`, background: ada ? `#161b22 url("${dv[`foto_${k}`]}") center/contain no-repeat` : "#161b22", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 700, color: "#c9d1d9", textAlign: "center", padding: 8 }}>{ada ? "" : `Upload ${label}`}</div>
+                <input type="file" accept="image/*" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setFotoKen({ jenis: k, file: f }); }} data-testid={`surat-file-${k}`} />
+                {ada && <span style={{ display: "block", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: "#EF9F27", padding: "8px 0" }}>Ganti {label}</span>}
+              </label>
+              {ada && <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36, fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={ken[k]} onChange={(e) => setSuratPilih({ ...suratPilih, ken: { ...ken, [k]: e.target.checked } })} style={{ width: 18, height: 18 }} data-testid={`surat-ikut-${k}`} />Ikut dicetak</label>}
+            </div>);
+        };
         return (
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => setSuratPilih(null)} data-testid="surat-pilih-modal">
-            <div style={{ background: "#0d1117", border: "1px solid #30363d", borderRadius: 12, padding: 18, width: "min(460px, 100%)", color: "#e6edf3" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ background: "#0d1117", border: "1px solid #30363d", borderRadius: 12, padding: 18, width: "min(460px, 100%)", maxHeight: "92vh", overflowY: "auto", boxSizing: "border-box", color: "#e6edf3" }} onClick={(e) => e.stopPropagation()}>
               <div style={{ fontWeight: 800, fontSize: 15 }}>Surat Pengantar — {dv.nama}</div>
               <div style={{ fontSize: 11.5, color: "#8b949e", margin: "4px 0 12px" }}>Pilih tampilan dokumen. Foto yang ada: KTP {adaKtp ? "✓" : "✗"} · SIM {adaSim ? "✓" : "✗"}</div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -392,11 +422,17 @@ export default function DriverData({ embedded = false }) {
               </div>
               {md === "pasangan" && (!adaKtp || !adaSim) && <div style={{ fontSize: 11, color: "#EF9F27", marginTop: 10 }}>Foto {adaKtp ? "SIM" : adaSim ? "KTP" : "KTP dan SIM"} belum ada, jadi yang tampil hanya foto yang tersedia.</div>}
               {md === "sim" && !adaSim && <div style={{ fontSize: 11, color: "#EF9F27", marginTop: 10 }}>Foto SIM belum diunggah, surat tercetak tanpa foto.</div>}
+              <div style={{ fontWeight: 800, fontSize: 13, margin: "16px 0 8px" }}>Kendaraan</div>
+              <div style={{ display: "flex", gap: 10 }}>{slot("mobil", "foto mobil")}{slot("stnk", "STNK")}</div>
+              <label style={{ display: "block", fontSize: 12, color: "#8b949e", marginTop: 10 }}>No. polisi
+                <input style={{ ...S.input, fontSize: 15, marginTop: 4, minHeight: 42 }} value={dv.nopol_mobil || ""} maxLength={20} placeholder="Terisi otomatis dari foto, bisa diketik" onChange={(e) => setSuratPilih({ ...suratPilih, drv: { ...dv, nopol_mobil: e.target.value.toUpperCase() }, nopolUbah: true })} data-testid="surat-nopol" /></label>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
-                <button className="adm-btn adm-btn-sm" onClick={() => setSuratPilih(null)}>Batal</button>
-                <button className="adm-btn adm-btn-sm adm-btn-gold" data-testid="surat-cetak" onClick={async () => { setSuratPilih(null); try { await printSurat(dv, md); } catch { flash("Gagal membuat surat"); } }}>🖨 Buat PDF</button>
+                <button style={{ ...S.btnGhost, minHeight: 44, fontSize: 14, color: "#c9d1d9" }} onClick={() => setSuratPilih(null)}>Batal</button>
+                <button style={{ ...S.btn("#EF9F27", "#1a1200"), minHeight: 44, fontSize: 14, padding: "0 20px" }} data-testid="surat-cetak" onClick={async () => { if (suratPilih.nopolUbah) await simpanNopol(dv.driver_id, dv.nopol_mobil || ""); setSuratPilih(null); load(); try { await printSurat(dv, md, ken); } catch { flash("Gagal membuat surat"); } }}>Buat PDF</button>
               </div>
             </div>
+            {fotoKen && <FotoKendaraan key={fotoKen.jenis} jenis={fotoKen.jenis} file={fotoKen.file} driverId={dv.driver_id} headers={headers} onBatal={() => setFotoKen(null)}
+              onSimpan={(baru, nopol) => { setFotoKen(null); flash("Foto tersimpan"); setSuratPilih((s) => ({ ...s, ken: { ...s.ken, [fotoKen.jenis]: true }, drv: { ...s.drv, ...baru, ...(nopol && !s.drv.nopol_mobil ? { nopol_mobil: nopol } : {}) }, nopolUbah: s.nopolUbah || (!!nopol && !s.drv.nopol_mobil) })); }} />}
           </div>);
       })()}
       {detail && <DetailModal drv={detail} headers={headers} onClose={() => { setDetail(null); load(); }} onPrint={() => bukaSurat(detail)} flash={flash} />}
