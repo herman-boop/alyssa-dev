@@ -15,6 +15,7 @@
 .ik-list li:hover { background: var(--k-lembut); } .ik-list li.pilih { background: var(--k-lembut); box-shadow: inset 3px 0 0 #0f8b9b; }
 .ik-list b { overflow-wrap: anywhere; } .ik-list span { color: var(--k-redup); font-size: 13px; text-align: right; }
 .ik-unit li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 9px 14px; font-size: 14px; font-variant-numeric: tabular-nums; } .ik-n { color: var(--k-redup); min-width: 16px; }
+.ik-ket { margin: 10px 0 0; font-size: 13px; color: var(--k-redup); } .ik-ket + .ik-list { margin-top: 4px; }
 .ik-salah { margin: 10px 0 0; color: #b42318; font-size: 14px; }
 .ik-kembar, .ik-jadi { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--k-garis); border-radius: 8px; background: var(--k-lembut); font-size: 14px; }
 .ik-kembar { border-color: #c2820a; } .ik-kembar ul { margin: 6px 0 10px; padding-left: 18px; } .ik-kembar div { display: flex; flex-wrap: wrap; gap: 8px; }

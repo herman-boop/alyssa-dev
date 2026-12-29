@@ -4062,7 +4062,7 @@ class KilatBatalBody(BaseModel):
 
 @api_router.get("/admin/orders/kilat-saran", dependencies=[Depends(require_admin_pin)])
 async def kilat_saran():
-    orders = [o async for o in db.orders.find({}, {"_id": 0, "customer_nama": 1, "customer_hp": 1, "asal_kota": 1, "tujuan_kota": 1}).sort("created_at", -1)]
+    orders = [o async for o in db.orders.find({}, {"_id": 0, "status": 1, "customer_nama": 1, "customer_hp": 1, "asal_kota": 1, "tujuan_kota": 1, "vehicle_type": 1, "nopol": 1, "no_rangka": 1, "warna": 1, **{f"units.{f}": 1 for f in input_kilat.F_UNIT}}).sort("created_at", -1)]
     contacts = [c async for c in db.contacts.find({"jenis": "pelanggan"}, {"_id": 0, "nama": 1, "no_hp": 1})]
     return input_kilat.saran(orders, contacts)
 
