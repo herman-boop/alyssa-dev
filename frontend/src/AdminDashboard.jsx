@@ -3938,7 +3938,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
         )}
         {scanBerkas && (
           <DokumenScanModal headers={headers} kirimSatu={kirimSatuBerkas} tersimpan={order.attachments || []} onClose={tutupScanBerkas}
-            konteks={{ order_id: order.order_id, nopol: order.nopol || (Array.isArray(order.units) && order.units.length === 1 && order.units[0].nopol) || "" }} />
+            konteks={{ order_id: order.order_id, asal: order.asal_kota || "", tujuan: order.tujuan_kota || "", nopol: order.nopol || (Array.isArray(order.units) && order.units.length === 1 && order.units[0].nopol) || "" }} />
         )}
       </footer>
       </div>

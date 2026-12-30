@@ -81,6 +81,12 @@
 
 /* ── Detail pesanan ── */
 .oc-detail { border-top: 1px solid var(--border); }
+/* minmax(0) + min-width 0: isi yang panjang (nama berkas, tombol) tidak lagi melebarkan kolom sampai kartunya terpotong di HP */
+.adm-order-bright .adm-card-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.adm-order-bright .adm-card-body > * { min-width: 0; max-width: 100%; }
+.adm-order-bright .adm-field-val { min-width: 0; flex-wrap: wrap; overflow-wrap: break-word; }
+.adm-order-bright .adm-driver-row { flex-wrap: wrap; max-width: 100%; }
+.adm-order-bright .adm-pill { max-width: 100%; box-sizing: border-box; overflow-wrap: break-word; word-break: normal; }
 .adm-order-bright .adm-card-body { gap: 0 24px; padding: 6px 18px 14px; background: #FFFFFF; }
 .adm-order-bright .adm-field-row { gap: 4px; padding: 10px 0; border-bottom: 1px solid #EDF1F5; }
 .adm-order-bright .adm-field-key { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; line-height: 1.4; letter-spacing: 0; text-transform: none; color: var(--text-dim); }
@@ -130,7 +136,7 @@
   .oc-cetak { flex-basis: 100%; } .oc-tombol { width: 100%; }
   .oc-tombol .oc-aksi { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; white-space: nowrap; }
   .oc-bar-aksi { width: 100%; } .oc-bar .oc-aksi { flex: 1 1 calc(50% - 4px); min-height: 46px; padding: 6px 10px; } .oc-bar .oc-aksi.lebar { flex-basis: 100%; }
-  .adm-order-bright .adm-card-body { padding: 4px 14px 12px; }
+  .adm-order-bright .adm-card-body { grid-template-columns: minmax(0, 1fr); padding: 4px 14px 12px; }
   .oc-foot { padding: 2px 14px 14px; }
   .oc-grup-isi { display: grid; grid-template-columns: 1fr 1fr; } .oc-grup-isi > span { display: block; }
   .oc-grup-isi .adm-btn { width: 100%; min-height: 46px; padding: 6px 10px; justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.25; }

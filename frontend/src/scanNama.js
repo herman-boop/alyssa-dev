@@ -81,6 +81,12 @@ export function namaGabungan(daftarMeta, cad = {}) {
   return [...awal, nopol, tgl].filter(Boolean).join("_").slice(0, MAKS_NAMA);
 }
 
+/* Nama PDF lampiran: NOPOL_ASAL_TUJUAN. Kosong kalau nopol atau rutenya tidak diketahui (pemanggil memakai nama lama). */
+export function namaLampiran({ nopol, asal, tujuan } = {}) {
+  const b = [bersihNopol(nopol), bagianAman(asal).toUpperCase(), bagianAman(tujuan).toUpperCase()];
+  return b.every(Boolean) ? b.join("_").slice(0, MAKS_NAMA) : "";
+}
+
 /* Beri akhiran -2, -3 ... pada nama kembar (tanpa membedakan huruf besar/kecil) supaya tidak ada berkas saling timpa.
    `ekstensi` bisa array sejajar (tiap berkas ekstensinya sendiri); nama+ekstensi yang sama dianggap kembar. */
 export function unikkan(nama, ekstensi) {

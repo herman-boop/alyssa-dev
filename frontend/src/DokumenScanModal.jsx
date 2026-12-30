@@ -4,11 +4,12 @@
    onSave(files) -> berkas diserahkan ke pemanggil (Dokumen trip). */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, ArrowLeft, ArrowRight, Camera, CheckCircle2, Crop, Download, ExternalLink, FileText, Images, Info, Move, Paperclip, Plus, RefreshCw, RotateCw, Save, Share2, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Camera, CheckCircle2, Crop, Download, ExternalLink, FileText, Images, ImagePlus, Info, Move, Paperclip, Plus, RefreshCw, RotateCw, Save, Share2, Trash2, X } from "lucide-react";
 import { scanDokumen, ubahGambar } from "./docScan";
 import SudutEditor from "./SudutEditor";
 import { sudutKertasAI, bacaDokumenAI, pisahLembar, potongPratinjau } from "./scanAI";
-import { namaBerkas, namaGabungan, namaAman, unikkan, ekstensiAsli, ringkasMeta, hariIni, NAMA_JENIS } from "./scanNama";
+import { buatLembarFoto } from "./lampiranFoto";
+import { namaBerkas, namaGabungan, namaLampiran, namaAman, unikkan, ekstensiAsli, ringkasMeta, hariIni, NAMA_JENIS } from "./scanNama";
 import { buatPdfA4 } from "./docPdf";
 import { adalahPdf, perluasPdf } from "./pdfHalaman";
 import "./scan.css";
@@ -21,6 +22,7 @@ const adalahHeic = (f) => /heic|heif/i.test((f && f.type) || "") || /\.(heic|hei
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const dasarNama = (f) => String((f && f.name) || "").replace(/\.[^.]+$/, "");
 const metaDari = (l) => ({ jenis: l.jenis || null, no_dok: l.no_dok || null, nopol: l.nopol || null, tanggal: l.tanggal || null });
+const fotoBaru = (f) => ({ id: `u${(urutId += 1)}`, file: f, url: URL.createObjectURL(f) });      // foto unit: tidak dipindai, masuk lembar foto
 let urutId = 0;
 const itemBaru = (f) => ({ id: `h${(urutId += 1)}`, asli: f, foto: adalahFoto(f), urlAsli: adalahFoto(f) ? URL.createObjectURL(f) : "", cache: {}, quad: null, quadAwal: null, quadAI: false, ai: undefined, rot: 0, mode: "warna", meta: null, nama: "", namaSentuh: false, bagian: 1, dari: 1, dibaca: false });
 const lepasUrl = (x) => { if (x.urlAsli) URL.revokeObjectURL(x.urlAsli); if (x.urlPotong) URL.revokeObjectURL(x.urlPotong); Object.values(x.cache).forEach((c) => c.url && URL.revokeObjectURL(c.url)); };
@@ -29,6 +31,7 @@ const unduhBlob = (blob, nama) => { const a = document.createElement("a"); a.hre
 export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClose, headers, konteks, tersimpan = [] }) {
   const cad = { nopol: (konteks && konteks.nopol) || "", tanggal: hariIni() };      // cadangan nama berkas: nopol dari pesanan, tanggal hari ini
   const [item, setItem] = useState(() => files.map(itemBaru));
+  const [unit, setUnit] = useState([]);                 // foto unit untuk lampiran
   const [langkah, setLangkah] = useState(2);            // 2 = potong & bersihkan, 3 = simpan (1 = belum ada foto)
   const [aktif, setAktif] = useState(0);
   const [sesudah, setSesudah] = useState(true);         // pratinjau di HP: Sebelum / Sesudah
@@ -44,8 +47,10 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
   const [err, setErr] = useState(""), [info, setInfo] = useState("");
   const [hasilKirim, setHasilKirim] = useState(null);
   const itemRef = useRef(item); itemRef.current = item;
+  const unitRef = useRef(unit); unitRef.current = unit;
   const terkirim = useRef(new Map());                   // berkas yang sudah masuk; kalau koneksi putus lalu diulang, tidak dikirim dua kali
-  const kamera = useRef(null), galeri = useRef(null), ganti = useRef(null), isiRef = useRef(null);
+  const namaAda = useRef(tersimpan.map((a) => String((a && a.filename) || "")).filter(Boolean));   // nama yang sudah ada di pesanan: yang baru diberi -2, -3
+  const kamera = useRef(null), galeri = useRef(null), ganti = useRef(null), fotoIn = useRef(null), isiRef = useRef(null);
 
   // Nama otomatis (tanpa ekstensi). Yang diketik sendiri tidak disentuh. Kembar diberi -2, -3.
   const namaDefault = (x) => (!x.foto && !x.meta ? (namaAman(dasarNama(x.asli)) || namaBerkas(null, cad)) : namaBerkas(x.meta, cad));
@@ -78,6 +83,18 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
     setItem((a) => beriNama(a.map((y) => (y.id === x.id ? itemBaru(f) : y)))); setBaru((n) => n + 1);
   };
   const hapus = () => { const x = item[aktif]; lepasUrl(x); setItem((a) => a.filter((y) => y.id !== x.id)); setAktif((n) => Math.max(0, Math.min(n, item.length - 2))); };
+
+  const tambahUnit = async (fl) => {
+    setErr(""); const ok = [], tolak = [];
+    for (const f of fl) { try { const b = await createImageBitmap(f); if (b.close) b.close(); ok.push(fotoBaru(f)); } catch (e) { tolak.push(f.name); } }
+    if (tolak.length) setErr(`${tolak.join(", ")} tidak bisa dibuka. Pakai foto JPG atau PNG.`);
+    if (ok.length) { setUnit((a) => [...a, ...ok]); if (!itemRef.current.length) setLangkah(3); }
+  };
+  const buangUnit = (y) => { URL.revokeObjectURL(y.url); setUnit((a) => a.filter((z) => z.id !== y.id)); };
+  const jadikanUnit = () => {      // halaman yang ternyata foto unit: pindah ke lembar foto, tidak dipindai
+    const x = item[aktif]; if (!x) return;
+    setUnit((a) => [...a, fotoBaru(x.asli)]); if (item.length === 1) setLangkah(3); hapus();
+  };
 
   // Baca isi dokumen: jumlah lembar di foto + jenis/no./nopol/tanggal. Satu foto berisi >= 2 lembar dipecah bila AI yakin; kalau ragu tetap 1 halaman.
   useEffect(() => {
@@ -152,9 +169,9 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
     })();
     return () => { live = false; };
   }, [rev]);   // eslint-disable-line
-  useEffect(() => () => { itemRef.current.forEach(lepasUrl); }, []);
+  useEffect(() => () => { itemRef.current.forEach(lepasUrl); unitRef.current.forEach((y) => URL.revokeObjectURL(y.url)); }, []);
   useEffect(() => { if (isiRef.current) isiRef.current.scrollTop = 0; }, [langkah, hasilKirim]);
-  const isiAda = item.length > 0 && !hasilKirim;
+  const isiAda = (item.length > 0 || unit.length > 0) && !hasilKirim;
   const tutup = () => { if (sibuk) return; if (isiAda && !window.confirm("Hasil scan belum disimpan. Tutup dan buang?")) return; onClose(); };
   useEffect(() => { const k = (e) => { if (e.key === "Escape" && !edit) tutup(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); });
 
@@ -172,16 +189,20 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
 
   const pindai = (y) => y.foto && y.mode !== "asli" && !(y.cache[y.mode] && y.cache[y.mode].gagal);      // dikeluarkan sebagai hasil scan
   const siap = (y) => y.dibaca && (!pindai(y) || !!y.cache[y.mode]);
-  const semuaSiap = item.length > 0 && !membaca && !bukaPdf && item.every(siap);
-  const scan = item.filter(pindai), gabungOn = fmt === "pdf" && gabung && scan.length > 1;
-  const namaGabAuto = () => (scan[0] && scan[0].namaSentuh ? `${namaAman(scan[0].nama)}-${scan.length}hal` : namaGabungan(scan.map((y) => y.meta), cad));
+  const semuaSiap = item.length + unit.length > 0 && !membaca && !bukaPdf && item.every(siap);
+  const scan = item.filter(pindai), rute = namaLampiran(konteks || {});
+  const gabungOn = fmt === "pdf" && gabung && (scan.length > 1 || unit.length > 0 || (scan.length === 1 && !!rute && !scan[0].namaSentuh));   // satu PDF bernama nopol + rute
+  const judulFoto = konteks && rute ? `Foto unit ${konteks.nopol}, ${konteks.asal} - ${konteks.tujuan}` : `Foto unit ${cad.nopol}`.trim();
+  const namaGabAuto = () => rute || (scan[0] && scan[0].namaSentuh ? `${namaAman(scan[0].nama)}-${scan.length}hal` : namaGabungan(scan.map((y) => y.meta), cad));
   // Susun berkas keluaran dengan nama final. Foto asli yang sama (dipecah jadi beberapa lembar) hanya disimpan sekali.
   const susun = async () => {
     const entri = [], asliSudah = new Set(); let gabSudah = false;
+    const lembar = unit.length ? await buatLembarFoto(unit.map((y) => y.file), judulFoto) : [];
+    if (gabungOn && !scan.length) entri.push({ nama: namaAman(namaGab) || namaGabAuto(), ext: ".pdf", data: await buatPdfA4(lembar), tipe: "application/pdf" });
     for (const y of item) {
       if (pindai(y)) {
         const f = y.cache[y.mode].file, nama = namaAman(y.nama) || namaDefault(y);
-        if (gabungOn) { if (!gabSudah) { gabSudah = true; entri.push({ nama: namaAman(namaGab) || namaGabAuto(), ext: ".pdf", data: await buatPdfA4(scan.map((z) => z.cache[z.mode].file)), tipe: "application/pdf" }); } }
+        if (gabungOn) { if (!gabSudah) { gabSudah = true; entri.push({ nama: namaAman(namaGab) || namaGabAuto(), ext: ".pdf", data: await buatPdfA4([...scan.map((z) => z.cache[z.mode].file), ...lembar]), tipe: "application/pdf" }); } }
         else if (fmt === "pdf") entri.push({ nama, ext: ".pdf", data: await buatPdfA4([f]), tipe: "application/pdf" });
         else if (fmt === "png") { const p = await ubahGambar(f, { tipe: "image/png" }); if (!p) throw new Error("PNG gagal dibuat, coba JPG"); entri.push({ nama, ext: ".png", data: p, tipe: "image/png" }); }
         else entri.push({ nama, ext: ".jpg", data: f, tipe: "image/jpeg" });
@@ -192,7 +213,12 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
         entri.push(p ? { nama, ext: ".jpg", data: p, tipe: "image/jpeg" } : { nama, ext: ekstensiAsli(y.asli), data: y.asli, tipe: y.asli.type || "application/octet-stream" });
       }
     }
-    const uniq = unikkan(entri.map((e) => e.nama), entri.map((e) => e.ext));
+    if (lembar.length && !gabungOn) {
+      const nm = `FOTO_${rute || cad.nopol || cad.tanggal}`;
+      if (fmt === "pdf") entri.push({ nama: nm, ext: ".pdf", data: await buatPdfA4(lembar), tipe: "application/pdf" }); else lembar.forEach((b) => entri.push({ nama: nm, ext: ".jpg", data: b, tipe: "image/jpeg" }));
+    }
+    const ada = namaAda.current.map((n) => [n.replace(/\.[^.]+$/, ""), (/\.[^.]+$/.exec(n) || [""])[0]]);
+    const uniq = unikkan([...ada.map((a) => a[0]), ...entri.map((e) => e.nama)], [...ada.map((a) => a[1]), ...entri.map((e) => e.ext)]).slice(ada.length);
     return entri.map((e, k) => new File([e.data], uniq[k] + e.ext, { type: e.tipe }));
   };
   const jalan = async (apa, fn) => { setSibuk(apa); setErr(""); try { await fn(); } catch (e) { setErr(e && e.message ? e.message : "Terjadi kesalahan. Coba lagi."); } setSibuk(""); };
@@ -211,11 +237,11 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
   const unduh = () => jalan("unduh", async () => { for (const f of await susun()) { unduhBlob(f, f.name); await new Promise((r) => setTimeout(r, 350)); } });
   const bisaBagi = (fs) => { try { return !!(navigator.canShare && navigator.canShare({ files: fs })); } catch (e) { return false; } };
   const bagikan = async (fs) => { try { await navigator.share({ files: fs }); } catch (e) { /* dibatalkan pengguna */ } };
-  const lagi = () => { itemRef.current.forEach(lepasUrl); terkirim.current = new Map(); setItem([]); setHasilKirim(null); setAktif(0); setLangkah(2); setNamaGab(null); setErr(""); setInfo(""); };
+  const lagi = () => { namaAda.current.push(...(hasilKirim || []).map((h) => h.file.name)); itemRef.current.forEach(lepasUrl); unit.forEach((y) => URL.revokeObjectURL(y.url)); setUnit([]); terkirim.current = new Map(); setItem([]); setHasilKirim(null); setAktif(0); setLangkah(2); setNamaGab(null); setErr(""); setInfo(""); };
   const ubahJenis = (id, v) => setItem((a) => beriNama(a.map((y) => (y.id === id ? { ...y, meta: { no_dok: null, nopol: null, tanggal: null, ...(y.meta || {}), jenis: v || null } } : y))));
   const rapikanNama = (id) => setItem((a) => beriNama(a.map((y) => { if (y.id !== id) return y; const n = namaAman(y.nama); return n ? { ...y, nama: n, namaSentuh: true } : { ...y, namaSentuh: false }; })));   // kosong = kembali otomatis
 
-  const kini = hasilKirim ? 4 : !item.length ? 1 : langkah;
+  const kini = hasilKirim ? 4 : !item.length ? (unit.length ? 3 : 1) : langkah;
   const proses = x && (!x.dibaca || (x.foto && x.mode !== "asli" && !c));
   const ambil = (ref, fn) => (e) => { const fl = Array.from(e.target.files || []); e.target.value = ""; fn(fl); };
   const simpanan = tersimpan.filter((a) => a && a.url);
@@ -225,6 +251,7 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
       <input ref={kamera} type="file" accept="image/*" capture="environment" hidden onChange={ambil(kamera, tambahFoto)} data-testid="scan-in-kamera" />
       <input ref={galeri} type="file" accept="image/*,application/pdf" multiple hidden onChange={ambil(galeri, tambahFoto)} data-testid="scan-in-galeri" />
       <input ref={ganti} type="file" accept="image/*" hidden onChange={ambil(ganti, (fl) => gantiFoto(fl[0]))} data-testid="scan-in-ulangi" />
+      <input ref={fotoIn} type="file" accept="image/*" multiple hidden onChange={ambil(fotoIn, tambahUnit)} data-testid="scan-in-foto" />
       <div className="sc-atas"><div className="sc-w">
         <div className="sc-hd"><b>Scan Berkas</b><button type="button" className="sc-b ik" onClick={tutup} aria-label="Tutup" data-testid="scan-tutup"><X {...IK} /></button></div>
         <ol className="sc-lk">{["Ambil foto", "Potong dan bersihkan", "Simpan"].map((t, i) => <li key={t} className={kini === i + 1 ? "kini" : kini > i + 1 ? "beres" : ""} aria-current={kini === i + 1 ? "step" : undefined}>{i + 1}. {t}</li>)}</ol>
@@ -239,6 +266,7 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
           {bukaPdf ? <div className="sc-kartu sc-tg"><i className="sc-put" />Membuka PDF…</div> : <div className="sc-pilih">
             <button type="button" className="sc-besar u" onClick={() => kamera.current.click()} data-testid="scan-kamera"><Camera size={28} strokeWidth={1.6} aria-hidden="true" /><b>Ambil Foto</b><small>Buka kamera HP</small></button>
             <button type="button" className="sc-besar" onClick={() => galeri.current.click()} data-testid="scan-galeri"><Images size={28} strokeWidth={1.6} aria-hidden="true" /><b>Pilih dari Galeri</b><small>Foto atau PDF, boleh beberapa</small></button>
+            <button type="button" className="sc-besar" onClick={() => fotoIn.current.click()} data-testid="scan-foto-unit"><ImagePlus size={28} strokeWidth={1.6} aria-hidden="true" /><b>Foto unit</b><small>Dicetak kecil di setengah halaman, tanpa dipindai</small></button>
           </div>}
           <div className="sc-kartu"><h3>Supaya hasilnya tajam</h3><ul className="sc-tips"><li>Keempat sudut kertas terlihat di foto.</li><li>Alas berwarna gelap atau beda dari kertas.</li><li>Ambil dari atas, jangan terlalu miring.</li></ul></div>
           {simpanan.length > 0 && <div className="sc-kartu"><h3>Sudah tersimpan di pesanan ini</h3><ul className="sc-ls" data-testid="scan-tersimpan">{simpanan.slice().reverse().map((a, i) => <li key={i}><FileText {...IK} style={{ color: "#0b5cad", flex: "none" }} /><span>{a.filename || "Berkas"}{a.ts && <small>{String(a.ts).slice(0, 10).split("-").reverse().join("/")}</small>}</span><a className="sc-b" href={a.url} target="_blank" rel="noreferrer"><ExternalLink {...IK} />Buka</a></li>)}</ul></div>}
@@ -270,25 +298,30 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
               <button type="button" className="sc-b" onClick={() => setEdit(true)} disabled={!x.foto || proses || !!sibuk} data-testid="scan-sudut"><Move {...IK} />Geser sudut</button>
               <button type="button" className="sc-b" onClick={putar} disabled={!x.foto || proses || !!sibuk} data-testid="scan-putar"><RotateCw {...IK} />Putar 90°</button>
               <button type="button" className="sc-b" onClick={() => ganti.current.click()} disabled={!!sibuk} data-testid="scan-ulangi"><RefreshCw {...IK} />Ulangi</button>
+              {x.foto && x.dari === 1 && <button type="button" className="sc-b" onClick={jadikanUnit} disabled={!!sibuk || proses} data-testid="scan-jadi-foto"><ImagePlus {...IK} />Jadikan foto</button>}
               {item.length > 1 && <button type="button" className="sc-b" onClick={hapus} disabled={!!sibuk} data-testid="scan-hapus"><Trash2 {...IK} />Hapus</button>}
             </div></div>
           </div>
         </div>)}
 
         {kini === 3 && (<>
-          <h2>Simpan hasil scan</h2><p>{item.length} halaman siap{konteks && konteks.order_id ? ` untuk pesanan ${konteks.order_id}` : ""}.</p>
-          {scan.length > 0 && <div className="sc-kartu"><h3>Format</h3><div className="sc-flt sc-fmt" role="radiogroup" aria-label="Format">{FORMAT.map(([k, a]) => <button key={k} type="button" role="radio" aria-checked={fmt === k} onClick={() => setFmt(k)} data-testid={`scan-fmt-${k}`}>{a}</button>)}</div>
-            {fmt === "pdf" && scan.length > 1 && <label className="sc-cek" style={{ marginTop: 8 }}><input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" />Gabungkan {scan.length} halaman jadi satu PDF</label>}
+          <h2>Simpan hasil scan</h2><p>{[item.length && `${item.length} halaman`, unit.length && `${unit.length} foto unit`].filter(Boolean).join(" dan ")} siap{konteks && konteks.order_id ? ` untuk pesanan ${konteks.order_id}` : ""}.</p>
+          <div className="sc-kartu"><h3>Foto unit{unit.length ? ` (${unit.length})` : ""}</h3>
+            <p className="sc-kecil" style={{ margin: "0 0 10px" }}>Ikut di PDF yang sama, kecil-kecil di setengah atas halaman.</p>
+            <div className="sc-unit" data-testid="scan-unit">{unit.map((y, i) => <div key={y.id}><img src={y.url} alt={`Foto unit ${i + 1}`} /><button type="button" className="sc-b ik" onClick={() => buangUnit(y)} disabled={!!sibuk} aria-label={`Buang foto ${i + 1}`}><X {...IK} /></button></div>)}
+              <button type="button" className="sc-tambahf" onClick={() => fotoIn.current.click()} disabled={!!sibuk} data-testid="scan-foto-tambah"><ImagePlus {...IK} />Tambah foto</button></div></div>
+          {scan.length + unit.length > 0 && <div className="sc-kartu"><h3>Format</h3><div className="sc-flt sc-fmt" role="radiogroup" aria-label="Format">{FORMAT.map(([k, a]) => <button key={k} type="button" role="radio" aria-checked={fmt === k} onClick={() => setFmt(k)} data-testid={`scan-fmt-${k}`}>{a}</button>)}</div>
+            {fmt === "pdf" && scan.length > 0 && scan.length + unit.length > 1 && <label className="sc-cek" style={{ marginTop: 8 }}><input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" />Gabungkan semuanya jadi satu PDF</label>}
             {fmt === "png" && <p className="sc-kecil">PNG paling tajam, tapi ukurannya jauh lebih besar. Untuk WhatsApp, pakai JPG atau PDF.</p>}
             {gabungOn && <label style={{ marginTop: 8 }}>Nama berkas<input value={namaGab == null ? namaGabAuto() : namaGab} onChange={(e) => setNamaGab(e.target.value)} onBlur={() => setNamaGab((v) => (v != null && namaAman(v) ? namaAman(v) : null))} data-testid="scan-nama-gabungan" /></label>}</div>}
-          <div className="sc-kartu"><h3>{gabungOn ? "Isi halaman" : "Nama berkas"}</h3>
+          {item.length > 0 && <div className="sc-kartu"><h3>{gabungOn ? "Isi halaman" : "Nama berkas"}</h3>
             {item.map((y, i) => { const r = ringkasMeta(y.meta); return (
               <div className="sc-frm" key={y.id} data-testid={`scan-item-${i}`}>
                 {y.foto && <label>Halaman {i + 1}: jenis dokumen<select value={(y.meta && y.meta.jenis) || ""} onChange={(e) => ubahJenis(y.id, e.target.value)} data-testid={`scan-jenis-${i}`}><option value="">Belum diketahui</option>{Object.keys(NAMA_JENIS).map((k) => <option key={k} value={k}>{NAMA_JENIS[k]}</option>)}</select></label>}
                 {!(gabungOn && pindai(y)) && <label>Nama berkas<input value={y.nama} onChange={(e) => ubah(y.id, { nama: e.target.value, namaSentuh: true })} onBlur={() => rapikanNama(y.id)} data-testid={`scan-nama-${i}`} /></label>}
                 {r && <p className="sc-kecil" style={{ margin: 0 }}>Terbaca: {r}</p>}
               </div>); })}
-          </div>
+          </div>}
         </>)}
 
         {kini === 4 && (<div className="sc-ok" data-testid="scan-selesai"><CheckCircle2 size={42} strokeWidth={1.5} aria-hidden="true" /><h2>Tersimpan di pesanan</h2><p>Bisa dibuka lagi dari Scan Berkas, bagian Berkas di pesanan, dan Histori Dokumen.</p>
@@ -300,7 +333,7 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
 
       {kini > 1 && <div className="sc-bawah"><div className="sc-w">
         {kini === 2 && <button type="button" className="sc-b u" onClick={() => { setErr(""); setLangkah(3); }} disabled={!semuaSiap || !!sibuk} data-testid="scan-lanjut">{semuaSiap ? <>Lanjut simpan<ArrowRight {...IK} /></> : "Memproses…"}</button>}
-        {kini === 3 && (<><button type="button" className="sc-b" onClick={() => setLangkah(2)} disabled={!!sibuk} data-testid="scan-kembali"><ArrowLeft {...IK} />Kembali</button>
+        {kini === 3 && (<>{item.length > 0 ? <button type="button" className="sc-b" onClick={() => setLangkah(2)} disabled={!!sibuk} data-testid="scan-kembali"><ArrowLeft {...IK} />Kembali</button> : <button type="button" className="sc-b" onClick={() => galeri.current.click()} disabled={!!sibuk || bukaPdf} data-testid="scan-tambah-berkas"><Plus {...IK} />Tambah berkas</button>}
           <button type="button" className="sc-b" onClick={unduh} disabled={!!sibuk || !semuaSiap} data-testid="scan-unduh"><Download {...IK} />{sibuk === "unduh" ? "Menyiapkan…" : "Unduh"}</button>
           <button type="button" className="sc-b u" onClick={simpan} disabled={!!sibuk || !semuaSiap} data-testid="scan-simpan"><Save {...IK} />{sibuk === "simpan" ? "Menyimpan…" : "Simpan ke Berkas"}</button></>)}
         {kini === 4 && (<>{bisaBagi(hasilKirim.map((h) => h.file)) && <button type="button" className="sc-b" onClick={() => bagikan(hasilKirim.map((h) => h.file))} data-testid="scan-bagikan"><Share2 {...IK} />Kirim ke WhatsApp</button>}
