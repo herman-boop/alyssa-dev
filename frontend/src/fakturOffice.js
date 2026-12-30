@@ -1,7 +1,7 @@
 /* FAKTUR / INVOICE dan KWITANSI untuk Microsoft 365: Word (.docx) dan Excel (.xlsx) sungguhan, bisa diedit. Tanpa pustaka tambahan.
    Memakai data hitungan yang sama dengan cetak / PDF (lihat fakturHtml.js), A4 portrait, 1 halaman untuk faktur sampai 10 unit + riwayat pembayaran. */
 import { DOC_BRAND, terbilangRupiah } from "./docTheme";
-import { adaPo, kerapatan, poBaris, poHeader, tgl, uang } from "./fakturHtml";
+import { adaPo, kerapatan, ketSeragam, poBaris, poHeader, tgl, uang } from "./fakturHtml";
 import { buatZip } from "./zipSimple";
 
 const NAVY = "0F2A5C", TEAL = "0B6F80", ABU = "46536A", TINTA = "18212F", GARIS = "B8C2D0", MERAH = "B42318", HIJAU = "0B6B43", FONT = "Segoe UI";
@@ -95,9 +95,11 @@ export async function fakturDocx(d) {
   const po = lv > 1 ? 2200 : 1620, kol = asuransi ? [420, po - 520, 0, 460, 1360, 1400, 1360] : [440, po, 0, 540, lv > 1 ? 1640 : 1820, lv > 1 ? 1500 : 1700]; kol[2] = LEBAR - kol.reduce((a, v) => a + v, 0);
   const jd = ["No", "No. PO", "Keterangan", "Qty", "Harga Satuan (Rp)", ...(asuransi ? ["Premi Asuransi (Rp)"] : []), "Jumlah (Rp)"], rata = (i) => (i === 0 || i === 3 ? "center" : i > 3 ? "right" : "left");
   const th = (a, ks, rt) => brs(a.map((t, i) => sel(ks[i], p(r(t, { b: 1, sz: fs, c: "FFFFFF" }), { lh, sb: pad, sa: pad, j: rt(i), lanjut: true }), { isi: NAVY, v: "center", mar: M })).join(""), true);
-  const pakaiPo = adaPo(lines), P = (a) => a.filter((_, j) => pakaiPo || j !== 1); if (!pakaiPo) kol[2] += kol[1];   // tanpa PO: kolom No. PO hilang, Keterangan melebar
+  const pakaiPo = adaPo(lines), P = (a) => a.filter((_, j) => pakaiPo || j !== 1); if (!pakaiPo) kol[2] += kol[1];
+  const ket = ketSeragam(d, (kol[2] - 180) / 15, (fs * 4) / 3);   // twip dan pt ke px, aturan pecah barisnya sama dengan cetak
+    // tanpa PO: kolom No. PO hilang, Keterangan melebar
   const item = tabel(P(kol), th(P(jd), P(kol), (i) => rata(pakaiPo || !i ? i : i + 1)) + lines.map((l, i) => {
-    const akhir = i === lines.length - 1, t = { bottom: akhir ? ["single", 10, NAVY] : ["dashed", 4, GARIS] }, nm = namaKhusus(l), k = teks(d.ket(l.ket)), ln = nm ? [nm, ...k] : k.length ? k : [String(l.nama || POLOS)];
+    const akhir = i === lines.length - 1, t = { bottom: akhir ? ["single", 10, NAVY] : ["dashed", 4, GARIS] }, nm = namaKhusus(l), k = teks(ket(l.ket)), ln = nm ? [nm, ...k] : k.length ? k : [String(l.nama || POLOS)];
     const s = (j, isi) => sel(kol[j], isi, { tepi: t, mar: M }), q = (v, o = {}) => p(r(v, { sz: fs, ...o }), { lh, sb: pad, sa: pad, j: o.j });
     const c = [q(String(i + 1), { j: "center" }), q(poBaris(l) || "-"), p(ln.map((v, z) => r((z ? "\n" : "") + v, { sz: fs, b: nm && !z })).join(""), { lh, sb: pad, sa: pad }), q(String(l.qty || 1), { j: "center" }), q(uang(l.harga), { j: "right" }),
       ...(asuransi ? [q(d.premiOf(l) > 0 ? uang(d.premiOf(l)) : "-", { j: "right" })] : []), q(uang((l.harga || 0) * (l.qty || 1)), { b: 1, j: "right" })];
