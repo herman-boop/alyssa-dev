@@ -32,6 +32,8 @@ PROMPT = (
     "- no_dok: nomor dokumen yang tercetak atau tertulis di judul/kop (No. BAST, No. DO, No. Invoice, No. PO), persis seperti tertulis. null bila tidak ada atau tidak terbaca. JANGAN menebak.\n"
     "- nopol: nomor polisi kendaraan (huruf-angka-huruf, mis. B 2751 KHH). null bila tidak ada atau tidak terbaca. JANGAN menebak.\n"
     "- tanggal: tanggal pada dokumen itu sendiri (bukan cap waktu foto atau jam di layar), format YYYY-MM-DD. null bila tidak ada.\n"
+    "- Kalau fotonya BUKAN foto dokumen, yaitu yang difoto adalah kendaraan, orang, atau tempat (termasuk orang yang sedang memegang kertas atau STNK di dekat "
+    'mobil), balas {"bukan_dokumen":true,"lembar":[]}. Kalau kertasnya sendiri yang difoto (mengisi sebagian besar foto), itu dokumen.\n'
     "- Jangan mengarang. Lebih baik null daripada salah."
 )
 
@@ -125,6 +127,8 @@ def normalisasi(raw, luas_min: float = 0.04):
     """Hasil AI mentah -> {"lembar": [{sudut|None, jenis|None, no_dok|None, nopol|None, tanggal|None}]}, paling banyak MAKS_LEMBAR.
     Lembar yang kotaknya hampir sama dengan lembar lain (IoU > 0,6) dianggap kembar dan dibuang. Urut dari atas ke bawah, lalu kiri ke kanan
     (urutan baca), supaya halaman PDF gabungan berurutan wajar."""
+    if isinstance(raw, dict) and raw.get("bukan_dokumen") is True and not raw.get("lembar"):   # foto unit; kalau AI juga menyebut lembar, anggap dokumen
+        return {"lembar": [], "bukan_dokumen": True}
     if not isinstance(raw, dict) or not isinstance(raw.get("lembar"), list):
         return {"lembar": []}
     hasil = []
