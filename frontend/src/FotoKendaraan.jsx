@@ -9,7 +9,7 @@ import "./scan.css";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const RASIO_MOBIL = 85.6 / 53.98;     // sama dengan kartu KTP / SIM, jadi pas memenuhi kartu di Surat Pengantar
-const NAMA = { mobil: "Foto mobil", stnk: "Foto STNK", selfie: "Foto driver" };
+const NAMA = { mobil: "Foto mobil", stnk: "Foto STNK" };
 
 /* Kotak mobil (pecahan 0..1) diberi sedikit ruang lalu dijadikan selebar kartu tanpa keluar dari foto. Mobil tidak pernah terpotong selama fotonya cukup. */
 export function kotakMobil(box, W, H) {
@@ -30,9 +30,6 @@ export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan
   const potong = async (semua) => {
     const b = bmp.current, W = b.width || b.naturalWidth, H = b.height || b.naturalHeight;
     if (semua) return cropJpeg(b, null, 1800, 0.92);
-    if (jenis === "selfie") {                      // potret 4:5 dari tengah; pada foto tegak sedikit ke atas supaya kepala tidak terpotong
-      const w = Math.min(W, H * 0.8), h = w / 0.8; return cropJpeg(b, [(W - w) / 2 / W, ((H - h) * 0.3) / H, w / W, h / H], 900, 0.92);
-    }
     if (jenis === "mobil") return cropJpeg(b, kotakMobil(dt.current.box, W, H), 1800, 0.92);
     return (dt.current.quad && await luruskanKartu(b, dt.current.quad, 2200, 0.93, 0, true)) || cropJpeg(b, null, 2200, 0.93);
   };
@@ -42,12 +39,12 @@ export default function FotoKendaraan({ jenis, file, driverId, headers, onSimpan
     hidup.current = true;
     kerja("Merapikan foto…", async () => {
       bmp.current = await loadBitmap(file); let ai = null;
-      if (jenis !== "selfie") try { const fd = new FormData(); fd.append("foto", await downscaleJpeg(bmp.current, 1600), "foto.jpg"); ai = (await axios.post(`${API}/admin/drivers/scan-kendaraan/${jenis}`, fd, { headers, timeout: 60000 })).data; } catch (e) { ai = null; }
+      try { const fd = new FormData(); fd.append("foto", await downscaleJpeg(bmp.current, 1600), "foto.jpg"); ai = (await axios.post(`${API}/admin/drivers/scan-kendaraan/${jenis}`, fd, { headers, timeout: 60000 })).data; } catch (e) { ai = null; }
       dt.current = { box: ai?.box || null, quad: ai?.sudut || null, nopol: ai?.nopol || "" };
       if (jenis === "stnk" && !dt.current.quad) { const r = await deteksiSudutFoto(file); if (r.otomatis) dt.current.quad = r.quad; }
       if (!hidup.current) return;
       if (ai && !ai.ada) setInfo(`${jenis === "mobil" ? "Mobil" : "STNK"} tidak terbaca di foto ini. Periksa apakah fotonya sudah benar.`);
-      else if (jenis !== "selfie" && (jenis === "mobil" ? !dt.current.box : !dt.current.quad)) setInfo(jenis === "mobil" ? "Potongan diambil dari tengah foto. Kalau mobilnya terpotong, pilih Foto penuh." : "Tepi STNK tidak ditemukan. Tekan Atur sudut untuk memotongnya.");
+      else if (jenis === "mobil" ? !dt.current.box : !dt.current.quad) setInfo(jenis === "mobil" ? "Potongan diambil dari tengah foto. Kalau mobilnya terpotong, pilih Foto penuh." : "Tepi STNK tidak ditemukan. Tekan Atur sudut untuk memotongnya.");
       await pasang(await potong(false));
     });
     return () => { hidup.current = false; };

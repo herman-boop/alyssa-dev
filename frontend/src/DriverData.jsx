@@ -259,7 +259,7 @@ export default function DriverData({ embedded = false }) {
     const tgl = new Date(`${tanggal}T12:00:00`).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
     // semua foto dimuat dulu; yang gagal dibuka tidak dicetak (daripada kartu kosong), STNK dipakai lagi di lampiran
     const muat = {}, siap = { ...drv };
-    await Promise.all([...fotoSurat(drv, mode, ken).map((f) => f.k), "selfie"].filter((k) => drv[`foto_${k}`]).map((k) => new Promise((res) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { muat[k] = im; res(); }; im.onerror = () => { siap[`foto_${k}`] = null; res(); }; im.src = drv[`foto_${k}`]; })));
+    await Promise.all(fotoSurat(drv, mode, ken).map(({ k }) => new Promise((res) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { muat[k] = im; res(); }; im.onerror = () => { siap[`foto_${k}`] = null; res(); }; im.src = drv[`foto_${k}`]; })));
     const container = document.createElement("div");
     container.style.cssText = `position:fixed;left:-9999px;top:0;width:${LEBAR_SURAT}px;background:#fff;`;
     container.innerHTML = htmlSuratPengantar(siap, { mode, tgl, nomor, logoUrl: `${window.location.origin}/logo.png`, kendaraan: ken });
@@ -399,7 +399,7 @@ export default function DriverData({ embedded = false }) {
                 <input type="file" accept="image/*" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setFotoKen({ jenis: k, file: f }); }} data-testid={`surat-file-${k}`} />
                 {ada && <span style={{ display: "block", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: "#EF9F27", padding: "8px 0" }}>Ganti {label}</span>}
               </label>
-              {ada && k !== "selfie" && <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36, fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={ken[k]} onChange={(e) => setSuratPilih({ ...suratPilih, ken: { ...ken, [k]: e.target.checked } })} style={{ width: 18, height: 18 }} data-testid={`surat-ikut-${k}`} />Ikut dicetak</label>}
+              {ada && <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36, fontSize: 12.5, cursor: "pointer" }}><input type="checkbox" checked={ken[k]} onChange={(e) => setSuratPilih({ ...suratPilih, ken: { ...ken, [k]: e.target.checked } })} style={{ width: 18, height: 18 }} data-testid={`surat-ikut-${k}`} />Ikut dicetak</label>}
             </div>);
         };
         return (
@@ -413,8 +413,8 @@ export default function DriverData({ embedded = false }) {
               </div>
               {md === "pasangan" && (!adaKtp || !adaSim) && <div style={{ fontSize: 11, color: "#EF9F27", marginTop: 10 }}>Foto {adaKtp ? "SIM" : adaSim ? "KTP" : "KTP dan SIM"} belum ada, jadi yang tampil hanya foto yang tersedia.</div>}
               {md === "sim" && !adaSim && <div style={{ fontSize: 11, color: "#EF9F27", marginTop: 10 }}>Foto SIM belum diunggah, surat tercetak tanpa foto.</div>}
-              <div style={{ fontWeight: 800, fontSize: 13, margin: "16px 0 8px" }}>Kendaraan dan foto driver</div>
-              <div style={{ display: "flex", gap: 10 }}>{slot("mobil", "foto mobil")}{slot("stnk", "STNK")}{slot("selfie", "foto driver")}</div>
+              <div style={{ fontWeight: 800, fontSize: 13, margin: "16px 0 8px" }}>Kendaraan</div>
+              <div style={{ display: "flex", gap: 10 }}>{slot("mobil", "foto mobil")}{slot("stnk", "STNK")}</div>
               <label style={{ display: "block", fontSize: 12, color: "#8b949e", marginTop: 10 }}>No. polisi
                 <input style={{ ...S.input, fontSize: 15, marginTop: 4, minHeight: 42 }} value={dv.nopol_mobil || ""} maxLength={20} placeholder="Terisi otomatis dari foto, bisa diketik" onChange={(e) => setSuratPilih({ ...suratPilih, drv: { ...dv, nopol_mobil: e.target.value.toUpperCase() }, nopolUbah: true })} data-testid="surat-nopol" /></label>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
@@ -423,7 +423,7 @@ export default function DriverData({ embedded = false }) {
               </div>
             </div>
             {fotoKen && <FotoKendaraan key={fotoKen.jenis} jenis={fotoKen.jenis} file={fotoKen.file} driverId={dv.driver_id} headers={headers} onBatal={() => setFotoKen(null)}
-              onSimpan={(baru, nopol) => { setFotoKen(null); flash("Foto tersimpan"); setSuratPilih((s) => ({ ...s, ken: fotoKen.jenis === "selfie" ? s.ken : { ...s.ken, [fotoKen.jenis]: true }, drv: { ...s.drv, ...baru, ...(nopol && !s.drv.nopol_mobil ? { nopol_mobil: nopol } : {}) }, nopolUbah: s.nopolUbah || (!!nopol && !s.drv.nopol_mobil) })); }} />}
+              onSimpan={(baru, nopol) => { setFotoKen(null); flash("Foto tersimpan"); setSuratPilih((s) => ({ ...s, ken: { ...s.ken, [fotoKen.jenis]: true }, drv: { ...s.drv, ...baru, ...(nopol && !s.drv.nopol_mobil ? { nopol_mobil: nopol } : {}) }, nopolUbah: s.nopolUbah || (!!nopol && !s.drv.nopol_mobil) })); }} />}
           </div>);
       })()}
       {detail && <DetailModal drv={detail} headers={headers} onClose={() => { setDetail(null); load(); }} onPrint={(d) => bukaSurat(d || detail)} flash={flash} />}

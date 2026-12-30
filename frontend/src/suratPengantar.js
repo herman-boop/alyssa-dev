@@ -73,7 +73,6 @@ export function htmlSuratPengantar(drv, { mode = "pasangan", tgl = "", nomor = "
 
       ${judul("DATA DRIVER", "orang", 200)}
       <div style="display:flex;align-items:center;border:1px solid ${C.garis};border-radius:10px;padding:${padat ? 10 : 14}px 20px;margin-bottom:${sela}px">
-        ${d.foto_selfie ? `<div style="width:104px;height:130px;flex-shrink:0;border-radius:8px;background:${C.lembut} url(&quot;${url(d.foto_selfie)}&quot;) center/cover no-repeat"></div><div style="width:1px;height:120px;background:${C.garis};margin:0 22px;flex-shrink:0"></div>` : ""}
         <div style="min-width:0">
           <div style="font-size:${String(d.nama || "").length > 34 ? 16 : 21}px;font-weight:700;color:${C.navy};line-height:27px;margin-bottom:4px">${esc(String(d.nama || "-").toUpperCase())}</div>
           ${baris("No. Identitas", samar(d.no_ktp))}
