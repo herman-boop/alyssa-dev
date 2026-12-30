@@ -27,6 +27,7 @@ import kpi  # KPI & poin Admin Operasional 2 (pekan Minggu 09:00 WIB)
 import aktivitas  # Riwayat Aktivitas akun
 import belum_tagih  # Excel unit PO belum ditagih
 import permintaan_harga  # upload permintaan harga pelanggan -> HPP + Excel hasil
+import unit_dobel
 import input_kilat
 import po_duplikat  # duplikat PO ke pelanggan lain (penagihan terpisah)
 import konfirmasi_harga  # Excel konfirmasi harga: deal vs invoice per unit
@@ -1841,10 +1842,11 @@ async def edit_invoice_lines(doc_id: str, body: Dict[str, Any] = Body(...)):
 
 @api_router.delete("/admin/doc-history/{doc_id}", dependencies=[Depends(require_admin_pin)])
 async def delete_doc_history(doc_id: str):
-    """Hapus 1 record arsip dokumen."""
-    res = await db.doc_history.delete_one({"id": doc_id})
-    if res.deleted_count == 0:
+    """Hapus 1 dokumen dari histori: dipindah ke arsip, bisa dikembalikan lewat Unit Dobel > Arsip."""
+    d = await db.doc_history.find_one({"id": doc_id})
+    if not d:
         raise HTTPException(404, "Dokumen tidak ditemukan")
+    await unit_dobel.pindahkan(db, d, "dihapus manual")
     return {"ok": True, "id": doc_id}
 
 
@@ -12410,6 +12412,45 @@ async def admin_doc_duplikat_bereskan(body: DocDupBody):
         raise HTTPException(404, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+class UnitDobelBody(BaseModel):
+    keep_id: str
+    ids: List[str]
+
+
+class PulihkanBody(BaseModel):
+    id: str
+
+
+async def _unit_dobel(aksi):
+    try:
+        return await aksi
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@api_router.get("/admin/doc-duplikat/unit", dependencies=[Depends(require_admin_pin)])
+async def admin_unit_dobel():
+    """Unit yang sama tertagih di beberapa invoice pelanggan yang sama, walau nomornya beda."""
+    return {"groups": await unit_dobel.daftar(db)}
+
+
+@api_router.post("/admin/doc-duplikat/unit/arsipkan", dependencies=[Depends(require_admin_pin)])
+async def admin_unit_dobel_arsipkan(body: UnitDobelBody):
+    return await _unit_dobel(unit_dobel.arsipkan(db, body.keep_id, body.ids))
+
+
+@api_router.get("/admin/doc-duplikat/arsip", dependencies=[Depends(require_admin_pin)])
+async def admin_arsip_dokumen():
+    return {"items": await unit_dobel.arsip(db)}
+
+
+@api_router.post("/admin/doc-duplikat/pulihkan", dependencies=[Depends(require_admin_pin)])
+async def admin_pulihkan_dokumen(body: PulihkanBody):
+    return await _unit_dobel(unit_dobel.pulihkan(db, body.id))
 
 
 class NamaKembarBody(BaseModel):
