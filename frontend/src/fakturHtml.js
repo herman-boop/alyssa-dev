@@ -11,6 +11,21 @@ const POLOS = "Jasa Pengiriman";
 
 export const poBaris = (l) => String(l.customer_po_number ?? l.po ?? "").trim();
 export const adaPo = (lines) => lines.some(poBaris);   // tanpa PO: kolom No. PO tidak dicetak, jadi Keterangan cukup satu baris
+/* Kolom Keterangan seragam: semua muat satu baris = satu baris. Kalau ada satu saja yang tidak muat, SEMUA dipecah di tempat yang sama:
+   atas nama unit, bawah nomor rangka + rute. Teks tanpa rangka / rute, atau yang sudah berbaris-baris, dibiarkan. */
+const RE_RANGKA = /\s(?=(?=[A-Z0-9]*[A-Z])(?:[A-Z]*\d){4}[A-Z0-9]*\b)(?=[A-Z0-9]{10,20}\b)/i;
+export function pecahKet(s) {
+  const t = String(s || ""); if (/<br/i.test(t)) return t;
+  const p = t.indexOf(" | "); if (p > 0) return `${t.slice(0, p)}<br>${t.slice(p + 3)}`;
+  const m = RE_RANGKA.exec(t); if (m && m.index > 0) return `${t.slice(0, m.index)}<br>${t.slice(m.index + 1)}`;
+  const r = t.lastIndexOf(" ("); return r > 0 ? `${t.slice(0, r)}<br>${t.slice(r + 1)}` : t;
+}
+// taksiran lebar teks Inter (em), sedikit dilebihkan supaya tidak ada yang meleset jadi dua baris sendirian
+const lebarEm = (s) => Array.from(String(s).replace(/<[^>]*>/g, "").replace(/&[a-z#0-9]+;/gi, "&")).reduce((a, c) => a + (c === " " ? 0.29 : /[MW]/.test(c) ? 0.9 : /[A-Z]/.test(c) ? 0.7 : /[0-9]/.test(c) ? 0.66 : /[ijl.,:;|()'I]/.test(c) ? 0.35 : 0.6), 0);
+export function ketSeragam({ lines, ket }, lebarPx, fontPx) {
+  const panjang = lines.some((l) => ket(l.ket).split(/<br\s*\/?>/i).some((b) => lebarEm(b) * fontPx > lebarPx));
+  return panjang ? (s) => pecahKet(ket(s)) : ket;
+}
 /* Kerapatan 0 (lega) sampai 3 (paling rapat). 10 unit + riwayat pembayaran harus muat 1 halaman A4. */
 export const kerapatan = (n, bayar, asuransi) => (n >= 13 || (n >= 8 && bayar && asuransi) ? 3 : n >= 6 || (bayar && n >= 4) ? 2 : n >= 4 || bayar ? 1 : 0);
 /* No. PO di header: kalau banyak dan semuanya sudah tercetak per baris di tabel, cukup jumlahnya. PO yang tidak ada di tabel tetap ditulis lengkap. */
@@ -68,15 +83,16 @@ export const tandaTangan = (extra, stempel) => `<div class="td"><div class="hk">
 export const kakiDokumen = (nomor) => `<div class="ft"><span>${esc(nomor)}</span><span>${esc(DOC_BRAND.tagline)}</span><span>PT Alyssa Auto Logistik</span></div>`;
 
 export function fakturHtml(d) {
-  const { lines, noInvoice, extra, withTax, termasuk, subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa, stempel, bank, ket, pesan, noPo, opt } = d;
+  const { lines, noInvoice, extra, withTax, termasuk, subtotal, dpp, ppn, pph23, premi, premiOf, insRate, insBase, total, pays, diterima, sisa, stempel, bank, pesan, noPo, opt } = d;
   const n = lines.length, bayar = pays.length > 0, asuransi = lines.some((l) => premiOf(l) > 0);
   const lv = kerapatan(n, bayar, asuransi);
+  const po = adaPo(lines), kol = (asuransi ? [28, lv > 1 ? 98 : 88, 0, 32, 96, 100, 96] : lv > 1 ? [32, 150, 0, 36, 118, 108] : po ? [32, 112, 0, 40, 134, 120] : [32, 112, 0, 36, 128, 108]).filter((_, i) => po || i !== 1);
+  const ket = ketSeragam(d, 718 - kol.reduce((a, b) => a + b, 0) - 16, [12.5, 12, 10.5, 10][lv]);   // 718 px = 190 mm
   // nama baris selain "Jasa Pengiriman" (mis. biaya tambahan) ikut di Keterangan supaya tidak hilang
   const isiKet = (l) => { const k = ket(l.ket), nm = String(l.nama || "").trim(), khusus = nm && nm !== POLOS && !String(l.ket || "").includes(nm); return khusus ? `<b>${esc(nm)}</b>${k ? `<br>${k}` : ""}` : k || esc(nm || POLOS); };
   const baris = (k, v, c = "") => `<div class="rw ${c}"><span>${k}</span><span>${v}</span></div>`;
   const rp = (v) => `Rp ${uang(v)}`;
   const kolom = (a) => `<colgroup>${a.map((w) => (w ? `<col style="width:${w}px">` : "<col>")).join("")}</colgroup>`;
-  const po = adaPo(lines);
   const poAtas = poHeader(noPo, lines), poTeks = patah(poAtas) || "-";
   const css = cssDokumen(lv, opt), skrip = skripCetak(opt);
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=${opt.forImage ? 766 : 756}"><title>${esc(noInvoice)}</title><style>${css}</style></head><body>
@@ -85,7 +101,7 @@ ${opt.preview ? `<div class="pv-bar"><span>Pratinjau. Nomor faktur diberikan saa
 ${kopDokumen("FAKTUR / INVOICE")}
 <div class="dua"><div><div class="lb">DITAGIHKAN KEPADA</div><div class="nm">${esc(extra.customer_nama) || "-"}</div></div>
 <table class="mt"><tr><td>Faktur #</td><td>${esc(noInvoice)}</td></tr><tr><td>Tanggal</td><td>${tgl(d.tanggal)}</td></tr><tr><td>Jatuh Tempo</td><td>${tgl(extra.jatuhTempo)}</td></tr><tr><td>No. PO Customer</td><td${poAtas.length > 60 ? ` class="kc"` : ""}>${poTeks}</td></tr></table></div>
-<table class="it">${kolom((asuransi ? [28, lv > 1 ? 98 : 88, 0, 32, 96, 100, 96] : lv > 1 ? [32, 150, 0, 36, 118, 108] : po ? [32, 112, 0, 40, 134, 120] : [32, 112, 0, 36, 128, 108]).filter((_, i) => po || i !== 1))}<thead><tr><th class="c">No</th>${po ? "<th>No. PO</th>" : ""}<th>Keterangan</th><th class="c">Qty</th><th class="r">Harga Satuan (Rp)</th>${asuransi ? `<th class="r">Premi Asuransi (Rp)</th>` : ""}<th class="r">Jumlah (Rp)</th></tr></thead><tbody>
+<table class="it">${kolom(kol)}<thead><tr><th class="c">No</th>${po ? "<th>No. PO</th>" : ""}<th>Keterangan</th><th class="c">Qty</th><th class="r">Harga Satuan (Rp)</th>${asuransi ? `<th class="r">Premi Asuransi (Rp)</th>` : ""}<th class="r">Jumlah (Rp)</th></tr></thead><tbody>
 ${lines.map((l, i) => `<tr><td class="c">${i + 1}</td>${po ? `<td>${patah(poBaris(l)) || "-"}</td>` : ""}<td>${isiKet(l)}</td><td class="c">${l.qty || 1}</td><td class="r">${uang(l.harga)}</td>${asuransi ? `<td class="r">${premiOf(l) > 0 ? `${uang(premiOf(l))}<div class="kc">Pertanggungan ${uang(l.ins_nilai)}</div>` : "-"}</td>` : ""}<td class="r k">${uang((l.harga || 0) * (l.qty || 1))}</td></tr>`).join("")}
 </tbody></table>
 <div class="sm"><div class="ct">
