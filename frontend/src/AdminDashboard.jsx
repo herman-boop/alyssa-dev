@@ -338,6 +338,8 @@ function Dashboard({ pin, me, onLogout }) {
   const [legsModal, setLegsModal] = useState(null);
   const [bonusModal, setBonusModal] = useState(null);
   const [toast, setToast] = useState("");
+  const [modePo, setModePo] = useState("cek");   // tab Pesanan: "cek" (daftar PO, bawaan) | "input" (Input Kilat)
+  const daftarPoRef = useRef(null);
   // Keranjang unit lintas-PO → Jadwal Pengiriman Gabungan
   const [jadwalCart, setJadwalCart] = useState([]); // [{order_id, customer_nama, asal_kota, tujuan_kota, unit}]
   const [showJadwalGab, setShowJadwalGab] = useState(false);
@@ -776,7 +778,12 @@ function Dashboard({ pin, me, onLogout }) {
 
       {activeTab === "pesanan" && <>
 
-      <InputKilat headers={headers} vehicleTypes={vehicleTypes} onJadi={loadAll} />
+      {/* Pilihan: Cek PO langsung turun ke pencarian + daftar; Input PO membuka Input Kilat */}
+      <div className="ik-pilih" role="group" aria-label="Pilih kegiatan">
+        <button type="button" aria-pressed={modePo === "cek"} onClick={() => { setModePo("cek"); setTimeout(() => daftarPoRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 0); }} data-testid="po-cek">Cek PO</button>
+        <button type="button" aria-pressed={modePo === "input"} onClick={() => setModePo("input")} data-testid="po-input">Input PO</button>
+      </div>
+      {modePo === "input" && <InputKilat headers={headers} vehicleTypes={vehicleTypes} onJadi={loadAll} />}
 
       {/* ── Metric row ── */}
       {stats && (
@@ -811,7 +818,7 @@ function Dashboard({ pin, me, onLogout }) {
       />
 
       {/* ── Filters (satu baris) ── */}
-      <section className="adm-filterbar-v2" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 18 }}>
+      <section ref={daftarPoRef} className="adm-filterbar-v2" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 18, scrollMarginTop: 12 }}>
         <div className="adm-search-wrap" style={{ flex: "1 1 240px", minWidth: 200 }}>
           <span className="adm-search-ico"><IcoSearch /></span>
           <input
