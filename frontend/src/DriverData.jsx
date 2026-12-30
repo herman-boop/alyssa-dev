@@ -435,7 +435,7 @@ export default function DriverData({ embedded = false }) {
               onSimpan={(baru, nopol) => { setFotoKen(null); flash("Foto tersimpan"); setSuratPilih((s) => ({ ...s, ken: { ...s.ken, [fotoKen.jenis]: true }, drv: { ...s.drv, ...baru, ...(nopol && !s.drv.nopol_mobil ? { nopol_mobil: nopol } : {}) }, nopolUbah: s.nopolUbah || (!!nopol && !s.drv.nopol_mobil) })); }} />}
           </div>);
       })()}
-      {detail && <DetailModal drv={detail} headers={headers} onClose={() => { setDetail(null); load(); }} onPrint={() => bukaSurat(detail)} flash={flash} />}
+      {detail && <DetailModal drv={detail} headers={headers} onClose={() => { setDetail(null); load(); }} onPrint={(d) => bukaSurat(d || detail)} flash={flash} />}
     </div>
   );
 }
@@ -541,7 +541,9 @@ function DriverModal({ mode, driver, headers, onClose, onSaved }) {
   // Scan KTP/SIM otomatis: foto hasil potongan ditahan di sini dan baru diunggah saat driver disimpan.
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState({ ok: "", warn: [], err: "" });
-  const [fotoBaru, setFotoBaru] = useState({ ktp: null, sim: null });     // { blob, url }
+  const [fotoBaru, setFotoBaru] = useState({ ktp: null, sim: null, mobil: null, stnk: null });     // { blob, url }
+  const [fotoKen, setFotoKen] = useState(null);     // { jenis, file } yang sedang dirapikan
+  const nopolAwal = (driver && driver.nopol_mobil) || "";
   const scanRef = useRef(null);
   useEffect(() => () => { ["ktp", "sim"].forEach(k => fotoBaru[k] && URL.revokeObjectURL(fotoBaru[k].url)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -580,13 +582,15 @@ function DriverModal({ mode, driver, headers, onClose, onSaved }) {
       if (mode === "add") { const r = await axios.post(base, form, { headers }); id = r.data.driver_id; }
       else await axios.patch(`${base}/${id}`, form, { headers });
       const gagalFoto = [];
-      for (const k of ["ktp", "sim"]) {
+      for (const k of ["ktp", "sim", "mobil", "stnk"]) {
         if (!fotoBaru[k]) continue;
         try {
           const fd = new FormData(); fd.append("foto", fotoBaru[k].blob, `${k}.jpg`);
           await axios.post(`${base}/${id}/foto/${k}`, fd, { headers });
         } catch { gagalFoto.push(k.toUpperCase()); }
       }
+      const nopol = (form.nopol_mobil || "").trim();
+      if (nopol !== nopolAwal) { try { await axios.patch(`${base}/${id}/nopol`, { nopol_mobil: nopol }, { headers }); } catch { alert("Driver tersimpan, tapi no. polisi gagal disimpan. Isi lagi lewat Edit driver."); } }
       if (gagalFoto.length) alert(`Driver tersimpan, tapi foto ${gagalFoto.join(" & ")} gagal diunggah. Upload ulang lewat Detail driver.`);
       onSaved();
     } catch (e) { alert("Gagal: " + (e?.response?.data?.detail || "error")); }
@@ -599,7 +603,7 @@ function DriverModal({ mode, driver, headers, onClose, onSaved }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.7)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={onClose}>
-      <div style={{ background: "#161b22", border: "1px solid #30363d", borderRadius: 12, width: "100%", maxWidth: 500, maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+      <div style={{ background: "#161b22", border: "1px solid #30363d", borderRadius: 12, width: "100%", maxWidth: 500, maxHeight: "90dvh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
         <div style={{ padding: "16px 20px", borderBottom: "1px solid #21262d", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontWeight: 800, fontSize: 14, color: "#EF9F27" }}>{mode === "add" ? "Tambah Driver Baru" : `Edit — ${driver.nama}`}</div>
           <button onClick={onClose} style={{ background: "none", border: "none", color: "#8b949e", cursor: "pointer" }}><IcoX /></button>
@@ -627,9 +631,23 @@ function DriverModal({ mode, driver, headers, onClose, onSaved }) {
               </div>
             )}
           </div>
+          <div style={{ marginBottom: 14, padding: 12, borderRadius: 10, border: "1px dashed #EF9F27", background: "#1a1408" }} data-testid="driver-kendaraan">
+            <div style={{ fontSize: 12, fontWeight: 800, color: "#EF9F27", marginBottom: 4 }}>Foto mobil &amp; STNK</div>
+            <div style={{ fontSize: 11, color: "#8b949e", marginBottom: 10, lineHeight: 1.5 }}>Dipotong dan diluruskan otomatis, lalu ikut tercetak di Surat Pengantar.</div>
+            <div style={{ display: "flex", gap: 10 }}>
+              {[["mobil", "foto mobil"], ["stnk", "STNK"]].map(([k, l]) => { const url = fotoBaru[k] ? fotoBaru[k].url : form[`foto_${k}`]; return (
+                <label key={k} style={{ flex: 1, minWidth: 0, cursor: "pointer", position: "relative" }}>
+                  <div style={{ aspectRatio: "4 / 3", borderRadius: 8, border: `1px ${url ? "solid" : "dashed"} #6b7688`, background: url ? `#0d1117 url("${url}") center/contain no-repeat` : "#0d1117", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 700, color: "#c9d1d9", textAlign: "center", padding: 8 }}>{url ? "" : `Upload ${l}`}</div>
+                  <input type="file" accept="image/*" style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (f) setFotoKen({ jenis: k, file: f }); }} data-testid={`driver-file-${k}`} />
+                  {url && <span style={{ display: "block", textAlign: "center", fontSize: 12, fontWeight: 700, color: "#EF9F27", padding: "8px 0 2px" }}>Ganti {l}</span>}
+                </label>); })}
+            </div>
+            <label style={{ ...L2, marginTop: 10 }}>No. Polisi</label>
+            <input style={I} value={form.nopol_mobil || ""} maxLength={20} onChange={e => set("nopol_mobil", e.target.value.toUpperCase())} placeholder="Terisi otomatis dari foto, bisa diketik" data-testid="driver-nopol" />
+          </div>
           <div style={{ marginBottom: 10 }}>
             <label style={L2}>Nama Lengkap *</label>
-            <input style={I} value={form.nama} onChange={e => set("nama", e.target.value)} placeholder="Budi Santoso" autoFocus />
+            <input style={I} value={form.nama} onChange={e => set("nama", e.target.value)} placeholder="Budi Santoso" />
           </div>
           <div style={G}>
             <div><label style={L2}>No. HP</label><input style={I} value={form.no_hp} onChange={e => set("no_hp", e.target.value)} placeholder="0812..." /></div>
@@ -661,13 +679,16 @@ function DriverModal({ mode, driver, headers, onClose, onSaved }) {
           </button>
         </div>
       </div>
+      {fotoKen && <FotoKendaraan key={fotoKen.jenis} jenis={fotoKen.jenis} file={fotoKen.file} headers={headers} onBatal={() => setFotoKen(null)}
+        onHasil={(blob, nopol) => { const k = fotoKen.jenis; setFotoBaru(b => { if (b[k]) URL.revokeObjectURL(b[k].url); return { ...b, [k]: { blob, url: URL.createObjectURL(blob) } }; }); if (nopol) setForm(f => (f.nopol_mobil ? f : { ...f, nopol_mobil: nopol })); setFotoKen(null); }} />}
     </div>
   );
 }
 
 /* ── Detail / Foto Modal ── */
 function DetailModal({ drv, headers, onClose, onPrint, flash }) {
-  const fileRefs = { ktp: useRef(), sim: useRef() };
+  const fileRefs = { ktp: useRef(), sim: useRef(), mobil: useRef(), stnk: useRef() };
+  const [fotoKen, setFotoKen] = useState(null);
   const [uploading, setUploading] = useState(null);
   const [localDrv, setLocalDrv] = useState(drv);
   const [catatanLog, setCatatanLog] = useState(drv.catatan_log || []);
@@ -710,22 +731,30 @@ function DetailModal({ drv, headers, onClose, onPrint, flash }) {
 
   const SLOTS = [
     { key: "ktp", label: "Foto KTP", ico: "🪪" },
-    { key: "sim", label: "Foto SIM", ico: "🚗" },
+    { key: "sim", label: "Foto SIM", ico: "💳" },
+    { key: "mobil", label: "Foto Mobil", ico: "🚚", kendaraan: true },
+    { key: "stnk", label: "STNK", ico: "📄", kendaraan: true },
   ];
   const verified = localDrv.status !== "pending";
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.8)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={onClose}>
-      <div style={{ background: "#161b22", border: "1px solid #30363d", borderRadius: 12, width: "100%", maxWidth: 560, maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+      {fotoKen && <FotoKendaraan key={fotoKen.jenis} jenis={fotoKen.jenis} file={fotoKen.file} driverId={drv.driver_id} headers={headers} onBatal={() => setFotoKen(null)}
+        onSimpan={async (baru, nopol) => {
+          const isi = nopol && !localDrv.nopol_mobil ? { nopol_mobil: nopol } : {};
+          setFotoKen(null); setLocalDrv(d => ({ ...d, ...baru, ...isi })); flash("Foto berhasil diupload!");
+          if (isi.nopol_mobil) { try { await axios.patch(`${API}/admin/drivers/${drv.driver_id}/nopol`, isi, { headers }); } catch { flash("Foto tersimpan, no. polisi gagal disimpan"); } }
+        }} />}
+      <div style={{ background: "#161b22", border: "1px solid #30363d", borderRadius: 12, width: "100%", maxWidth: 560, maxHeight: "90dvh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
         <div style={{ padding: "16px 20px", borderBottom: "1px solid #21262d", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontWeight: 800, fontSize: 14, color: "#EF9F27" }}>Detail Driver — {localDrv.nama}</div>
           <div style={{ display: "flex", gap: 6 }}>
-            <button onClick={onPrint} style={{ ...S.btn("#30363d", "#e6edf3"), fontSize: 11, padding: "5px 10px" }}><IcoPrint /> Surat Pengantar</button>
+            <button onClick={() => onPrint(localDrv)} style={{ ...S.btn("#30363d", "#e6edf3"), fontSize: 11, padding: "5px 10px" }}><IcoPrint /> Surat Pengantar</button>
             <button onClick={onClose} style={{ background: "none", border: "none", color: "#8b949e", cursor: "pointer" }}><IcoX /></button>
           </div>
         </div>
         <div style={{ padding: 20 }}>
-          {/* Dokumen: hanya KTP & SIM */}
+          {/* Dokumen: KTP, SIM, foto mobil, STNK */}
           <div style={{ fontSize: 10, color: "#8b949e", fontWeight: 700, letterSpacing: .5, textTransform: "uppercase", marginBottom: 8 }}>Dokumen</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, marginBottom: 16 }}>
             {SLOTS.map(sl => (
@@ -733,7 +762,7 @@ function DetailModal({ drv, headers, onClose, onPrint, flash }) {
                 <div style={{ width: "100%", aspectRatio: "4/3", background: "#0d1117", border: "1px solid #30363d", borderRadius: 8, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8, cursor: "pointer", position: "relative" }}
                   onClick={() => fileRefs[sl.key].current?.click()}>
                   {localDrv[`foto_${sl.key}`]
-                    ? <img src={localDrv[`foto_${sl.key}`]} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ? <img src={localDrv[`foto_${sl.key}`]} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                     : <span style={{ fontSize: 32 }}>{sl.ico}</span>}
                   <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.4)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: ".2s" }}
                     onMouseEnter={e => e.currentTarget.style.opacity = 1} onMouseLeave={e => e.currentTarget.style.opacity = 0}>
@@ -745,7 +774,7 @@ function DetailModal({ drv, headers, onClose, onPrint, flash }) {
                   style={{ fontSize: 10, padding: "4px 10px", borderRadius: 6, border: "1px solid #30363d", background: "none", color: "#8b949e", cursor: "pointer", width: "100%" }}>
                   {uploading === sl.key ? "Uploading..." : localDrv[`foto_${sl.key}`] ? "Ganti Foto" : "Upload"}
                 </button>
-                <input ref={fileRefs[sl.key]} type="file" accept="image/*" style={{ display: "none" }} onChange={e => uploadFoto(sl.key, e.target.files[0])} />
+                <input ref={fileRefs[sl.key]} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; if (sl.kendaraan) setFotoKen({ jenis: sl.key, file: f }); else uploadFoto(sl.key, f); }} data-testid={`detail-file-${sl.key}`} />
               </div>
             ))}
           </div>
@@ -759,7 +788,7 @@ function DetailModal({ drv, headers, onClose, onPrint, flash }) {
             {[
               ["ID Driver", localDrv.driver_id], ["Nama", localDrv.nama], ["No. HP", localDrv.no_hp || "—"],
               ["No. KTP", localDrv.no_ktp || "—"], ["No. SIM", localDrv.no_sim ? `${localDrv.no_sim} (SIM ${localDrv.tipe_sim || "?"})` : "—"],
-              ["Alamat", localDrv.alamat || "—"], ["Status", localDrv.status], ["Bergabung", fmtDate(localDrv.created_at)],
+              ["No. Polisi", localDrv.nopol_mobil || "—"], ["Alamat", localDrv.alamat || "—"], ["Status", localDrv.status], ["Bergabung", fmtDate(localDrv.created_at)],
             ].map(([k, v]) => (
               <div key={k} style={{ display: "flex", gap: 12, borderBottom: "1px solid #21262d", padding: "7px 0", fontSize: 12 }}>
                 <span style={{ color: "#8b949e", width: 100, flexShrink: 0 }}>{k}</span>
