@@ -23,3 +23,8 @@
 .ik-lain, .ik-jadi button, .ik-salah button { min-height: 44px; padding: 0 16px; border: 1px solid #94a3b8; border-radius: 8px; background: transparent; color: var(--k-teks); font: inherit; font-weight: 700; cursor: pointer; }
 .oc-kurang { display: block; padding: 8px 14px; font-size: 13px; color: #8a5a00; background: #fff6e0; border-bottom: 1px solid #f0d9a0; }
 @media (max-width: 560px) { .ik { padding: 14px 12px; } .ik-baris { flex-direction: column; } .ik-baris input { flex: none; width: 100%; } .ik-ok { min-height: 50px; } }
+/* Pilihan Cek PO / Input PO di atas tab Pesanan */
+.ik-pilih { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; max-width: 520px; }
+.ik-pilih button { min-height: 50px; border: 1px solid #94a3b8; border-radius: 10px; background: #fff; color: #111a28; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.ik-pilih button[aria-pressed="true"] { background: #0b6f80; border-color: #0b6f80; color: #fff; }
+.ik-pilih button:focus-visible { outline: 3px solid #3aa6b5; outline-offset: 2px; }
