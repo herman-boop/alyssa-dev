@@ -103,7 +103,8 @@ export function HistHapus({ rec, jenis, onBatal, onHapus }) {
         <dl id="hd-hapus-isi">
           <dt>Dokumen</dt><dd>{jenis}, {rec.no_dokumen || "tanpa nomor"}</dd>
           <dt>Nama</dt><dd>{rec.customer || "-"}</dd>
-          {(rec.payments || []).length ? <><dt>Pembayaran</dt><dd className="hd-warn">{rec.payments.length} pembayaran tercatat di dokumen ini ikut hilang.</dd></> : null}
+          {(rec.payments || []).length ? <><dt>Pembayaran</dt><dd className="hd-warn">{rec.payments.length} pembayaran tercatat di dokumen ini ikut keluar dari histori.</dd></> : null}
+          <dt>Setelah dihapus</dt><dd>Pindah ke arsip, bisa dikembalikan lewat Unit Dobel, tab Arsip.</dd>
         </dl>
         <div className="hd-dialog-foot">
           <button ref={batal} type="button" className="hd-btn" onClick={onBatal} data-testid="dochist-hapus-batal">Batal</button>

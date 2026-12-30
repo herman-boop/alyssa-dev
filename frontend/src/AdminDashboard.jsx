@@ -53,6 +53,7 @@ import DaftarHargaGrid from "./DaftarHargaGrid";
 import PermintaanHarga from "./PermintaanHarga";
 import SimpanKeKalkulator from "./SimpanKeKalkulator";
 import InputKilat from "./InputKilat";
+import UnitDobel from "./UnitDobel";
 import { yangKurang } from "./kilatBaca";
 import { daftarDriverRows, daftarDriverCsv, kunciNamaDriver } from "./daftarDriver";   // armada & jasa: lihat daftarDriver.js
 import { namaUntukLink, pesanLinkTugas } from "./pesanLinkTugas";
@@ -5968,6 +5969,7 @@ function HistoriDokumen({ headers }) {
   };
   const [suratRec, setSuratRec] = useState(null);     // faktur yang lagi dibuka modal Surat Permohonan Pembayaran
   const [showDup, setShowDup] = useState(false);      // modal nomor faktur dobel
+  const [showUnitDobel, setShowUnitDobel] = useState(false);   // unit sama di beberapa invoice + arsip
   const [showPPP, setShowPPP] = useState(false);      // laporan penjualan per pelanggan
   const [delRec, setDelRec] = useState(null);         // dokumen yang menunggu konfirmasi hapus
   const atasDaftar = useRef(null);
@@ -6341,6 +6343,7 @@ function HistoriDokumen({ headers }) {
             </div>
             <div>
               {filter === "scan" && <button type="button" className="hd-btn hd-btn-line" onClick={imporScanLama} disabled={imporBusy} title="Masukkan berkas Scan Berkas lama (sebelum fitur ini) ke Histori" data-testid="dochist-impor-scan"><Upload {...ik} />{imporBusy ? "Memproses…" : "Impor scan lama"}</button>}
+              <button type="button" className="hd-btn hd-btn-line" onClick={() => setShowUnitDobel(true)} data-testid="dochist-unit-dobel"><Copy {...ik} />Unit dobel</button>
               <button type="button" className="hd-btn hd-btn-line" onClick={() => setShowPPP(true)} data-testid="dochist-ppp"><FileText {...ik} />Laporan penjualan</button>
               <button type="button" className="hd-btn hd-btn-line" onClick={belumDitagihExcel} data-testid="dochist-belum-tagih"><Download {...ik} />PO belum ditagih</button>
             </div>
@@ -6406,6 +6409,7 @@ function HistoriDokumen({ headers }) {
           onClose={() => setShowPPP(false)}
         />
       )}
+      {showUnitDobel && <UnitDobel headers={headers} onClose={() => setShowUnitDobel(false)} onUbah={() => load()} />}
       {showDup && (
         <DupFakturModal headers={headers} onClose={() => setShowDup(false)} onDone={() => load()} />
       )}
