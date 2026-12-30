@@ -57,7 +57,7 @@ export async function bacaDokumenAI(file, headers, maxSide = 1600) {
     const r = await axios.post(`${API}/admin/scan/baca-dokumen`, fd, { headers: { ...(headers || {}), "Content-Type": "multipart/form-data" }, timeout: 55000 });
     const lembar = r.data && r.data.lembar;
     if (!Array.isArray(lembar)) return null;
-    return { lembar, W, H };
+    return { lembar, W, H, bukan: r.data.bukan_dokumen === true };      // bukan: foto mobil / orang, bukan kertas
   } catch (e) {
     return null;
   }

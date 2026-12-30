@@ -102,3 +102,12 @@ def test_endpoint_baca_dokumen(monkeypatch):
     def gagal(*a, **k): raise ValueError("Layanan AI menolak")
     monkeypatch.setattr(bd, "call_ai", gagal)
     assert c.post("/api/admin/scan/baca-dokumen", files=f).status_code == 502
+
+
+def test_foto_kendaraan_bukan_dokumen():
+    import baca_dokumen as b
+    assert b.normalisasi({"bukan_dokumen": True, "lembar": []}) == {"lembar": [], "bukan_dokumen": True}
+    assert b.normalisasi({"bukan_dokumen": "true", "lembar": []}) == {"lembar": []}                       # hanya true yang tegas
+    r = b.normalisasi({"bukan_dokumen": True, "lembar": [{"jenis": "BAST"}]})                               # jawaban bertentangan: tetap dokumen
+    assert "bukan_dokumen" not in r and len(r["lembar"]) == 1
+    assert "bukan_dokumen" in b.PROMPT

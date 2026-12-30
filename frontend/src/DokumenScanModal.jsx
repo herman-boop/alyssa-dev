@@ -16,7 +16,7 @@ import { adalahPdf, perluasPdf } from "./pdfHalaman";
 import "./scan.css";
 
 const IK = { size: 19, strokeWidth: 1.75, "aria-hidden": true };
-const FILTER = [["warna", "Magic Scan", "Kertas putih, stempel tetap"], ["lembut", "Scan Warna", "Warna alami, bayangan hilang"], ["bw", "Hitam Putih Tegas", "Semua tinta jadi hitam"], ["asli", "Foto Asli", "Tanpa potong dan filter"]];
+const FILTER = [["warna", "Magic Scan", "Kertas putih, stempel tetap"], ["lembut", "Scan Warna", "Warna alami, bayangan hilang"], ["bw", "Hitam Putih Tegas", "Semua tinta jadi hitam"], ["asli", "Foto Asli", "Untuk foto mobil, dicetak kecil"]];
 const FORMAT = [["pdf", "PDF A4"], ["jpg", "Gambar JPG"], ["png", "Gambar PNG"]];
 const adalahFoto = (f) => /^image\//.test(f.type || "") && !/heic|heif/i.test(f.type || "");
 const adalahHeic = (f) => /heic|heif/i.test((f && f.type) || "") || /\.(heic|heif)$/i.test((f && f.name) || "");
@@ -51,6 +51,7 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
   const unitRef = useRef(unit); unitRef.current = unit;
   const terkirim = useRef(new Map());                   // berkas yang sudah masuk; kalau koneksi putus lalu diulang, tidak dikirim dua kali
   const namaAda = useRef(tersimpan.map((a) => String((a && a.filename) || "")).filter(Boolean));   // nama yang sudah ada di pesanan: yang baru diberi -2, -3
+  const pernahFoto = useRef(new Set()), kunciFoto = (f) => `${f.name}|${f.size}|${f.lastModified}`;      // dipilih ulang setelah dibuang = berarti dokumen, tidak dipindah lagi
   const kamera = useRef(null), galeri = useRef(null), ganti = useRef(null), fotoIn = useRef(null), isiRef = useRef(null);
 
   // Nama otomatis (tanpa ekstensi). Yang diketik sendiri tidak disentuh. Kembar diberi -2, -3.
@@ -83,7 +84,7 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
     lepasUrl(x); setErr(""); setSesudah(true); setMembaca(true);
     setItem((a) => beriNama(a.map((y) => (y.id === x.id ? itemBaru(f) : y)))); setBaru((n) => n + 1);
   };
-  const hapus = (n = aktif) => { const x = item[n]; lepasUrl(x); setItem((a) => a.filter((y) => y.id !== x.id)); setAktif((n) => Math.max(0, Math.min(n, item.length - 2))); };
+  const hapus = () => { const x = item[aktif]; lepasUrl(x); setItem((a) => a.filter((y) => y.id !== x.id)); setAktif((n) => Math.max(0, Math.min(n, item.length - 2))); };
 
   const tambahUnit = async (fl) => {
     setErr(""); const ok = [], tolak = [];
@@ -92,9 +93,9 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
     if (ok.length) { setUnit((a) => [...a, ...ok]); if (!itemRef.current.length) setLangkah(3); }
   };
   const buangUnit = (y) => { URL.revokeObjectURL(y.url); setUnit((a) => a.filter((z) => z.id !== y.id)); };
-  const jadikanUnit = (n = aktif) => {      // halaman yang ternyata foto unit: pindah ke lembar foto, tidak dipindai
-    const x = item[n]; if (!x) return;
-    setUnit((a) => [...a, fotoBaru(x.asli)]); if (item.length === 1) setLangkah(3); hapus(n);
+  const jadikanUnit = () => {      // halaman yang ternyata foto unit: pindah ke lembar foto, tidak dipindai
+    const x = item[aktif]; if (!x) return;
+    setUnit((a) => [...a, fotoBaru(x.asli)]); if (item.length === 1) setLangkah(3); hapus();
   };
 
   // Baca isi dokumen: jumlah lembar di foto + jenis/no./nopol/tanggal. Satu foto berisi >= 2 lembar dipecah bila AI yakin; kalau ragu tetap 1 halaman.
@@ -109,7 +110,14 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
         return [x.id, { foto, b: foto && headers ? await bacaDokumenAI(x.asli, headers) : null }];
       })));
       if (!live) return;
-      setItem((lama) => beriNama(lama.flatMap((x) => {
+      // Foto mobil / orang: langsung ke Foto unit (dicetak kecil), tidak dipindai sebagai kertas
+      const mobil = itemRef.current.filter((x) => { const h = hasil.get(x.id); return h && h.b && h.b.bukan && !pernahFoto.current.has(kunciFoto(x.asli)); });
+      if (mobil.length) {
+        mobil.forEach((x) => pernahFoto.current.add(kunciFoto(x.asli)));
+        setUnit((a) => [...a, ...mobil.map((x) => fotoBaru(x.asli))]); mobil.forEach(lepasUrl); setAktif(0);
+        setInfo(`${mobil.length} foto dikenali sebagai foto unit, jadi dicetak kecil. Kalau ada yang ternyata dokumen, buang di langkah Simpan lalu pilih lagi.`);
+      }
+      setItem((lama) => beriNama(lama.filter((x) => !mobil.some((m) => m.id === x.id)).flatMap((x) => {
         const h = hasil.get(x.id); if (!h) return [x];
         const urlAsli = h.foto && !x.urlAsli ? URL.createObjectURL(x.asli) : x.urlAsli, dasar = { ...x, foto: !!h.foto, urlAsli, dibaca: true };
         const pisah = pisahLembar(h.b);
@@ -191,16 +199,19 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
   const pindai = (y) => y.foto && y.mode !== "asli" && !(y.cache[y.mode] && y.cache[y.mode].gagal);      // dikeluarkan sebagai hasil scan
   const siap = (y) => y.dibaca && (!pindai(y) || !!y.cache[y.mode]);
   const semuaSiap = item.length + unit.length > 0 && !membaca && !bukaPdf && item.every(siap);
-  // Isi PDF gabungan: hasil scan + halaman "Foto Asli" (atau yang gagal dirapikan). Foto yang sama cukup sekali. Berkas yang bukan foto tetap terpisah.
-  const gab = item.filter((y, i) => pindai(y) || (y.foto && item.findIndex((z) => z.asli === y.asli && !pindai(z)) === i)), rute = namaLampiran(konteks || {});
-  const gabungOn = fmt === "pdf" && gabung && (gab.length > 1 || unit.length > 0 || (gab.length === 1 && !!rute && !gab[0].namaSentuh));   // satu PDF bernama nopol + rute
+  // Isi PDF gabungan: hasil scan satu halaman penuh; "Foto Asli" ikut lembar foto kecil kecuali dipilih penuh. Foto yang sama cukup sekali. Berkas yang bukan foto tetap terpisah.
+  const ikut = item.filter((y, i) => pindai(y) || (y.foto && item.findIndex((z) => z.asli === y.asli && !pindai(z)) === i));
+  const mini = (y) => y.mode === "asli" && !y.penuh, kecil = ikut.filter(mini), gab = ikut.filter((y) => !mini(y)), nFoto = unit.length + kecil.length, rute = namaLampiran(konteks || {});
+  const gabungOn = fmt === "pdf" && gabung && (gab.length > 1 || nFoto > 0 || (gab.length === 1 && !!rute && !gab[0].namaSentuh));   // satu PDF bernama nopol + rute
   const judulFoto = konteks && rute ? `Foto unit ${konteks.nopol}, ${konteks.asal} - ${konteks.tujuan}` : `Foto unit ${cad.nopol}`.trim();
   const namaGabAuto = () => rute || (gab[0] && gab[0].namaSentuh ? `${namaAman(gab[0].nama)}-${gab.length}hal` : namaGabungan(gab.map((y) => y.meta), cad));
   const halamanPdf = async (y) => { if (pindai(y)) return y.cache[y.mode].file; const p = y.rot ? await ubahGambar(y.asli, { putar: y.rot }) : null; return downscaleJpeg(await loadBitmap(p || y.asli), 2200, 0.88); };
   // Susun berkas keluaran dengan nama final. Foto asli yang sama (dipecah jadi beberapa lembar) hanya disimpan sekali.
   const susun = async () => {
     const entri = [], asliSudah = new Set();
-    const lembar = unit.length ? await buatLembarFoto(unit.map((y) => y.file), judulFoto) : [];
+    const foto = []; if (gabungOn) for (const y of kecil) foto.push((y.rot && await ubahGambar(y.asli, { putar: y.rot })) || y.asli);
+    foto.push(...unit.map((y) => y.file));
+    const lembar = foto.length ? await buatLembarFoto(foto, judulFoto) : [];
     if (gabungOn) {
       const hal = []; for (const y of gab) hal.push(await halamanPdf(y));
       entri.push({ nama: namaAman(namaGab) || namaGabAuto(), ext: ".pdf", data: await buatPdfA4([...hal, ...lembar]), tipe: "application/pdf" });
@@ -312,12 +323,12 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
 
         {kini === 3 && (<>
           <h2>Simpan hasil scan</h2><p>{[item.length && `${item.length} halaman`, unit.length && `${unit.length} foto unit`].filter(Boolean).join(" dan ")} siap{konteks && konteks.order_id ? ` untuk pesanan ${konteks.order_id}` : ""}.</p>
-          <div className="sc-kartu"><h3>Foto unit{unit.length ? ` (${unit.length})` : ""}</h3>
+          <div className="sc-kartu"><h3>Foto unit{nFoto ? ` (${nFoto})` : ""}</h3>
             <p className="sc-kecil" style={{ margin: "0 0 10px" }}>Ikut di PDF yang sama, kecil-kecil di setengah atas halaman.</p>
-            <div className="sc-unit" data-testid="scan-unit">{unit.map((y, i) => <div key={y.id}><img src={y.url} alt={`Foto unit ${i + 1}`} /><button type="button" className="sc-b ik" onClick={() => buangUnit(y)} disabled={!!sibuk} aria-label={`Buang foto ${i + 1}`}><X {...IK} /></button></div>)}
+            <div className="sc-unit" data-testid="scan-unit">{gabungOn && kecil.map((y) => <div key={y.id}><img src={y.urlAsli} alt="Foto Asli" style={y.rot ? { transform: `rotate(${y.rot * 90}deg)` } : undefined} /></div>)}{unit.map((y, i) => <div key={y.id}><img src={y.url} alt={`Foto unit ${i + 1}`} /><button type="button" className="sc-b ik" onClick={() => buangUnit(y)} disabled={!!sibuk} aria-label={`Buang foto ${i + 1}`}><X {...IK} /></button></div>)}
               <button type="button" className="sc-tambahf" onClick={() => fotoIn.current.click()} disabled={!!sibuk} data-testid="scan-foto-tambah"><ImagePlus {...IK} />Tambah foto</button></div></div>
-          {gab.length + unit.length > 0 && <div className="sc-kartu"><h3>Format</h3><div className="sc-flt sc-fmt" role="radiogroup" aria-label="Format">{FORMAT.map(([k, a]) => <button key={k} type="button" role="radio" aria-checked={fmt === k} onClick={() => setFmt(k)} data-testid={`scan-fmt-${k}`}>{a}</button>)}</div>
-            {fmt === "pdf" && gab.length > 0 && gab.length + unit.length > 1 && <label className="sc-cek" style={{ marginTop: 8 }}><input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" />Gabungkan semuanya jadi satu PDF</label>}
+          {ikut.length + unit.length > 0 && <div className="sc-kartu"><h3>Format</h3><div className="sc-flt sc-fmt" role="radiogroup" aria-label="Format">{FORMAT.map(([k, a]) => <button key={k} type="button" role="radio" aria-checked={fmt === k} onClick={() => setFmt(k)} data-testid={`scan-fmt-${k}`}>{a}</button>)}</div>
+            {fmt === "pdf" && ikut.length > 0 && ikut.length + unit.length > 1 && <label className="sc-cek" style={{ marginTop: 8 }}><input type="checkbox" checked={gabung} onChange={(e) => setGabung(e.target.checked)} data-testid="scan-gabung" />Gabungkan semuanya jadi satu PDF</label>}
             {fmt === "png" && <p className="sc-kecil">PNG paling tajam, tapi ukurannya jauh lebih besar. Untuk WhatsApp, pakai JPG atau PDF.</p>}
             {gabungOn && <label style={{ marginTop: 8 }}>Nama berkas<input value={namaGab == null ? namaGabAuto() : namaGab} onChange={(e) => setNamaGab(e.target.value)} onBlur={() => setNamaGab((v) => (v != null && namaAman(v) ? namaAman(v) : null))} data-testid="scan-nama-gabungan" /></label>}</div>}
           {item.length > 0 && <div className="sc-kartu"><h3>{gabungOn ? "Isi halaman" : "Nama berkas"}</h3>
@@ -327,7 +338,7 @@ export default function DokumenScanModal({ files = [], onSave, kirimSatu, onClos
                 {!(gabungOn && y.foto) && <label>Nama berkas<input value={y.nama} onChange={(e) => ubah(y.id, { nama: e.target.value, namaSentuh: true })} onBlur={() => rapikanNama(y.id)} data-testid={`scan-nama-${i}`} /></label>}
                 {r && <p className="sc-kecil" style={{ margin: 0 }}>Terbaca: {r}</p>}
                 {gabungOn && !y.foto && <p className="sc-kecil" style={{ margin: 0 }}>Berkas ini tidak bisa digabung, jadi disimpan terpisah.</p>}
-                {y.foto && !pindai(y) && y.dari === 1 && <div className="sc-asli"><p className="sc-kecil" style={{ margin: 0 }}>Foto Asli{gabungOn ? ", dicetak satu halaman penuh." : "."}</p><button type="button" className="sc-b" onClick={() => jadikanUnit(i)} disabled={!!sibuk} data-testid={`scan-kecilkan-${i}`}><ImagePlus {...IK} />Jadikan foto kecil</button></div>}
+                {gabungOn && y.foto && y.mode === "asli" && <label className="sc-cek"><input type="checkbox" checked={!!y.penuh} onChange={(e) => ubah(y.id, { penuh: e.target.checked })} disabled={!!sibuk} data-testid={`scan-penuh-${i}`} />Cetak satu halaman penuh (bawaan: foto kecil)</label>}
               </div>); })}
           </div>}
         </>)}
