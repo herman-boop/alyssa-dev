@@ -69,3 +69,15 @@ def test_endpoint_scan(env):
     assert c.post("/api/admin/drivers/scan-kendaraan/mobil", files=f).json()["nopol"] == "B 1 A"
     assert c.post("/api/admin/drivers/scan-kendaraan/ktp", files=f).status_code == 400
     assert c.post("/api/admin/drivers/scan-kendaraan/mobil", files={"foto": ("a.pdf", b"x", "application/pdf")}).status_code == 400
+
+
+def test_nomor_surat(env):
+    c, server, mp = env
+    n = lambda d="D1": c.post(f"/api/admin/drivers/{d}/surat-nomor")
+    mp.setattr(server, "today_wib", lambda: "2026-12-30")
+    c.post("/api/admin/drivers", json={"nama": "ANI"}); lain = [d["driver_id"] for d in c.get("/api/admin/drivers").json()["items"] if d["nama"] == "ANI"][0]
+    assert n().json()["nomor"] == "SPD/AL/2026/0001" == n().json()["nomor"]      # cetak ulang hari yang sama
+    assert n(lain).json()["nomor"] == "SPD/AL/2026/0002"
+    mp.setattr(server, "today_wib", lambda: "2026-12-31"); assert n().json()["nomor"] == "SPD/AL/2026/0003"
+    mp.setattr(server, "today_wib", lambda: "2027-01-01"); assert n().json()["nomor"] == "SPD/AL/2027/0001"
+    assert n("X").status_code == 404

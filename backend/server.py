@@ -7639,6 +7639,30 @@ async def patch_driver_nopol(driver_id: str, body: DriverNopolBody):
     return {"ok": True, "nopol_mobil": v}
 
 
+@api_router.post("/admin/drivers/{driver_id}/surat-nomor", dependencies=[Depends(require_admin_pin)])
+async def nomor_surat_driver(driver_id: str):
+    """No. Surat Pengantar Driver: SPD/AL/{tahun}/{urut 4 angka}. Driver yang sama di hari yang sama (WIB) memakai nomor yang sama.
+    _id = nomor, jadi dua permintaan bersamaan tidak bisa mendapat nomor kembar."""
+    from pymongo.errors import DuplicateKeyError
+    if not await db.drivers.find_one({"driver_id": driver_id}, {"_id": 1}):
+        raise HTTPException(404, "Driver tidak ditemukan")
+    tgl = today_wib()
+    th = int(tgl[:4])
+    for _ in range(20):
+        ada = await db.surat_driver.find_one({"driver_id": driver_id, "tanggal": tgl})
+        if ada:
+            return {"nomor": ada["_id"], "tanggal": tgl}
+        akhir = await db.surat_driver.find_one({"tahun": th}, sort=[("urut", -1)])
+        urut = (akhir["urut"] if akhir else 0) + 1
+        try:
+            no = f"SPD/AL/{th}/{urut:04d}"
+            await db.surat_driver.insert_one({"_id": no, "tahun": th, "urut": urut, "driver_id": driver_id, "tanggal": tgl, "created_at": datetime.now(timezone.utc).isoformat()})
+            return {"nomor": no, "tanggal": tgl}
+        except DuplicateKeyError:
+            continue
+    raise HTTPException(503, "Nomor surat belum bisa dibuat, coba lagi.")
+
+
 @api_router.post("/admin/drivers/scan-kendaraan/{jenis}", dependencies=[Depends(require_admin_pin)])
 async def scan_kendaraan_driver(jenis: str, foto: UploadFile = File(...)):
     """Letak mobil / 4 sudut STNK dan nopolnya untuk potong otomatis. TIDAK menyimpan apa pun."""

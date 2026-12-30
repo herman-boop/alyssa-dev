@@ -8,10 +8,10 @@ import SudutEditor from "./SudutEditor";
 import "./scan.css";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const RASIO_MOBIL = 4 / 3;
+const RASIO_MOBIL = 85.6 / 53.98;     // sama dengan kartu KTP / SIM, jadi pas memenuhi kartu di Surat Pengantar
 const NAMA = { mobil: "Foto mobil", stnk: "Foto STNK" };
 
-/* Kotak mobil (pecahan 0..1) diberi sedikit ruang lalu dijadikan 4:3 tanpa keluar dari foto. Mobil tidak pernah terpotong selama fotonya cukup. */
+/* Kotak mobil (pecahan 0..1) diberi sedikit ruang lalu dijadikan selebar kartu tanpa keluar dari foto. Mobil tidak pernah terpotong selama fotonya cukup. */
 export function kotakMobil(box, W, H) {
   const [x, y, w, h] = box || [0, 0, 1, 1], p = box ? 0.03 : 0;
   let bw = Math.min(W, (w + 2 * p) * W), bh = Math.min(H, (h + 2 * p) * H); const cx = (x + w / 2) * W, cy = (y + h / 2) * H;
