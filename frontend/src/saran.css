@@ -1,0 +1,9 @@
+.srn{position:relative;min-width:0}
+.srn-l{position:absolute;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(440px,calc(100vw - 48px));max-height:min(320px,46vh);overflow-y:auto;overscroll-behavior:contain;z-index:60;background:#1c2330;border:1px solid #3d4a5e;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.55);padding:5px;text-align:left;animation:srn-in .12s ease-out}
+.srn-l>div{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:15px;line-height:1.35;color:#e6edf3}
+.srn-l>div.on{background:#2b3648}
+.srn-l span{min-width:0;overflow-wrap:anywhere}.srn-l b{font-weight:600}.srn-l small{display:block;font-size:13px;color:#a3afbf}
+.srn-l em{font-style:normal;font-weight:700;font-size:13.5px;white-space:nowrap;color:#f0b45a;font-variant-numeric:tabular-nums}
+.srn-l mark{background:none;color:#ffc46b;text-decoration:underline;text-underline-offset:3px}
+@keyframes srn-in{from{opacity:0;transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.srn-l{animation:none}}

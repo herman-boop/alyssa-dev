@@ -55,6 +55,7 @@ import hashlib
 import riwayat_clear  # clear/arsip Riwayat Pembayaran Supplier — aditif, tanpa delete
 import pembelian  # pembelian supplier per nomor (1 simpan = 1 nomor FP)
 import tagihan_supplier  # tagihan yang diisi supplier sendiri lewat link pribadi
+import saran_supplier  # saran ketik (input cepat) halaman Supplier
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
@@ -9034,6 +9035,14 @@ async def penawaran_permintaan_xlsx(body: dict = Body(...)):
     fn = "penawaran-" + re.sub(r"[^a-z0-9]+", "-", (judul or "harga").lower()).strip("-")[:40] + ".xlsx"
     return Response(xl, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{fn}"'})
+
+
+@api_router.get("/admin/suppliers/saran", dependencies=[Depends(require_admin_pin)])
+async def saran_input_supplier():
+    """Bahan input cepat halaman Supplier (hanya baca). Disusun dari data tersimpan, jadi selalu sinkron."""
+    sup = [s async for s in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0, "id": 1, "nama": 1, "no_hp": 1, "jobs": 1})]
+    kontak = [c async for c in db.contacts.find({"jenis": "supplier"}, {"_id": 0, "nama": 1, "no_hp": 1, "bank": 1, "no_rekening": 1})]
+    return saran_supplier.susun(sup, kontak)
 
 
 @api_router.get("/admin/suppliers/tagihan-masuk", dependencies=[Depends(require_admin_pin)])

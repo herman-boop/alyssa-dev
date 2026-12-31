@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { LinkTagihan, TagihanMasuk } from "./TagihanMasuk";
+import Saran, { opsiSupplier } from "./Saran";
 import axios from "axios";
 import { LaporanPembelian, PembelianBaru } from "./Pembelian";
 import { DOC_ENTITIES } from "./docTheme";
@@ -241,21 +242,17 @@ function StatusPill({ job }) {
   return <span style={{ fontSize: 10.5, fontWeight: 800, color: m.c, background: m.bg, borderRadius: 20, padding: "3px 9px", whiteSpace: "nowrap" }}>{m.t}</span>;
 }
 
-export default function SupplierPage() {
+/* Detail satu supplier. awal = { id, units, bayar } dari SupplierPusat; mode "bayar" hanya menampilkan pembayaran dan riwayat (dipakai juga peran Keuangan). */
+export default function SupplierPage({ awal, mode = "data", saran, onUbah, onTutup }) {
   const adminPin = typeof window !== "undefined" ? (localStorage.getItem("aal_admin_pin") || "") : "";
   const headers = { "x-admin-pin": adminPin };
 
-  const [query, setQuery] = useState("");
-  const [dropdown, setDropdown] = useState([]);
   const [selected, setSelected] = useState(null);
-  const debounceRef = useRef(null);
-  const selectingRef = useRef(false); // lagi klik saran → jangan auto-bikin baru
-  const autoSaveTimer = useRef(null);
   const [toast, setToast] = useState("");
-  const [listRefreshTick, setListRefreshTick] = useState(0);
+  const [, setListRefreshTick] = useState(0);
   const flash = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2400); };
 
-  const [tab, setTab] = useState("pembayaran"); // default: Pembayaran (dipakai tiap hari)
+  const [tab, setTab] = useState(mode === "bayar" ? "pembayaran" : "tagihan");
   const [filter, setFilter] = useState("semua");
   const [menuOpen, setMenuOpen] = useState(false);
   const [showRekonLap, setShowRekonLap] = useState(false);   // laporan rekonsiliasi bank (baca-saja)
@@ -347,49 +344,11 @@ export default function SupplierPage() {
     } catch { flash("Gagal menyimpan rekap"); } finally { setRekapSaving(false); }
   };
 
-  // search supplier — instan (internet banking style), tanpa klik Search
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (query.length < 1) { setDropdown([]); return; }
-    debounceRef.current = setTimeout(async () => {
-      try { const r = await axios.get(`${API}/admin/suppliers`, { params: { q: query }, headers }); setDropdown(r.data.items || []); }
-      catch { setDropdown([]); }
-    }, 250);
-    return () => clearTimeout(debounceRef.current);
-    // eslint-disable-next-line
-  }, [query, listRefreshTick]);
-
   const reloadSelected = async (id) => {
     try { const r = await axios.get(`${API}/admin/suppliers/${id}`, { headers }); setSelected(r.data); }
     catch { flash("Gagal memuat data supplier"); }
   };
-  const selectSupplier = async (s) => { clearTimeout(autoSaveTimer.current); setDropdown([]); setQuery(s.nama); setPaySel({}); await reloadSelected(s.id); };
-  const createOrOpenSupplier = async () => {
-    if (!query.trim()) { flash("Masukkan nama supplier dulu"); return; }
-    try {
-      const r = await axios.post(`${API}/admin/suppliers`, { nama: query.trim() }, { headers });
-      setQuery(r.data.nama); await reloadSelected(r.data.id); setListRefreshTick((t) => t + 1); flash("Supplier tersimpan");
-    } catch (e) { flash(e?.response?.data?.detail || "Gagal simpan supplier"); }
-  };
-  // Auto-simpan: selesai ngetik nama baru (blur/Enter) langsung kesimpen —
-  // nggak perlu klik tombol. Kalau namanya udah ada, langsung dibuka (backend
-  // create_supplier balikin yang sudah ada, jadi nggak dobel). Delay biar klik
-  // dropdown menang.
-  const autoSaveSupplier = () => {
-    clearTimeout(autoSaveTimer.current);
-    autoSaveTimer.current = setTimeout(() => {
-      if (selectingRef.current) { selectingRef.current = false; return; } // baru klik saran
-      const nama = query.trim();
-      if (selected || nama.length < 2) return;
-      const exact = dropdown.find((s) => (s.nama || "").trim().toLowerCase() === nama.toLowerCase());
-      if (exact) { selectSupplier(exact); return; }
-      // Masih ada saran yg cocok → jangan bikin nama setengah jadi. User tinggal
-      // klik saran, atau tekan tombol "+ Buat / Buka" kalau memang mau bikin baru.
-      if (dropdown.length > 0) return;
-      createOrOpenSupplier();
-    }, 250);
-  };
-
+  const selectSupplier = async (s) => { setPaySel({}); await reloadSelected(s.id); };
   const jobs = useMemo(() => selected?.jobs || [], [selected]);
   const unpaidJobs = useMemo(() => jobs.filter((j) => (j.sisa || 0) > 0), [jobs]);
   const lastPayDate = useMemo(() => {
@@ -459,11 +418,18 @@ export default function SupplierPage() {
   const bukaDariLaporan = async (x, bayar) => {
     try {
       const r = await axios.get(`${API}/admin/suppliers/${x.supplier_id}`, { headers });
-      clearTimeout(autoSaveTimer.current); setLapBeli(false); setDropdown([]); setQuery(r.data.nama); setSelected(r.data); setPaySel({}); setPayAmount("");
+      setLapBeli(false); setSelected(r.data); setPaySel({}); setPayAmount("");
       const js = (r.data.jobs || []).filter((j) => x.units.some((u) => u.id === j.id) && (j.sisa || 0) > 0);
-      if (bayar && js.length) bayarNomor(js); else setTab("tagihan");
+      if (bayar && js.length) bayarNomor(js); else setTab(mode === "bayar" ? "riwayat" : "tagihan");
     } catch { flash("Gagal memuat data supplier"); }
   };
+
+  const ops = useMemo(() => opsiSupplier(saran, selected?.id), [saran, selected]);
+  const infoSup = useMemo(() => (saran?.supplier || []).find((s) => s.id === selected?.id) || {}, [saran, selected]);
+  // Dibuka dari daftar SupplierPusat: langsung muat supplier itu (dan pilih tagihannya bila menekan Bayar).
+  const pernahBuka = useRef(false);
+  useEffect(() => { if (awal?.units) bukaDariLaporan({ supplier_id: awal.id, units: awal.units }, !!awal.bayar || mode === "bayar"); else if (awal) reloadSelected(awal.id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (selected) { if (pernahBuka.current && onUbah) onUbah(); pernahBuka.current = true; } else if (pernahBuka.current && onTutup) onTutup(); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const togglePay = (id) => setPaySel((s) => ({ ...s, [id]: !s[id] }));
   const selectAllUnpaid = () => {
@@ -1018,7 +984,7 @@ export default function SupplierPage() {
     const alasan = window.prompt("Alasan (opsional, tercatat di riwayat audit):", "") || "";
     try {
       const r = await axios.delete(`${API}/admin/suppliers/${selected.id}`, { headers, params: { alasan } });
-      setSelected(null); setQuery(""); setListRefreshTick((t) => t + 1);
+      setSelected(null); setListRefreshTick((t) => t + 1);
       flash(r.data && r.data.arsip ? "Supplier diarsipkan (invoice & pembayaran tetap tersimpan)" : "Supplier dihapus");
     }
     catch { flash("Gagal hapus supplier"); }
@@ -1266,37 +1232,18 @@ export default function SupplierPage() {
     return Array.from(map.values()).filter((g) => g.jobs.length > 0);
   }, [filteredJobs, selected]);
 
-  const TABS = [{ k: "tagihan", t: "Tagihan" }, { k: "pembayaran", t: "Pembayaran" }, { k: "pajak", t: "Pajak" }, { k: "riwayat", t: "Riwayat" }, { k: "selesai", t: "Selesai" }, { k: "dokumen", t: "Dokumen" }];
+  const TABS = [{ k: "tagihan", t: "Tagihan" }, { k: "pembayaran", t: "Pembayaran" }, { k: "pajak", t: "Pajak" }, { k: "riwayat", t: "Riwayat" }, { k: "selesai", t: "Selesai" }, { k: "dokumen", t: "Dokumen" }].filter((t) => mode !== "bayar" || ["pembayaran", "riwayat"].includes(t.k));
   const pajakJobs = useMemo(() => (selected?.jobs || []).filter((j) => j.pph23_enabled), [selected]);
 
   return (
     <div style={{ maxWidth: 760, margin: "0 auto", padding: "0 12px 190px", color: C.ink }}>
-      {/* ── Search supplier (instan) ── */}
-      <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 14, padding: 16, marginBottom: 14 }}>
-        <label style={L}>Cari / Buat Supplier</label>
-        <div style={{ position: "relative" }}>
-          <input style={I} value={query} onChange={(e) => { setQuery(e.target.value); setSelected(null); }} onBlur={autoSaveSupplier} onKeyDown={(e) => { if (e.key === "Enter") autoSaveSupplier(); }} placeholder="Ketik nama supplier… (mis. PT PEL) — otomatis tersimpan" data-testid="sup-search" />
-          {!selected && dropdown.length > 0 && (
-            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: C.card, border: `1px solid ${C.inpLine}`, borderRadius: 10, marginTop: 4, zIndex: 30, maxHeight: 300, overflowY: "auto", boxShadow: "0 8px 24px rgba(0,0,0,.4)" }}>
-              {dropdown.map((s) => (
-                <div key={s.id} onMouseDown={(e) => { e.preventDefault(); selectingRef.current = true; selectSupplier(s); }} style={{ padding: "12px 14px", cursor: "pointer", borderBottom: `1px solid ${C.line}`, display: "flex", justifyContent: "space-between", gap: 10 }} data-testid={`sup-option-${s.id}`}>
-                  <span style={{ fontWeight: 700 }}>{s.nama}</span>
-                  <span style={{ color: C.mute, fontSize: 12 }}>{s.jumlah_unit || 0} unit · sisa {fRp(s.grand_sisa)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        {!selected && query.trim() && (
-          <button style={{ ...BTN, marginTop: 10 }} onClick={createOrOpenSupplier} data-testid="sup-create">+ Buat / Buka "{query.trim()}"</button>
-        )}
-        <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-          {selected && <button style={{ ...BTN, flex: "1 1 160px" }} onClick={() => setBeliOpen(true)} data-testid="sup-beli-buka">+ Pembelian Baru</button>}
-          <button style={{ ...BTN_GHOST, flex: "1 1 160px", minHeight: 48 }} onClick={() => setLapBeli(true)} data-testid="sup-lapbeli-buka">Laporan Pembelian</button>
-        </div>
-      </div>
+      {!selected && <div style={{ padding: 24, textAlign: "center", color: C.mute }} role="status">Memuat supplier…</div>}
+      {selected && mode !== "bayar" && <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+        <button style={{ ...BTN, flex: "1 1 160px", minHeight: 48 }} onClick={() => setBeliOpen(true)} data-testid="sup-beli-buka">+ Pembelian Baru</button>
+        <button style={{ ...BTN_GHOST, flex: "1 1 160px", minHeight: 48 }} onClick={() => setLapBeli(true)} data-testid="sup-lapbeli-buka">Laporan Pembelian</button>
+      </div>}
 
-      <TagihanMasuk api={API} headers={headers} supplier={selected} onData={setTagihan} onBuka={(id, nama) => selectSupplier({ id, nama })} onTerima={() => { if (selected) reloadSelected(selected.id); }} flash={flash} />
+      {mode !== "bayar" && <TagihanMasuk api={API} headers={headers} supplier={selected} onData={setTagihan} onBuka={(id, nama) => selectSupplier({ id, nama })} onTerima={() => { if (selected) reloadSelected(selected.id); }} flash={flash} />}
       {selected && (
         <>
           {/* ── HEADER: nama + status + 3 summary card + 3-titik ── */}
@@ -1308,7 +1255,7 @@ export default function SupplierPage() {
                   <span style={{ fontSize: 10, fontWeight: 800, color: C.green, background: "#0d2818", borderRadius: 12, padding: "2px 8px" }}>● Aktif</span>
                 </div>
                 <div style={{ fontSize: 12, color: C.mute, marginTop: 2 }}>
-                  {selected.jenis || "Supplier"}{selected.no_hp ? ` · ${selected.no_hp}` : ""}
+                  {selected.jenis || "Supplier"}{(selected.no_hp || infoSup.no_hp) ? ` · ${selected.no_hp || infoSup.no_hp}` : ""}{infoSup.no_rekening ? ` · ${[infoSup.bank, infoSup.no_rekening].filter(Boolean).join(" ")}` : ""}
                   {unpaidJobs.length > 0 && <span> · <b style={{ color: C.red }}>{unpaidJobs.length} tagihan belum lunas</b></span>}
                   {lastPayDate && <span> · bayar terakhir {fDate(lastPayDate)}</span>}
                 </div>
@@ -1322,10 +1269,10 @@ export default function SupplierPage() {
                   >{idCopied ? "✓ Tersalin" : "📋 Salin ID"}</button>
                   <span style={{ fontSize: 10.5, color: C.mute }}>← tempel ke Felis (Hubungkan ke Supplier)</span>
                 </div>
-                <LinkTagihan key={selected.id} api={API} headers={headers} supplier={selected} token={tagihan.token} onToken={(t) => setTagihan((x) => ({ ...x, token: t }))} flash={flash} />
+                {mode !== "bayar" && <LinkTagihan key={selected.id} api={API} headers={headers} supplier={selected} token={tagihan.token} onToken={(t) => setTagihan((x) => ({ ...x, token: t }))} flash={flash} />}
               </div>
               <div style={{ position: "relative", flexShrink: 0 }}>
-                <button onClick={() => setMenuOpen((v) => !v)} style={{ ...BTN_GHOST, padding: "8px 12px", fontSize: 18, lineHeight: 1 }} data-testid="sup-menu" aria-label="Menu">⋮</button>
+                {mode !== "bayar" && <button onClick={() => setMenuOpen((v) => !v)} style={{ ...BTN_GHOST, padding: "8px 12px", fontSize: 18, lineHeight: 1 }} data-testid="sup-menu" aria-label="Menu">⋮</button>}
                 {menuOpen && (
                   <div style={{ position: "absolute", top: "110%", right: 0, background: C.card, border: `1px solid ${C.inpLine}`, borderRadius: 10, minWidth: 180, overflow: "hidden", zIndex: 40, boxShadow: "0 8px 24px rgba(0,0,0,.4)" }}>
                     {[
@@ -1464,7 +1411,7 @@ export default function SupplierPage() {
                       </div>
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
-                      <div><label style={L}>Bank</label><input style={I} placeholder="mis. BCA / Mandiri" value={payBank} onChange={(e) => setPayBank(e.target.value)} data-testid="sup-pay-bank" /></div>
+                      <div><label style={L}>Bank</label><Saran style={I} placeholder="mis. BCA / Mandiri" value={payBank} opsi={ops.bank} onChange={setPayBank} testid="sup-pay-bank" /></div>
                       <div><label style={L}>No. Referensi</label><input style={I} placeholder="No. ref / bukti transfer" value={payRef} onChange={(e) => setPayRef(e.target.value)} data-testid="sup-pay-ref" /></div>
                     </div>
                     <input style={{ ...I, marginBottom: 10 }} placeholder="Catatan (opsional)" value={payCatatan} onChange={(e) => setPayCatatan(e.target.value)} />
@@ -1924,7 +1871,7 @@ export default function SupplierPage() {
       )}
 
       {beliOpen && selected && (
-        <PembelianBaru api={API} headers={headers} supplier={selected} unitDariOrder={orderUnitsOf} onClose={() => setBeliOpen(false)}
+        <PembelianBaru api={API} headers={headers} supplier={selected} saran={saran} flash={flash} unitDariOrder={orderUnitsOf} onClose={() => setBeliOpen(false)}
           onTersimpan={() => { reloadSelected(selected.id); setListRefreshTick((t) => t + 1); }}
           onBayar={(h) => { setBeliOpen(false); bukaDariLaporan({ supplier_id: selected.id, units: h.job_ids.map((id) => ({ id })) }, true); }} />
       )}
@@ -2282,12 +2229,12 @@ export default function SupplierPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {renderProjPicker()}
             {renderTagInput()}
-            <input style={I} placeholder="Tipe kendaraan" value={jobForm.vehicle_type} onChange={(e) => setJobForm((f) => ({ ...f, vehicle_type: e.target.value }))} data-testid="sup-job-vehicle" />
+            <Saran style={I} placeholder="Tipe kendaraan" value={jobForm.vehicle_type} opsi={ops.unit} onChange={(v) => setJobForm((f) => ({ ...f, vehicle_type: v }))} onPilih={(o) => { setJobForm((f) => ({ ...f, vehicle_type: o.v, ...(o.isi || {}) })); if (o.isi) flash("Terisi dari input terakhir"); }} testid="sup-job-vehicle" />
             <input style={I} placeholder="No. Polisi (kosongkan kalau mobil baru)" value={jobForm.nopol} onChange={(e) => setJobForm((f) => ({ ...f, nopol: e.target.value.toUpperCase() }))} data-testid="sup-job-nopol" />
             <input style={I} placeholder="No. Rangka" value={jobForm.no_rangka} onChange={(e) => setJobForm((f) => ({ ...f, no_rangka: e.target.value.toUpperCase() }))} />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <input style={I} placeholder="Kota asal" value={jobForm.asal_kota} onChange={(e) => setJobForm((f) => ({ ...f, asal_kota: e.target.value }))} />
-              <input style={I} placeholder="Kota tujuan" value={jobForm.tujuan_kota} onChange={(e) => setJobForm((f) => ({ ...f, tujuan_kota: e.target.value }))} />
+              <Saran style={I} placeholder="Kota asal" value={jobForm.asal_kota} opsi={ops.kota} onChange={(v) => setJobForm((f) => ({ ...f, asal_kota: v }))} />
+              <Saran style={I} placeholder="Kota tujuan" value={jobForm.tujuan_kota} opsi={ops.kota} onChange={(v) => setJobForm((f) => ({ ...f, tujuan_kota: v }))} />
             </div>
             <div style={{ display: "flex", alignItems: "center", border: `1px solid ${C.inpLine}`, borderRadius: 10, background: C.inpBg, overflow: "hidden" }}>
               <span style={{ padding: "0 12px", fontWeight: 800, color: C.mute }}>Rp</span>
@@ -2295,7 +2242,7 @@ export default function SupplierPage() {
             </div>
             <input type="date" style={I} value={jobForm.tanggal} onChange={(e) => setJobForm((f) => ({ ...f, tanggal: e.target.value }))} />
             <input style={I} placeholder="No. Invoice Supplier (opsional, mis. 05/PLN/X/2026)" value={jobForm.no_invoice_supplier || ""} onChange={(e) => setJobForm((f) => ({ ...f, no_invoice_supplier: e.target.value }))} maxLength={60} data-testid="sup-job-noinv" />
-            <input style={I} placeholder="Catatan (opsional)" value={jobForm.catatan} onChange={(e) => setJobForm((f) => ({ ...f, catatan: e.target.value }))} />
+            <Saran style={I} placeholder="Catatan (opsional)" value={jobForm.catatan} opsi={ops.catatan} onChange={(v) => setJobForm((f) => ({ ...f, catatan: v }))} />
           </div>
         </Modal>
       )}

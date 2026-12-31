@@ -261,7 +261,7 @@ function BottomSheet({ open, title, onClose, children }) {
 }
 
 /* ══════════════ ROOT ══════════════ */
-export default function MobileVendorPayment({ embedded = false }) {
+export default function MobileVendorPayment({ embedded = false, awal = "home" }) {
   // Kalau dipakai di dalam dashboard admin (embedded), pakai PIN admin yang
   // sudah tersimpan supaya tidak perlu login PIN dua kali.
   const [pin, setPin] = useState(() => localStorage.getItem(PIN_KEY) || (embedded ? (localStorage.getItem("aal_admin_pin") || "") : ""));
@@ -271,7 +271,7 @@ export default function MobileVendorPayment({ embedded = false }) {
   const [booting, setBooting] = useState(false);
 
   const [boot, setBoot] = useState({ kategori: [], metode: [], vendors: [] });
-  const [screen, setScreen] = useState("home");
+  const [screen, setScreen] = useState(awal);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState("");
   const [prefill, setPrefill] = useState(null);       // dari "Belum Dibayar → Bayar"

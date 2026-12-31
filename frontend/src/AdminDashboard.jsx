@@ -17,9 +17,9 @@ import { VEHICLE_TYPE_LIST, useVehicleTypes, hasVehicleSketch } from "@/VehicleS
 import { ketBersih } from "./ketBersih";
 import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
-import SupplierPage, { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
+import SupplierPusat from "@/SupplierPusat";
+import { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
 import { cariDobel } from "./rekapDobel";
-import RekapSupplierPage from "./RekapSupplierPage";
 import SelisihPage from "@/SelisihPage";
 import ShipMasterPage from "@/ShipMasterPage";
 import UsersPage from "@/UsersPage";
@@ -36,12 +36,11 @@ import { summaryPropsFromOrder } from "@/orderSummary";
 import ExpensesPage from "@/ExpensesPage";
 import LabaRugiPage from "@/LabaRugiPage";
 import KompensasiPage from "@/KompensasiPage";
-import MobileVendorPayment from "@/MobileVendorPayment";
 import PermintaanHargaPage from "@/PermintaanHargaPage";
 import { htmlKePng, bagikanPng, printPenawaran, simpanPenawaranGambar } from "./PenawaranCetak";
 import SuratPermohonanModal, { cetakUlangSurat } from "./SuratPermohonan";
 import { HistTabs, HistMenu, HistHapus, HistRow, HistSplit, HistLain, HistPager, HistKosong, HistMemuat } from "./HistoriUi";
-import { Activity, AlertTriangle, Anchor, ArrowLeftRight, ArrowRight, Award, BookOpen, Building2, Calculator, Car, Check, ChevronDown, ChevronUp, CircleUser, ClipboardCopy, ClipboardList, Clock, Contact, Copy, CopyCheck, Diff, Download, FileChartColumn, FileText, Files, Flag, FolderClock, FolderKanban, HandCoins, Hash, House, IdCard, Landmark, LayoutDashboard, Link2, ListChecks, LogOut, Mail, MapPin, MessageCircle, Moon, Package, Paperclip, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RefreshCw, RotateCw, Route, ScanLine, ScanSearch, Search, Send, Settings, ShieldCheck, Ship, SlidersHorizontal, Stamp, Sun, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet, X } from "lucide-react";
+import { Activity, AlertTriangle, Anchor, ArrowLeftRight, ArrowRight, Award, BookOpen, Building2, Calculator, Car, Check, ChevronDown, ChevronUp, CircleUser, ClipboardCopy, ClipboardList, Clock, Contact, Copy, CopyCheck, Diff, Download, FileChartColumn, FileText, Files, Flag, FolderClock, FolderKanban, Hash, House, IdCard, Landmark, LayoutDashboard, Link2, ListChecks, LogOut, Mail, MapPin, MessageCircle, Moon, Package, Paperclip, Pencil, PiggyBank, Printer, Receipt, ReceiptText, RefreshCw, RotateCw, Route, ScanLine, ScanSearch, Search, Send, Settings, ShieldCheck, Ship, SlidersHorizontal, Stamp, Sun, Table2, Tags, Trash2, TrendingUp, Truck, Upload, UserCog, Users, Wallet, X } from "lucide-react";
 import DokModal from "./DokModal";
 import { fakturHtml } from "./fakturHtml";
 import { kwitansiHtml } from "./kwitansiHtml";
@@ -571,7 +570,7 @@ function Dashboard({ pin, me, onLogout }) {
     kalkulator:   { title: "Kalkulator HPP", sub: "Hitung harga pokok & margin per rute" },
     drivers:      { title: "Driver", sub: "Kelola data driver & dokumen" },
     koordinator:  { title: "Koordinator", sub: "Kelola akun koordinator lapangan" },
-    supplier:     { title: "Supplier", sub: "Kelola unit titipan & selisih harga supplier" },
+    supplier:     { title: "Supplier", sub: "Transaksi, pembayaran, dan rekap supplier di satu tempat" },
     "insentif-driver": { title: "Insentif Driver", sub: "Bonus per foto checkpoint driver borongan: cek foto, lalu bayar atau tolak" },
     "nama-kembar":{ title: "Nama Kembar", sub: "Gabungkan nama pelanggan yang tertulis dobel menjadi satu nama resmi" },
     kpi:          { title: "Aktivitas & KPI", sub: "Riwayat aktivitas akun, tugas, dan poin pekan ini (dibayar Senin 09:00)" },
@@ -584,8 +583,6 @@ function Dashboard({ pin, me, onLogout }) {
     "rekon-audit": { title: "Rekon-Audit", sub: "Unggah rekening koran BCA (PDF), riwayat impor, dan cari transaksi bank — \"supplier ini sudah saya transfer belum\"" },
     project:      { title: "Project", sub: "Catat nilai kontrak dan semua biaya per project untuk melihat margin" },
     "laba-rugi":  { title: "Laba Rugi", sub: "Pendapatan − HPP − Biaya per PT/CV & periode (dari transaksi aktual)" },
-    "rekap-supplier": { title: "Rekap Supplier", sub: "Rekap per nomor invoice, riwayat pembayaran, alokasi transfer, rekonsiliasi saldo & PDF A4" },
-    "pembayaran-vendor": { title: "Pembayaran Vendor", sub: "Bayar beberapa PO per vendor sekaligus (Keuangan)" },
     kompensasi:   { title: "Kompensasi", sub: "Kompensasi hutang piutang antar pihak" },
     "minta-harga":{ title: "Minta Harga", sub: "Permintaan harga ke perwakilan supplier" },
     laporan:      { title: "Laporan", sub: "Ringkasan performa & ekspor data" },
@@ -674,7 +671,7 @@ function Dashboard({ pin, me, onLogout }) {
       )}
 
       {activeTab === "supplier" && (
-        <SupplierPage />
+        <SupplierPusat role={me?.role} />
       )}
 
       {activeTab === "selisih" && (
@@ -727,14 +724,6 @@ function Dashboard({ pin, me, onLogout }) {
 
       {activeTab === "kompensasi" && (
         <KompensasiPage />
-      )}
-
-      {activeTab === "rekap-supplier" && <RekapSupplierPage />}
-
-      {activeTab === "pembayaran-vendor" && (
-        <div style={{ maxWidth: 560, margin: "0 auto" }}>
-          <MobileVendorPayment embedded />
-        </div>
       )}
 
       {activeTab === "minta-harga" && (
@@ -1145,7 +1134,7 @@ const SIDEBAR_ICON = {   // ikon garis seragam (lucide), 18px
   beranda: House, "rekap-tagih": Wallet, kontak: Contact, dashboard: LayoutDashboard,
   pesanan: Package, "route-leg": Route, drivers: IdCard, supplier: Truck, koordinator: UserCog,
   kendaraan: Car, "master-kapal": Ship, dokumen: FileText, histori: FolderClock, laporan: FileChartColumn, kalkulator: Calculator, selisih: Diff,
-  kompensasi: ArrowLeftRight, "minta-harga": Tags, pengaturan: Settings, "pembayaran-vendor": HandCoins, "rekap-supplier": Table2, "insentif-driver": Award, "kas-bank": Landmark, dana: PiggyBank, "rekon-audit": ScanSearch,
+  kompensasi: ArrowLeftRight, "minta-harga": Tags, pengaturan: Settings, "insentif-driver": Award, "kas-bank": Landmark, dana: PiggyBank, "rekon-audit": ScanSearch,
   biaya: Receipt, "laba-rugi": TrendingUp, project: FolderKanban, "rekap-invoice": ReceiptText, pengguna: Users, "nama-kembar": CopyCheck, kpi: Activity,
 };
 
@@ -1618,7 +1607,7 @@ function pilihStempel(milik, nominal, { polos, tanpaMeterai } = {}) {
   return biasa && nominal <= BATAS_METERAI && DOC_STEMPEL_TANPA_METERAI ? DOC_STEMPEL_TANPA_METERAI : biasa;
 }
 const roleCanInvoice = () => !CURRENT_ROLE || CURRENT_ROLE === "pemilik" || CURRENT_ROLE === "keuangan";
-const FINANCE_TABS = ["kas-bank", "dana", "project", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "pembayaran-vendor", "rekap-supplier", "histori", "dokumen", "laporan"];
+const FINANCE_TABS = ["kas-bank", "dana", "project", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "histori", "dokumen", "laporan"];
 const OPS1_TABS = ["pesanan", "minta-harga", "supplier", "kalkulator", "kontak", "kpi"];
 const OPS2_TABS = ["pesanan", "route-leg", "drivers", "koordinator", "kendaraan", "master-kapal", "kontak", "kpi"];
 function tabAllowedForRole(role, key) {
@@ -1628,7 +1617,7 @@ function tabAllowedForRole(role, key) {
   if (role === "admin_ops_1" || role === "admin_operasional") return OPS1_TABS.includes(key);
   if (role === "admin_ops_2") return OPS2_TABS.includes(key);
   const fin = FINANCE_TABS.includes(key);
-  if (role === "keuangan") return fin || ["pesanan", "kontak", "route-leg", "kpi"].includes(key);
+  if (role === "keuangan") return fin || ["supplier", "pesanan", "kontak", "route-leg", "kpi"].includes(key);
   return !fin;                                             // pembaca
 }
 const SIDEBAR_GROUPS = [
@@ -1648,8 +1637,6 @@ const SIDEBAR_GROUPS = [
   ] },
   { title: "Pembelian", items: [
     { key: "supplier", label: "Supplier" },
-    { key: "pembayaran-vendor", label: "Pembayaran Supplier" },
-    { key: "rekap-supplier", label: "Rekap Supplier" },
     { key: "insentif-driver", label: "Insentif Driver" },
     { key: "kalkulator", label: "Kalkulator HPP" },
     { key: "selisih", label: "Selisih Harga" },
