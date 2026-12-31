@@ -8,6 +8,7 @@ import { Copy, FileText, Plus, Search, Trash2, Wallet, X } from "lucide-react";
 import DokModal, { STATUS_BAYAR } from "./DokModal";
 import { hariIni, tgl } from "./dokumen";
 import { modelPembelian } from "./modelLaporan";
+import Saran, { opsiSupplier } from "./Saran";
 
 const fRp = (n) => `Rp ${(Number(n) || 0).toLocaleString("id-ID")}`;
 const digit = (s) => String(s || "").replace(/[^0-9]/g, "").slice(0, 12);
@@ -56,11 +57,13 @@ function Layar({ judul, sub, onClose, children, bawah, testid }) {
 const kosong = (dari = {}) => ({ k: kunciBaru(), vehicle_type: dari.vehicle_type || "", nopol: "", no_rangka: "", asal_kota: dari.asal_kota || "", tujuan_kota: dari.tujuan_kota || "", total_harga: dari.total_harga || "", catatan: "" });
 const terisi = (r) => !!(r.nopol || r.no_rangka || r.catatan || r.vehicle_type || digit(r.total_harga));
 
-export function PembelianBaru({ api, headers, supplier, unitDariOrder, onClose, onTersimpan, onBayar }) {
+export function PembelianBaru({ api, headers, supplier, saran, flash = () => {}, unitDariOrder, onClose, onTersimpan, onBayar }) {
   const [baris, setBaris] = useState(() => [kosong()]);
   const [h, setH] = useState({ tanggal: hariIni(), jatuh_tempo: "", no_invoice_supplier: "", ppn_enabled: false, pph23_enabled: false });
   const [err, setErr] = useState(""), [sibuk, setSibuk] = useState(false), [hasil, setHasil] = useState(null);
   const [poBuka, setPoBuka] = useState(false), [q, setQ] = useState(""), [po, setPo] = useState([]), [poLoad, setPoLoad] = useState(false);
+  const ops = useMemo(() => opsiSupplier(saran, supplier.id), [saran, supplier.id]);
+  const pakai = (b, isi) => { ubah(b.k, isi); flash(isi.total_harga ? `Terisi dari input terakhir, harga ${fRp(isi.total_harga)}` : "Terisi dari input terakhir"); };
   const kunci = useRef(kunciBaru()), akhir = useRef(null), fokus = useRef(false);
   const ubah = (k, p) => setBaris((bs) => bs.map((b) => (b.k === k ? { ...b, ...p } : b)));
   const tambah = (salin) => { fokus.current = true; setBaris((bs) => [...bs, kosong(salin || bs[bs.length - 1])]); };
@@ -120,14 +123,14 @@ export function PembelianBaru({ api, headers, supplier, unitDariOrder, onClose, 
       {baris.map((b, i) => (
         <div key={b.k} className="pb-kartu pb-baris" data-testid="beli-baris">
           <span className="no">{i + 1}</span>
-          <input ref={i === baris.length - 1 ? akhir : null} aria-label={`Unit baris ${i + 1}`} placeholder="Unit" value={b.vehicle_type} onChange={(e) => ubah(b.k, { vehicle_type: e.target.value })} />
+          <Saran inputRef={i === baris.length - 1 ? akhir : null} aria-label={`Unit baris ${i + 1}`} placeholder="Unit" value={b.vehicle_type} opsi={ops.unit} onChange={(v) => ubah(b.k, { vehicle_type: v })} onPilih={(o) => (o.isi ? pakai(b, o.isi) : ubah(b.k, { vehicle_type: o.v }))} testid={`beli-unit-${i}`} />
           <input aria-label={`Nopol baris ${i + 1}`} placeholder="No. polisi" value={b.nopol} onChange={(e) => ubah(b.k, { nopol: e.target.value.toUpperCase() })} />
           <input aria-label={`Rangka baris ${i + 1}`} placeholder="No. rangka" value={b.no_rangka} onChange={(e) => ubah(b.k, { no_rangka: e.target.value.toUpperCase() })} />
-          <input aria-label={`Asal baris ${i + 1}`} placeholder="Asal" value={b.asal_kota} onChange={(e) => ubah(b.k, { asal_kota: e.target.value })} />
-          <input aria-label={`Tujuan baris ${i + 1}`} placeholder="Tujuan" value={b.tujuan_kota} onChange={(e) => ubah(b.k, { tujuan_kota: e.target.value })} />
+          <Saran aria-label={`Asal baris ${i + 1}`} placeholder="Asal" value={b.asal_kota} opsi={ops.kota} onChange={(v) => ubah(b.k, { asal_kota: v })} testid={`beli-asal-${i}`} />
+          <Saran aria-label={`Tujuan baris ${i + 1}`} placeholder="Tujuan" value={b.tujuan_kota} opsi={ops.kota} onChange={(v) => ubah(b.k, { tujuan_kota: v })} testid={`beli-tujuan-${i}`} />
           <input aria-label={`Harga baris ${i + 1}`} className="uang" inputMode="numeric" placeholder="Harga (Rp)" value={rupiahIsi(b.total_harga)} onChange={(e) => ubah(b.k, { total_harga: digit(e.target.value) })} onKeyDown={(e) => { if (e.key === "Enter" && i === baris.length - 1) tambah(); }} />
           <span className="ak"><button type="button" className="ik" onClick={() => tambah(b)} aria-label={`Salin baris ${i + 1}`} title="Salin ke baris baru"><Copy {...ik} /></button><button type="button" className="ik" onClick={() => setBaris((bs) => (bs.length > 1 ? bs.filter((x) => x.k !== b.k) : [kosong()]))} aria-label={`Hapus baris ${i + 1}`}><Trash2 {...ik} /></button></span>
-          <input className="ket" aria-label={`Keterangan baris ${i + 1}`} placeholder="Keterangan (opsional)" value={b.catatan} onChange={(e) => ubah(b.k, { catatan: e.target.value })} />
+          <div className="ket"><Saran aria-label={`Keterangan baris ${i + 1}`} placeholder="Keterangan (opsional)" value={b.catatan} opsi={ops.catatan} onChange={(v) => ubah(b.k, { catatan: v })} />{!digit(b.total_harga) && ops.hargaTerakhir(b) > 0 && <button type="button" style={{ marginTop: 8 }} onClick={() => pakai(b, { total_harga: String(ops.hargaTerakhir(b)) })} data-testid={`beli-harga-lama-${i}`}>Pakai harga terakhir {fRp(ops.hargaTerakhir(b))}</button>}</div>
         </div>))}
       <button type="button" onClick={() => tambah()} data-testid="beli-tambah"><Plus {...ik} />Tambah unit</button>
     </Layar>);
