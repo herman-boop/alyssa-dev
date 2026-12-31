@@ -54,6 +54,7 @@ import supplier_faktur  # pisah unit ke faktur (projek) baru — logika murni
 import hashlib
 import riwayat_clear  # clear/arsip Riwayat Pembayaran Supplier — aditif, tanpa delete
 import pembelian  # pembelian supplier per nomor (1 simpan = 1 nomor FP)
+import tagihan_supplier  # tagihan yang diisi supplier sendiri lewat link pribadi
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
@@ -9035,6 +9036,15 @@ async def penawaran_permintaan_xlsx(body: dict = Body(...)):
                     headers={"Content-Disposition": f'attachment; filename="{fn}"'})
 
 
+@api_router.get("/admin/suppliers/tagihan-masuk", dependencies=[Depends(require_admin_pin)])
+async def tagihan_masuk_semua():
+    """Semua tagihan kiriman supplier yang menunggu diterima (untuk pemberitahuan di halaman Supplier)."""
+    nama = {s["id"]: s.get("nama") or "-" async for s in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0, "id": 1, "nama": 1})}
+    items = [t async for t in db.supplier_tagihan.find({"status": "menunggu"}, {"_id": 0}).sort("created_at", -1)]
+    return {"items": [{"id": t["id"], "supplier_id": t["supplier_id"], "supplier_nama": nama[t["supplier_id"]], "jumlah": len(t.get("items") or []),
+                       "total": t.get("total") or 0, "created_at": t.get("created_at")} for t in items if t.get("supplier_id") in nama]}
+
+
 @api_router.get("/admin/suppliers/{supplier_id}", dependencies=[Depends(require_admin_pin)])
 async def get_supplier(supplier_id: str):
     """Detail supplier lengkap — semua job/unit + payments + grand total,
@@ -9414,6 +9424,101 @@ async def simpan_pembelian(supplier_id: str, body: Dict[str, Any] = Body(...)):
     await _jobs_commit(supplier_id, doc.get("jobs_ver"), {"jobs": list(doc.get("jobs") or []) + baru, "projects": projects + [proj]})
     return {"ok": True, "sudah_ada": False, "project_id": proj["id"], "no_faktur": no, "job_ids": [j["id"] for j in baru],
             "jumlah_unit": len(baru), "total": sum(_supplier_job_totals(j)["net_transfer"] for j in baru)}
+
+
+# ── Link tagihan supplier: supplier mengisi sendiri, admin menekan Terima -> jadi 1 nomor pembelian ──
+async def _supplier_dari_token(token: str) -> dict:
+    link = await db.supplier_link.find_one({"token": str(token)[:64]}, {"_id": 0})
+    doc = await db.supplier_profiles.find_one({**_SUP_AKTIF, "id": link["supplier_id"]}, {"_id": 0}) if link else None
+    if not doc:
+        raise HTTPException(404, "Link tidak berlaku. Minta link baru ke PT Alyssa Auto Logistik.")
+    return doc
+
+
+@api_router.get("/admin/suppliers/{supplier_id}/tagihan", dependencies=[Depends(require_admin_pin)])
+async def tagihan_supplier_admin(supplier_id: str):
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0, "jobs": 1})
+    if doc is None:
+        raise HTTPException(404, "Supplier tidak ditemukan")
+    link = await db.supplier_link.find_one({"supplier_id": supplier_id}, {"_id": 0})
+    items = [t async for t in db.supplier_tagihan.find({"supplier_id": supplier_id, "status": "menunggu"}, {"_id": 0}).sort("created_at", -1)]
+    return {"token": (link or {}).get("token"),
+            "items": [{**tagihan_supplier.ringkas(t, True), "pernah": tagihan_supplier.pernah(t.get("items"), doc.get("jobs"))} for t in items]}
+
+
+@api_router.post("/admin/suppliers/{supplier_id}/link-tagihan", dependencies=[Depends(require_admin_pin)])
+async def buat_link_tagihan(supplier_id: str, body: Dict[str, Any] = Body(default={})):
+    """Buat link pribadi supplier (sekali). ganti=true membuat link baru dan mematikan yang lama."""
+    if not await db.supplier_profiles.find_one({**_SUP_AKTIF, "id": supplier_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "Supplier tidak ditemukan")
+    if body.get("ganti") is True:      # semua link lama mati (bisa lebih dari satu setelah supplier digabung)
+        await db.supplier_link.delete_many({"supplier_id": supplier_id})
+    baru = {"token": _secrets.token_urlsafe(16), "dibuat": datetime.now(timezone.utc).isoformat()}
+    await db.supplier_link.update_one({"supplier_id": supplier_id}, {"$setOnInsert": baru}, upsert=True)
+    return {"token": (await db.supplier_link.find_one({"supplier_id": supplier_id}, {"_id": 0}))["token"]}
+
+
+@api_router.post("/admin/suppliers/{supplier_id}/tagihan/{tagihan_id}/terima", dependencies=[Depends(require_admin_pin)])
+async def terima_tagihan(supplier_id: str, tagihan_id: str):
+    """Terima -> 1 pembelian FP. Kunci pembelian = id tagihan, jadi menekan dua kali tidak membuat utang dobel."""
+    flt = {"id": tagihan_id, "supplier_id": supplier_id}
+    # status 'diterima' tanpa no_faktur = proses sebelumnya terputus; boleh dilanjutkan
+    res = await db.supplier_tagihan.update_one({**flt, "$or": [{"status": "menunggu"}, {"status": "diterima", "no_faktur": None}]}, {"$set": {"status": "diterima"}})
+    t = await db.supplier_tagihan.find_one(flt, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Tagihan tidak ditemukan")
+    if res.matched_count == 0:
+        if t.get("status") == "diterima":
+            return {"ok": True, "sudah_ada": True, "no_faktur": t.get("no_faktur")}
+        raise HTTPException(409, "Tagihan ini sudah ditolak")
+    try:
+        h = await simpan_pembelian(supplier_id, {"items": t["items"], "key": f"tagihan:{tagihan_id}", "catatan": t.get("catatan") or "",
+                                                 "tanggal": t.get("tanggal")})
+    except Exception:
+        await db.supplier_tagihan.update_one({**flt, "no_faktur": None}, {"$set": {"status": "menunggu"}})
+        raise
+    await db.supplier_tagihan.update_one(flt, {"$set": {"no_faktur": h["no_faktur"], "diproses": datetime.now(timezone.utc).isoformat()}})
+    return h
+
+
+@api_router.post("/admin/suppliers/{supplier_id}/tagihan/{tagihan_id}/tolak", dependencies=[Depends(require_admin_pin)])
+async def tolak_tagihan(supplier_id: str, tagihan_id: str, body: Dict[str, Any] = Body(default={})):
+    res = await db.supplier_tagihan.update_one({"id": tagihan_id, "supplier_id": supplier_id, "status": "menunggu"}, {"$set": {
+        "status": "ditolak", "alasan": str(body.get("alasan") or "").strip()[:200], "diproses": datetime.now(timezone.utc).isoformat()}})
+    if res.matched_count == 0:
+        raise HTTPException(409, "Tagihan ini sudah diproses")
+    return {"ok": True}
+
+
+@api_router.get("/tagihan-supplier/{token}")
+async def tagihan_supplier_publik(token: str):
+    """Tanpa login, dibuka supplier lewat link pribadinya: hanya nama, input cepat, dan kiriman miliknya sendiri."""
+    doc = await _supplier_dari_token(token)
+    kirim = [t async for t in db.supplier_tagihan.find({"supplier_id": doc["id"]}, {"_id": 0}).sort("created_at", -1).limit(50)]
+    return {"nama": doc.get("nama") or "", "cepat": tagihan_supplier.input_cepat(kirim, doc.get("jobs")),
+            "riwayat": [tagihan_supplier.ringkas(t) for t in kirim[:10]]}
+
+
+@api_router.post("/tagihan-supplier/{token}")
+async def kirim_tagihan_supplier(token: str, body: Dict[str, Any] = Body(...)):
+    doc = await _supplier_dari_token(token)
+    key = str(body.get("key") or "").strip()[:80]
+    if len(key) < 8:
+        raise HTTPException(400, "Muat ulang halaman lalu coba lagi")
+    lama = await db.supplier_tagihan.find_one({"supplier_id": doc["id"], "key": key}, {"_id": 0})
+    if lama:
+        return {"ok": True, "sudah_ada": True, "tagihan": tagihan_supplier.ringkas(lama)}
+    baris, err = tagihan_supplier.bersihkan(body.get("items"))
+    if err:
+        raise HTTPException(400, "; ".join(err[:5]))
+    if await db.supplier_tagihan.count_documents({"supplier_id": doc["id"], "status": "menunggu"}) >= tagihan_supplier.MAX_MENUNGGU:
+        raise HTTPException(429, "Masih banyak tagihan yang menunggu diperiksa. Hubungi PT Alyssa Auto Logistik.")
+    t = {"id": uuid.uuid4().hex[:12], "supplier_id": doc["id"], "key": key, "items": baris, "total": sum(b["total_harga"] for b in baris),
+         "catatan": str(body.get("catatan") or "").strip()[:300], "tanggal": today_wib(), "created_at": datetime.now(timezone.utc).isoformat(),
+         "status": "menunggu", "no_faktur": None, "alasan": ""}
+    # upsert per kunci: tombol tertekan dua kali tetap satu tagihan
+    await db.supplier_tagihan.update_one({"supplier_id": doc["id"], "key": key}, {"$setOnInsert": t}, upsert=True)
+    return {"ok": True, "sudah_ada": False, "tagihan": tagihan_supplier.ringkas(await db.supplier_tagihan.find_one({"supplier_id": doc["id"], "key": key}, {"_id": 0}))}
 
 
 @api_router.get("/admin/pembelian", dependencies=[Depends(require_admin_pin)])

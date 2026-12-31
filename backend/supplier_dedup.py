@@ -367,6 +367,9 @@ async def merge_suppliers(db, canonical_id, duplicate_ids, dry_run=True, reason=
             await db.bank_payment_imports.update_many({"supplier_id": did}, {"$set": {"supplier_id": canonical_id}})
         if permintaan:
             await db.permintaan_harga.update_many({"supplier_id": did}, {"$set": {"supplier_id": canonical_id}})
+        # Link tagihan dan tagihan masuk supplier duplikat ikut ke supplier utama, supaya link yang sudah dikirim tetap berlaku
+        await db.supplier_link.update_many({"supplier_id": did}, {"$set": {"supplier_id": canonical_id}})
+        await db.supplier_tagihan.update_many({"supplier_id": did}, {"$set": {"supplier_id": canonical_id}})
         merged_from.append({"id": did, "nama": d.get("nama"), "at": _now()})
         log["duplicates"].append({"id": did, "before": dict(d),
                                   "repointed_imports": imports, "repointed_permintaan": permintaan})

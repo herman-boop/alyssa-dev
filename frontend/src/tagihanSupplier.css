@@ -1,0 +1,32 @@
+.ts{min-height:100vh;background:#F4F6FA;color:#14213D;font-family:'Inter',-apple-system,'Segoe UI',sans-serif;font-size:16px;line-height:1.5;padding-bottom:150px;box-sizing:border-box}
+.ts *{box-sizing:border-box}
+.ts main,.ts header>div,.ts .ts-bar>div{max-width:560px;margin:0 auto;padding:0 16px}
+.ts header{background:#fff;border-bottom:1px solid #DDE3EC;padding:18px 0}
+.ts header p{margin:0;font-size:14px;color:#52607A}
+.ts h1,.ts h2{font-weight:800}
+.ts h1{margin:2px 0 0;font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+.ts h2{font-size:16px;margin:22px 0 8px}
+.ts .k{background:#fff;border:1px solid #DDE3EC;border-radius:14px;padding:16px;margin-top:14px}
+.ts .kh{display:flex;justify-content:space-between;align-items:center;min-height:44px;font-weight:700}
+.ts label{display:block;font-size:14px;font-weight:600;margin-top:10px}
+.ts input,.ts textarea{width:100%;margin-top:4px;padding:12px;min-height:48px;border:1px solid #8C99AF;border-radius:10px;font:inherit;font-weight:400;color:inherit;background:#fff}
+.ts .g{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.ts button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 16px;border-radius:10px;border:1px solid #8C99AF;background:#fff;color:#14213D;font:inherit;font-weight:700;cursor:pointer}
+.ts button.u{background:#0B5CAD;border-color:#0B5CAD;color:#fff;width:100%}
+.ts button.ik{min-width:44px;min-height:44px;padding:0;border:0;color:#B42318}
+.ts button:disabled{opacity:.55;cursor:default}
+.ts :focus-visible{outline:3px solid #7DB3E8;outline-offset:2px}
+.ts .cp{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px}
+.ts .cp button{flex:0 0 auto;max-width:230px;display:block;text-align:left;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ts .cp small,.ts .m{display:block;color:#52607A;font-weight:400;font-size:13.5px}
+.ts .bc{color:#0B5CAD;font-size:14px;font-weight:600;margin:4px 0 0}
+.ts .er{background:#FEF3F2;border:1px solid #F0A8A0;color:#912018;border-radius:10px;padding:12px;margin-top:14px;font-size:15px}
+.ts .ts-bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #DDE3EC;padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
+.ts .tt{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.ts .rw{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #E7EBF2;font-size:15px}
+.ts .rw:first-child{border-top:0}
+.ts .rw b{white-space:nowrap}
+.ts .s-diterima{color:#146C43}.ts .s-ditolak{color:#B42318}.ts .s-menunggu{color:#8A5A00}
+.ts .ok{text-align:center;padding:30px 16px}.ts .ok h1{margin:10px 0 4px}
+.ts .ok button{width:100%;margin-top:12px}
+.ts .ok>svg{display:block;margin:0 auto}

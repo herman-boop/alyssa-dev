@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { LinkTagihan, TagihanMasuk } from "./TagihanMasuk";
 import axios from "axios";
 import { LaporanPembelian, PembelianBaru } from "./Pembelian";
 import { DOC_ENTITIES } from "./docTheme";
@@ -453,6 +454,7 @@ export default function SupplierPage() {
     setTimeout(() => payFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
   };
   const [beliOpen, setBeliOpen] = useState(false);
+  const [tagihan, setTagihan] = useState({ token: "" });      // link tagihan milik supplier yang sedang dibuka
   const [lapBeli, setLapBeli] = useState(false);
   const bukaDariLaporan = async (x, bayar) => {
     try {
@@ -1294,6 +1296,7 @@ export default function SupplierPage() {
         </div>
       </div>
 
+      <TagihanMasuk api={API} headers={headers} supplier={selected} onData={setTagihan} onBuka={(id, nama) => selectSupplier({ id, nama })} onTerima={() => { if (selected) reloadSelected(selected.id); }} flash={flash} />
       {selected && (
         <>
           {/* ── HEADER: nama + status + 3 summary card + 3-titik ── */}
@@ -1319,6 +1322,7 @@ export default function SupplierPage() {
                   >{idCopied ? "✓ Tersalin" : "📋 Salin ID"}</button>
                   <span style={{ fontSize: 10.5, color: C.mute }}>← tempel ke Felis (Hubungkan ke Supplier)</span>
                 </div>
+                <LinkTagihan key={selected.id} api={API} headers={headers} supplier={selected} token={tagihan.token} onToken={(t) => setTagihan((x) => ({ ...x, token: t }))} flash={flash} />
               </div>
               <div style={{ position: "relative", flexShrink: 0 }}>
                 <button onClick={() => setMenuOpen((v) => !v)} style={{ ...BTN_GHOST, padding: "8px 12px", fontSize: 18, lineHeight: 1 }} data-testid="sup-menu" aria-label="Menu">⋮</button>
