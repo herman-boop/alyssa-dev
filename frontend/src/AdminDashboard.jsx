@@ -3114,6 +3114,13 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
     const qs = p.toString();
     return `/trip/${order.trip_id}${qs ? `?${qs}` : ""}`;
   })() : null;
+  // Halaman satu ketukan untuk driver (tanpa login, tanpa foto awal): buka WhatsApp dengan pesan + link siap kirim, admin tinggal pilih kontak.
+  const kirimLinkCheckpoint = () => {
+    const teks = `Halo Pak, tolong foto checkpoint hari ini${order.nopol ? ` untuk mobil ${order.nopol}` : ""}.\n\n`
+      + `Buka link ini, tekan tombol hijau, foto mobilnya, lalu tekan KIRIM:\n${window.location.origin}/cp/${encodeURIComponent(order.trip_id)}\n\n`
+      + "Link yang sama bisa dipakai lagi besok. Terima kasih.";
+    window.open(`https://wa.me/?text=${encodeURIComponent(teks)}`, "_blank", "noopener");
+  };
   const linkTrack = order.trip_id ? `/track/${order.trip_id}` : null;
   const linkBastk = order.trip_id ? `/bastk/${order.trip_id}` : null;
 
@@ -3722,6 +3729,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
             </button>
           )}
           {linkDriver && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkDriver} target="_blank" rel="noreferrer" data-testid={`adm-link-driver-${order.order_id}`}><IdCard {...IK} /> Driver</a>}
+          {order.trip_id && <button type="button" className="adm-btn adm-btn-ghost adm-btn-sm" onClick={kirimLinkCheckpoint} title="Buka WhatsApp berisi link foto checkpoint. Tinggal pilih kontak driver." data-testid={`adm-kirim-cp-${order.order_id}`}><Send {...IK} /> Kirim Link Foto</button>}
           {linkTrack  && <a className="adm-btn adm-btn-ghost adm-btn-sm" href={linkTrack}  target="_blank" rel="noreferrer" data-testid={`adm-link-track-${order.order_id}`}><MapPin {...IK} /> Track</a>}
         </OcGrup>
         <OcGrup judul="Foto dan berkas">
