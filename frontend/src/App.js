@@ -2,6 +2,7 @@ import "@/App.css";
 import { useMemo } from "react";
 import DriverCheckpoint from "@/DriverCheckpoint";
 import DriverQuickCheckpoint from "@/DriverQuickCheckpoint";
+import TagihanSupplier from "@/TagihanSupplier";
 import CustomerTracking from "@/CustomerTracking";
 import BASTKPage from "@/BASTKPage";
 import CustomerOrderForm from "@/CustomerOrderForm";
@@ -62,6 +63,7 @@ function App() {
     if (p.startsWith("/selisih-ringkasan/")) return { route: "selisih-ringkasan" };
     if (p.startsWith("/kompensasi-ringkasan/")) return { route: "kompensasi-ringkasan" };
     if (p.startsWith("/minta-harga/")) return { route: "minta-harga" };
+    if (p.startsWith("/tagihan/"))  return { route: "tagihan" };   // supplier isi tagihannya sendiri
 
     // ── Legacy query-param redirect to new paths ────────────────────
     if (sp.get("guide") !== null)   return { redirect: "/guide" };
@@ -121,6 +123,7 @@ function App() {
   if (route === "selisih-ringkasan") return <SelisihRingkasan />;
   if (route === "kompensasi-ringkasan") return <KompensasiRingkasan />;
   if (route === "minta-harga") return <SupplierQuoteFill />;
+  if (route === "tagihan") return <TagihanSupplier />;
   if (route === "panduan-kirim") return <CustomerGuidePage />;
   if (route === "mobile-vendor-payment") return <MobileVendorPayment />;
   return <Homepage />;
