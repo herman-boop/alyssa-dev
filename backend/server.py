@@ -56,6 +56,7 @@ import riwayat_clear  # clear/arsip Riwayat Pembayaran Supplier — aditif, tanp
 import pembelian  # pembelian supplier per nomor (1 simpan = 1 nomor FP)
 import tagihan_supplier  # tagihan yang diisi supplier sendiri lewat link pribadi
 import saran_supplier  # saran ketik (input cepat) halaman Supplier
+import keuangan_link  # pengajuan bayar + lapor saldo lewat link, disetujui Direktur
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
@@ -5782,6 +5783,74 @@ async def _dana_pw_cek(password: str, request: Request):
                                              tcoll=dana.PW_TOKENS, acoll=dana.PW_ATTEMPTS)
     if not ok:
         raise HTTPException(429 if sisa == 0 else 403, hasil)
+
+
+# ── Link Keuangan (keuangan_link.py): istri/keuangan mengisi lewat link, Direktur menyetujui dengan password ACC Dana ──
+async def _keu_token(token: str):
+    if not token or not await db.keu_link.find_one({"token": str(token)[:64]}):
+        raise HTTPException(404, "Link tidak berlaku. Minta link baru ke Direktur.")
+
+
+@api_router.get("/keuangan-link/{token}")
+async def keu_buka(token: str):
+    """Tanpa login: hanya nama rekening dan pengajuan. Saldo, hutang, dan data lain tidak ikut."""
+    await _keu_token(token)
+    akun = [{"id": a["id"], "nama": a.get("nama")} async for a in db[cashbank.ACCOUNTS].find({"aktif": {"$ne": False}, "sistem": {"$in": ["", None]}})]
+    return {"jenis": keuangan_link.JENIS, "orang": keuangan_link.ORANG, "akun": akun, "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
+            "transfer": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["disetujui"])],
+            "riwayat": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["menunggu", "ditolak", "ditransfer", "dibatalkan"], 12)]}
+
+
+@api_router.post("/keuangan-link/{token}/ajukan")
+async def keu_ajukan(token: str, key: str = Form(...), jenis: str = Form(...), kepada: str = Form(""), nominal: str = Form(""), keterangan: str = Form(""),
+                     foto: Optional[UploadFile] = File(None)):
+    await _keu_token(token)
+    url, warn = (_save_upload_soft("keuangan", "pengajuan", foto, ALLOWED_IMG | ALLOWED_DOC)) if foto is not None and foto.filename else (None, None)
+    x = await _cb_guard(keuangan_link.ajukan(db, key, jenis, kepada, nominal, keterangan, url, today_wib()))
+    return {"ok": True, "pengajuan": keuangan_link.publik(x), "foto_gagal": bool(warn)}
+
+
+@api_router.post("/keuangan-link/{token}/transfer/{pid}")
+async def keu_transfer(token: str, pid: str, bukti: Optional[UploadFile] = File(None)):
+    await _keu_token(token)
+    url, warn = (_save_upload_soft("keuangan", "bukti", bukti, ALLOWED_IMG | ALLOWED_DOC)) if bukti is not None and bukti.filename else (None, None)
+    x = await _cb_guard(keuangan_link.ditransfer(db, pid, url, today_wib()))
+    return {"ok": True, "pengajuan": keuangan_link.publik(x), "foto_gagal": bool(warn)}
+
+
+@api_router.post("/keuangan-link/{token}/saldo")
+async def keu_saldo(token: str, body: dict = Body(...)):
+    await _keu_token(token)
+    return await _cb_guard(keuangan_link.lapor_saldo(db, body.get("akun_id"), body.get("saldo"), today_wib()))
+
+
+@api_router.get("/admin/kas/keuangan", dependencies=[Depends(require_admin_pin)])
+async def keu_admin():
+    saldo = [x async for x in db[keuangan_link.SALDO].find({}, {"_id": 0}).sort("at", -1).limit(7)]
+    return {"token": ((await db.keu_link.find_one({})) or {}).get("token"), "jenis": keuangan_link.JENIS, "kategori": keuangan_link.KATEGORI,
+            "menunggu": await keuangan_link.daftar(db, ["menunggu"], 50), "disetujui": await keuangan_link.daftar(db, ["disetujui"], 50),
+            "selesai": await keuangan_link.daftar(db, ["ditransfer"], 15), "saldo": saldo, "kasbon": await keuangan_link.kasbon(db)}
+
+
+@api_router.post("/admin/kas/keuangan/link", dependencies=[Depends(require_admin_pin)])
+async def keu_link_baru(body: dict = Body(default={})):
+    if body.get("ganti") is True:
+        await db.keu_link.delete_many({})
+    if not await db.keu_link.find_one({}):
+        await db.keu_link.insert_one({"token": _secrets.token_urlsafe(16), "dibuat": datetime.now(timezone.utc).isoformat()})
+    return {"token": (await db.keu_link.find_one({}))["token"]}
+
+
+@api_router.post("/admin/kas/keuangan/{pid}/{aksi}", dependencies=[Depends(require_admin_pin)])
+async def keu_putus(pid: str, aksi: str, request: Request, body: dict = Body(default={})):
+    """setujui / tolak / batalkan. Setujui dan batalkan menyangkut uang keluar, jadi wajib password ACC Dana."""
+    if aksi not in ("setujui", "tolak", "batalkan"):
+        raise HTTPException(404, "Aksi tidak dikenal")
+    if aksi != "tolak":
+        await _dana_pw_cek(body.get("password"), request)
+    if aksi == "setujui":
+        return await _cb_guard(keuangan_link.setujui(db, pid, body.get("akun_id"), body.get("kategori")))
+    return await _cb_guard((keuangan_link.tolak if aksi == "tolak" else keuangan_link.batalkan)(db, pid, body.get("alasan")))
 
 
 @api_router.get("/admin/dana", dependencies=[Depends(require_admin_pin)])
