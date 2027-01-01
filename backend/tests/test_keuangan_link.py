@@ -66,3 +66,18 @@ def test_isian_salah_link_dan_saldo(keu):
     assert p["akun"] == [{"id": akun, "nama": "BCA PT"}] and p["sudah_lapor"] == [akun]
     c.post("/api/admin/kas/keuangan/link", json={"ganti": True})
     assert c.get(f"/api/keuangan-link/{tok}").status_code == 404 and ajukan(key="kunci-baru").status_code == 404
+
+
+def test_akun_gaji_dipilih_di_link_sampai_laporan(keu):
+    c, db, tok, akun, ajukan, putus, kirim, saldo, biaya = keu
+    kirim_isi = lambda key, jenis, kat, kepada: c.post(f"/api/keuangan-link/{tok}/ajukan", data={"key": key, "jenis": jenis, "kategori": kat, "kepada": kepada, "nominal": "1500000"})
+    assert [x[0] for x in c.get(f"/api/keuangan-link/{tok}").json()["akun_biaya"]["gaji"]] == ["Gaji Direksi", "Gaji Keuangan", "Gaji & Honor Admin"]
+    assert kirim_isi("salah-0001", "gaji", "Biaya Kantor", "Keuangan").status_code == 400          # akun milik jenis lain
+    assert kirim_isi("salah-0002", "kasbon", "Gaji Direksi", "Direktur").status_code == 400        # kasbon tidak boleh jadi biaya
+    for n, k in enumerate(("Gaji Direksi", "Gaji Keuangan")):
+        i = kirim_isi(f"gaji-{n:05d}", "gaji", k, "Penerima").json()["pengajuan"]["id"]
+        assert putus(i, "setujui").json()["kategori"] == k                                         # pilihan dari link tidak hilang
+        kirim(i)
+    assert saldo() == 97_000_000 and sorted(biaya()) == [("Gaji Direksi", 1_500_000), ("Gaji Keuangan", 1_500_000)]
+    r = c.get("/api/admin/reports/laba-rugi").json()
+    assert sorted(x["nama"] for x in r["biaya_akun"]) == ["Gaji Direksi", "Gaji Keuangan"] and sum(x["jumlah"] for x in r["biaya_akun"]) == r["grand_total"]["biaya"] == 3_000_000

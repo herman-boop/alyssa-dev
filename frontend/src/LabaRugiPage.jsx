@@ -78,6 +78,7 @@ export default function LabaRugiPage() {
           <Row label="− HPP (biaya langsung)" val={g.hpp} indent />
           <Row label="= Laba Kotor" val={g.laba_kotor} bold color={g.laba_kotor >= 0 ? C.green : C.red} />
           <Row label="− Biaya / Beban (operasional)" val={g.biaya} indent />
+          {(data.biaya_akun || []).map((b) => <div key={b.nama} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "5px 0 5px 32px", fontSize: 13.5, color: "#a3afbf", fontVariantNumeric: "tabular-nums" }} data-testid="lr-akun"><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{b.nama}</span><span style={{ whiteSpace: "nowrap" }}>{fRp(b.jumlah)}</span></div>)}
           <Row label="= Laba Bersih (operasional)" val={g.laba_bersih} bold color={g.laba_bersih >= 0 ? C.green : C.red} />
           {data.project?.jumlah > 0 && (
             <div style={{ marginTop: 10, fontSize: 12, color: C.mute, lineHeight: 1.5 }} data-testid="lr-project">

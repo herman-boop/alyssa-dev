@@ -13,6 +13,9 @@ import expenses
 PENGAJUAN, SALDO = "keu_pengajuan", "keu_saldo"
 JENIS = {"supplier": "Supplier / driver / kapal", "kantor": "Biaya kantor", "gaji": "Gaji", "kasbon": "Kasbon / keperluan pribadi"}
 KATEGORI = {"kantor": "Biaya Kantor", "gaji": "Gaji & Honor Admin"}      # bawaan; Direktur bisa menggantinya saat menyetujui
+# Akun biaya yang bisa dipilih di link -> (akun di Laba Rugi dan Buku Besar, tulisan tombol, nama penerima bawaan)
+AKUN_BIAYA = {"gaji": [("Gaji Direksi", "Gaji Direktur", "Direktur"), ("Gaji Keuangan", "Gaji Keuangan", "Keuangan"), ("Gaji & Honor Admin", "Gaji admin / karyawan", "")],
+              "kantor": [("Biaya Kantor", "Kantor (internet, ATK, alat)", ""), ("Jasa Profesional", "Konsultan pajak / notaris", ""), ("Biaya Bank & Pajak", "Biaya bank dan pajak", "")]}
 ORANG = ("Direktur", "Keuangan")
 MAKS_MENUNGGU = 40
 
@@ -36,10 +39,10 @@ def _angka(v, nama="Nominal", nol=False):
 
 
 def publik(x):
-    return {k: x.get(k) for k in ("id", "jenis", "kepada", "nominal", "keterangan", "status", "alasan", "created_at", "akun_nama", "ditransfer_at")}
+    return {k: x.get(k) for k in ("id", "jenis", "kategori", "kepada", "nominal", "keterangan", "status", "alasan", "created_at", "akun_nama", "ditransfer_at")}
 
 
-async def ajukan(db, key, jenis, kepada, nominal, keterangan, foto_url, hari_ini):
+async def ajukan(db, key, jenis, kepada, nominal, keterangan, foto_url, hari_ini, kategori=""):
     key = _s(key, 80)
     if len(key) < 8:
         raise ValueError("Muat ulang halaman lalu coba lagi")
@@ -51,6 +54,9 @@ async def ajukan(db, key, jenis, kepada, nominal, keterangan, foto_url, hari_ini
     kepada = _s(kepada, 100)
     if not kepada or (jenis == "kasbon" and kepada not in ORANG):
         raise ValueError("Pilih siapa yang mengambil" if jenis == "kasbon" else "Nama penerima belum diisi")
+    kategori = _s(kategori, 60)
+    if kategori and kategori not in [k for k, _, _ in AKUN_BIAYA.get(jenis, [])]:
+        raise ValueError("Pilihan akun tidak dikenal. Muat ulang halaman")
     nominal = _angka(nominal)
     if nominal < 1000:
         raise ValueError("Nominal terlalu kecil. Tulis lengkap, contoh 350.000")
@@ -58,7 +64,7 @@ async def ajukan(db, key, jenis, kepada, nominal, keterangan, foto_url, hari_ini
         raise ValueError("Masih banyak yang menunggu persetujuan. Hubungi Direktur dulu")
     x = {"id": uuid.uuid4().hex[:12], "key": key, "jenis": jenis, "kepada": kepada, "nominal": nominal, "keterangan": _s(keterangan, 200),
          "foto_url": foto_url, "status": "menunggu", "alasan": "", "tanggal": hari_ini, "created_at": _now(),
-         "akun_id": None, "akun_nama": "", "kategori": "", "bukti_url": None, "txn_id": None, "expense_id": None, "ditransfer_at": None}
+         "akun_id": None, "akun_nama": "", "kategori": kategori, "bukti_url": None, "txn_id": None, "expense_id": None, "ditransfer_at": None}
     await db[PENGAJUAN].update_one({"key": key}, {"$setOnInsert": x}, upsert=True)
     return await db[PENGAJUAN].find_one({"key": key}, {"_id": 0})
 
@@ -83,7 +89,7 @@ async def setujui(db, pid, akun_id, kategori=""):
     if not a:
         raise ValueError("Pilih rekening yang dipakai")
     x = await _ambil(db, pid)
-    kat = (_s(kategori, 60) or KATEGORI[x["jenis"]]) if x["jenis"] in KATEGORI else ""
+    kat = (_s(kategori, 60) or x.get("kategori") or KATEGORI[x["jenis"]]) if x["jenis"] in KATEGORI else ""
     return await _ubah(db, pid, "menunggu", {"status": "disetujui", "akun_id": akun_id, "akun_nama": a.get("nama") or "", "kategori": kat, "diputus_at": _now()}, "Pengajuan ini sudah diproses")
 
 

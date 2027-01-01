@@ -102,6 +102,16 @@ async def tambah_kategori_2027(db):
         logger.warning("[expenses] tambah kategori gagal: %s", e)
 
 
+async def tambah_gaji_keuangan(db):
+    """Akun Gaji Keuangan dipisah dari honor admin. Sekali saja, sama seperti tambah_kategori_2027."""
+    try:
+        if not await db["app_settings"].find_one({"key": "kategori_gaji_keuangan"}):
+            await add_category(db, "Gaji Keuangan")
+            await db["app_settings"].update_one({"key": "kategori_gaji_keuangan"}, {"$set": {"key": "kategori_gaji_keuangan", "value": True}}, upsert=True)
+    except Exception as e:  # pragma: no cover
+        logger.warning("[expenses] tambah kategori gagal: %s", e)
+
+
 # ── Kategori ────────────────────────────────────────────────────────────────
 async def list_categories(db, include_inactive=False):
     filt = {} if include_inactive else {"aktif": {"$ne": False}}

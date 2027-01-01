@@ -18,7 +18,7 @@ export default function PengajuanKeuangan({ api, headers, akun, onUbah, media })
   useEffect(() => { muat(); return () => clearTimeout(jam.current); }, [muat]);
   if (!d) return null;
   const link = d.token ? `${window.location.origin}/keuangan/${d.token}` : "", bawaan = (akun.find((a) => /bca/i.test(a.nama) && /pt/i.test(a.nama)) || akun[0] || {}).id || "";
-  const P = (x) => ({ akun_id: bawaan, kategori: d.kategori[x.jenis] || "", ...(pilih[x.id] || {}) }), ubah = (id, v) => setPilih((p) => ({ ...p, [id]: { ...(p[id] || {}), ...v } }));
+  const P = (x) => ({ akun_id: bawaan, kategori: x.kategori || d.kategori[x.jenis] || "", ...(pilih[x.id] || {}) }), ubah = (id, v) => setPilih((p) => ({ ...p, [id]: { ...(p[id] || {}), ...v } }));
   const buat = async (ganti) => { if (ganti && !window.confirm("Buat link baru? Link lama langsung mati.")) return; try { await axios.post(`${api}/admin/kas/keuangan/link`, { ganti }, { headers }); await muat(); } catch { flash("Link gagal dibuat. Coba lagi."); } };
   const putus = async (x, aksi, isi) => {
     setSibuk(x.id);
@@ -29,7 +29,7 @@ export default function PengajuanKeuangan({ api, headers, akun, onUbah, media })
   const setujui = (x) => { if (!pw) { flash("Isi password ACC Dana dulu"); return; } putus(x, "setujui", { ...P(x), password: pw }); };
   const alasan = (x, aksi) => { const a = window.prompt(aksi === "tolak" ? "Alasan ditolak (terlihat di link):" : "Alasan dibatalkan:", ""); if (a === null) return; if (aksi === "batalkan" && !pw) { flash("Isi password ACC Dana dulu"); return; } putus(x, aksi, { alasan: a, password: pw }); };
   const kirim = () => window.open(`https://wa.me/?text=${encodeURIComponent(`Link keuangan kantor:\n${link}\n\n1. Ada yang harus dibayar: tekan Minta bayar.\n2. Kalau sudah disetujui, muncul di atas. Transfer, foto buktinya, lalu tekan Sudah saya transfer.\n3. Tiap sore tekan Lapor saldo.\n\nSimpan link ini, dipakai terus.`)}`, "_blank", "noopener");
-  const Isi = ({ x }) => <div style={{ minWidth: 0, overflowWrap: "anywhere" }}><b style={{ fontSize: 15 }}>{x.kepada}</b><div style={{ color: C.mute, fontSize: 13 }}>{d.jenis[x.jenis]}, {tgl(x.tanggal)}{x.keterangan ? `. ${x.keterangan}` : ""}</div>{x.foto_url && <a href={media(x.foto_url)} target="_blank" rel="noreferrer" style={{ color: "#58a6ff", fontSize: 13 }}>Lihat foto</a>}{x.bukti_url && <a href={media(x.bukti_url)} target="_blank" rel="noreferrer" style={{ color: "#58a6ff", fontSize: 13, marginLeft: x.foto_url ? 12 : 0 }}>Lihat bukti</a>}</div>;
+  const Isi = ({ x }) => <div style={{ minWidth: 0, overflowWrap: "anywhere" }}><b style={{ fontSize: 15 }}>{x.kepada}</b><div style={{ color: C.mute, fontSize: 13 }}>{d.jenis[x.jenis]}{x.kategori ? ` (${x.kategori})` : ""}, {tgl(x.tanggal)}{x.keterangan ? `. ${x.keterangan}` : ""}</div>{x.foto_url && <a href={media(x.foto_url)} target="_blank" rel="noreferrer" style={{ color: "#58a6ff", fontSize: 13 }}>Lihat foto</a>}{x.bukti_url && <a href={media(x.bukti_url)} target="_blank" rel="noreferrer" style={{ color: "#58a6ff", fontSize: 13, marginLeft: x.foto_url ? 12 : 0 }}>Lihat bukti</a>}</div>;
   const Judul = ({ children }) => <h3 style={{ fontSize: 14, margin: "16px 0 4px", color: C.ink }}>{children}</h3>;
   return (
     <section style={{ background: C.card, border: `1px solid ${d.menunggu.length ? C.gold : C.line}`, borderRadius: 12, padding: 14, marginBottom: 12, color: C.ink }} data-testid="keu-admin">
@@ -47,7 +47,7 @@ export default function PengajuanKeuangan({ api, headers, akun, onUbah, media })
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}><Isi x={x} /><b style={{ fontSize: 17, whiteSpace: "nowrap" }}>{rp(x.nominal)}</b></div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, margin: "10px 0" }}>
             <label style={{ fontSize: 13, color: C.mute }}>Dari rekening<select style={{ ...inp, marginTop: 4 }} value={p.akun_id} onChange={(e) => ubah(x.id, { akun_id: e.target.value })}>{akun.map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}</select></label>
-            {d.kategori[x.jenis] && <label style={{ fontSize: 13, color: C.mute }}>Masuk biaya<select style={{ ...inp, marginTop: 4 }} value={p.kategori} onChange={(e) => ubah(x.id, { kategori: e.target.value })} data-testid="keu-kategori">{["Biaya Kantor", "Gaji Direksi", "Gaji & Honor Admin", "Jasa Profesional", "Biaya Bank & Pajak"].map((k) => <option key={k}>{k}</option>)}</select></label>}
+            {d.kategori[x.jenis] && <label style={{ fontSize: 13, color: C.mute }}>Masuk biaya<select style={{ ...inp, marginTop: 4 }} value={p.kategori} onChange={(e) => ubah(x.id, { kategori: e.target.value })} data-testid="keu-kategori">{(d.akun_biaya || ["Biaya Kantor", "Gaji Direksi", "Gaji & Honor Admin", "Jasa Profesional", "Biaya Bank & Pajak"]).map((k) => <option key={k}>{k}</option>)}</select></label>}
           </div>
           {x.jenis === "kasbon" && <div style={{ fontSize: 13, color: C.gold, marginBottom: 8 }}>Kasbon {x.kepada} yang sudah diambil: {rp(d.kasbon[x.kepada])}. Tidak masuk biaya.</div>}
           {x.jenis === "supplier" && <div style={{ fontSize: 13, color: C.mute, marginBottom: 8 }}>Hanya mengurangi saldo bank. Pelunasan tagihannya tetap dicatat di menu Supplier, tab Pembayaran.</div>}
