@@ -19,6 +19,9 @@ import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
 import SupplierPusat from "@/SupplierPusat";
 import BukuBesarPage from "@/BukuBesarPage";
+import BelumBeres from "@/BelumBeres";
+import BuatCepat from "@/BuatCepat";
+import TombolPanduan, { PANDUAN_TAB } from "@/Panduan";
 import { TombolSop, SOP_TAB } from "@/SopKeuangan";
 import { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
 import { cariDobel } from "./rekapDobel";
@@ -322,6 +325,9 @@ function Dashboard({ pin, me, onLogout }) {
     if (me?.role && !tabAllowedForRole(me.role, activeTab)) setActiveTab(me.role === "keuangan" ? "kas-bank" : "pesanan");
   }, [me?.role]); // eslint-disable-line
   const [createSheet, setCreateSheet] = useState(false);
+  const [autoBuka, setAutoBuka] = useState(null);   // { order_id, aksi } dari daftar Belum beres
+  const [bayarRec, setBayarRec] = useState(null);   // invoice yang dicatat pembayarannya dari daftar Belum beres
+  const belumBeres = (versi) => <BelumBeres api={API} headers={headers} bolehInvoice={roleCanInvoice()} ringkas={versi} versi={bayarRec ? 1 : 0} onPesanan={(x, aksi) => { resetFilters(); setSearch(x.order_id); setModePo("cek"); setActiveTab("pesanan"); setAutoBuka({ order_id: x.order_id, aksi }); }} onBayar={setBayarRec} />;
   const [stats, setStats] = useState(null);
   const { types: vehicleTypes } = useVehicleTypes();   // tipe bawaan + tipe custom (mis. ditambah lewat Kalkulator HPP)
   const [orders, setOrders] = useState([]);
@@ -640,6 +646,7 @@ function Dashboard({ pin, me, onLogout }) {
             onOpenSettings={() => setActiveTab("pengaturan")}
             onCreate={() => setCreateSheet(true)}
             flash={flash}
+            belumBeres={belumBeres(false)}
           />
         )}
 
@@ -673,6 +680,8 @@ function Dashboard({ pin, me, onLogout }) {
         <KordManageTab headers={headers} />
       )}
 
+      {activeTab === "pesanan" && belumBeres(true)}
+      {PANDUAN_TAB[activeTab] && activeTab !== "beranda" && <TombolPanduan key={`p-${activeTab}`} isi={PANDUAN_TAB[activeTab].filter((k) => roleCanInvoice() || !["invoice", "bayar"].includes(k))} />}
       {SOP_TAB[activeTab] && <TombolSop key={activeTab} api={API} headers={headers} tab={activeTab} role={me?.role} onPindah={tabAllowedForRole(me?.role, "kas-bank") ? setActiveTab : undefined} />}
 
       {activeTab === "supplier" && (
@@ -954,6 +963,8 @@ function Dashboard({ pin, me, onLogout }) {
             cartHas={cartHas}
             onToggleCartUnit={toggleCartUnit}
             onCartSetOrderUnits={cartSetOrderUnits}
+            autoBuka={autoBuka?.order_id === o.order_id ? autoBuka.aksi : ""}
+            onAutoBuka={() => setAutoBuka(null)}
           />
         ))}
       </section>
@@ -1102,6 +1113,7 @@ function Dashboard({ pin, me, onLogout }) {
       </>}
         </div>
 
+        {bayarRec && <InvoicePaymentModal rec={bayarRec} headers={headers} onClose={() => setBayarRec(null)} onChanged={() => {}} onPrint={() => {}} />}
         <BottomNav
           activeTab={activeTab}
           onNav={setActiveTab}
@@ -1171,7 +1183,7 @@ function activeShipNameOf(order) {
 
 const MH_STATUS_LABEL = { NEW: "Baru", DISPATCHED: "Dispatch", ON_TRIP: "Perjalanan", DELIVERED: "Selesai", CANCELLED: "Batal" };
 
-function MobileHome({ stats, orders, onNav, onTrip, onSearchSubmit, onOpenSidebar, onOpenJadwalGab, onOpenInvoiceGab, onOpenOrder, flash, onOpenSettings, onCreate }) {
+function MobileHome({ stats, orders, onNav, onTrip, onSearchSubmit, onOpenSidebar, onOpenJadwalGab, onOpenInvoiceGab, onOpenOrder, flash, onOpenSettings, onCreate, belumBeres }) {
   const [q, setQ] = useState("");
   const active = (orders || []).filter((o) => o.status === "ON_TRIP");
   const activeTop = active.slice(0, 3);
@@ -1241,6 +1253,8 @@ function MobileHome({ stats, orders, onNav, onTrip, onSearchSubmit, onOpenSideba
           ))}
         </div>
       </section>
+
+      {belumBeres && <section className="mh-sec">{belumBeres}{roleCanInvoice() && <TombolPanduan isi={PANDUAN_TAB.beranda} label="Cara pakai bergambar" />}</section>}
 
       {/* ── Layanan ── */}
       <section className="mh-sec">
@@ -2749,7 +2763,7 @@ function OcGrup({ judul, bahaya, children }) {
   return <section className={`oc-grup${bahaya ? " bahaya" : ""}`} aria-label={judul}><h4>{judul}</h4><div className="oc-grup-isi">{children}</div></section>;
 }
 
-function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo, onDelete, onOpenLegs, onOpenBonus, headers, kordList = [], vehicleTypes = VEHICLE_TYPE_LIST, cartHas = () => false, onToggleCartUnit = () => {}, onCartSetOrderUnits = () => {}, forceExpand = false }) {
+function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo, onDelete, onOpenLegs, onOpenBonus, headers, autoBuka, onAutoBuka, kordList = [], vehicleTypes = VEHICLE_TYPE_LIST, cartHas = () => false, onToggleCartUnit = () => {}, onCartSetOrderUnits = () => {}, forceExpand = false }) {
   const [uploadingStage, setUploadingStage] = useState(null); // stage key lagi upload
   const [expanded, setExpanded] = useState(forceExpand);
   // Auto-buka kartu saat filter pelanggan aktif (biar semua unit langsung kelihatan).
@@ -2757,6 +2771,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
   const [copiedPo, setCopiedPo] = useState(false);
   const [showInvoice, setShowInvoiceRaw] = useState(false);
   const setShowInvoice = (v) => (v ? gerbangInvoice(() => setShowInvoiceRaw(true)) : setShowInvoiceRaw(false));
+  const [buat, setBuat] = useState(false);      // baris tombol "Buat" (invoice, surat jalan, BASTK, link driver, penawaran)
   const [showJadwal, setShowJadwal] = useState(false);
   const [showTrip360, setShowTrip360] = useState(false);
   const [showSummary, setShowSummary] = useState(false); // kartu ringkasan siap bagikan
@@ -3118,6 +3133,12 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
   };
   const linkTrack = order.trip_id ? `/track/${order.trip_id}` : null;
   const linkBastk = order.trip_id ? `/bastk/${order.trip_id}` : null;
+  // Datang dari daftar Belum beres: langsung buka yang harus dikerjakan.
+  useEffect(() => {
+    if (!autoBuka) return;
+    onAutoBuka();
+    if (autoBuka === "invoice" && roleCanInvoice()) { setExpanded(true); setShowInvoice(true); } else if (autoBuka === "hpp" && order.trip_id) setShowLegSupplier(true); else setExpanded(true);
+  }, [autoBuka]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveDriver = async () => { await onPatch({ driver_id: driverDraft }); setEditDriver(false); };
   const saveNama = async () => { await onPatch({ nama_driver: namaDraft.trim() }); setEditNama(false); };
@@ -3256,6 +3277,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
             >
               {copiedPo ? <><Check {...IK} /> Tersalin</> : <><ClipboardCopy {...IK} /> Copy PO</>}
             </button>
+            <button type="button" onClick={(e) => { e.stopPropagation(); setBuat((v) => !v); }} className={`oc-aksi${buat ? " beres" : ""}`} aria-expanded={buat} data-testid={`adm-buat-${order.order_id}`}><FileText {...IK} /> Buat</button>
             {order.trip_id ? (
               <button
                 onClick={(e) => { e.stopPropagation(); setShowLegSupplier(true); }}
@@ -3277,6 +3299,7 @@ function OrderCard({ order, idx, onConvert, onPatch, onReload = () => {}, onOdoo
         </div>
       </div>
 
+      {buat && <BuatCepat order={order} api={API} headers={headers} bolehInvoice={roleCanInvoice()} link={{ driver: linkDriver, bastk: linkBastk }} onInvoice={() => { setExpanded(true); setShowInvoice(true); }} onSuratJalan={() => printSuratJalan({})} onKonversi={onConvert} />}
       {expanded && (
       <div className="oc-detail">
       {/* Body — 2-col grid */}
@@ -4135,6 +4158,25 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
   const [ttdJabatan, setTtdJabatan] = useState("Finance & Accounting Controller");
   const [stempel, setStempel] = useState(null); // dataURL gambar stempel/ttd digital
 
+  // Isi otomatis: harga terakhir pelanggan ini untuk rute yang sama, dan setelan pajak dari invoice terakhirnya. Yang sudah diketik tidak ditimpa.
+  const [saran, setSaran] = useState(null);
+  const tombolCetak = useRef(null);
+  useEffect(() => {
+    let hidup = true;
+    axios.get(`${API}/admin/orders/${encodeURIComponent(order.order_id)}/saran-invoice`, { headers }).then((res) => {
+      if (!hidup) return;
+      const u = res.data.unit || {}, m = res.data.setelan || {};
+      setSaran(res.data);
+      setRows((rs) => rs.map((x) => (!x.harga && u[x.unit_id] ? { ...x, harga: String(u[x.unit_id].harga) } : x)));
+      if (m.dari) {
+        setWithTax(m.withTax); setTaxInclusive(m.taxInclusive); setWithPph23(m.withPph23); setTtdNama((v) => v || m.ttdNama); if (m.ttdJabatan) setTtdJabatan(m.ttdJabatan);
+        if (m.tempo > 0) setJatuhTempo((v) => (v === todayIso ? new Date(Date.parse(todayIso) + m.tempo * 86400000).toISOString().slice(0, 10) : v));
+      }
+      setTimeout(() => { if (hidup && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) tombolCetak.current?.focus(); }, 60);
+    }).catch(() => {});
+    return () => { hidup = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onStempel = (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
@@ -4210,6 +4252,16 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
     markInvoiced();
   };
 
+  // Enter = cetak. Dari kolom isian, Enter pertama hanya pindah ke tombol Cetak supaya harga sempat dicek.
+  const tekanEnter = useRef(null);
+  tekanEnter.current = (e) => {
+    if (e.key !== "Enter" || e.defaultPrevented || checkedCount === 0 || document.querySelector(".pd-atas")) return;
+    const el = e.target, t = el?.tagName;
+    if (t === "INPUT" && el.type !== "checkbox" && el.closest('[data-testid="adm-invoice-modal"]')) { e.preventDefault(); tombolCetak.current?.focus(); }
+    else if (el === document.body) { e.preventDefault(); submit(); }
+  };
+  useEffect(() => { const k = (e) => tekanEnter.current(e); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+
   const doPreview = () => {
     const lines = buildLines();
     if (!lines.length) return;
@@ -4247,6 +4299,8 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
           <div className="adm-modal-info" style={{ marginBottom: 14 }}>
             {order.asal_kota || "—"} &rarr; {order.tujuan_kota || "—"} · <strong>{orderUnits.length} unit</strong> di PO ini
           </div>
+          <TombolPanduan isi={["invoice", "bayar"]} label="Cara buat invoice" onTutup={() => tombolCetak.current?.focus()} />
+          {saran && (Object.keys(saran.unit).length > 0 || saran.setelan.dari) && <div data-testid="adm-invoice-saran" style={{ border: "1px solid #2f6f3e", background: "#10301b", color: "#d8f5df", borderRadius: 10, padding: "10px 12px", marginBottom: 14, fontSize: 13.5, lineHeight: 1.5 }}><b>Terisi otomatis, cek harganya dulu.</b> {Object.keys(saran.unit).length} harga dari riwayat rute ini{saran.setelan.dari ? `, pajak dan jatuh tempo mengikuti ${saran.setelan.dari}` : ""}. Kalau sudah benar, tekan Enter.</div>}
           <div style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 700, marginBottom: 8 }}>Unit yang Ditagih &amp; Harga (per unit)</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
             {rows.map((r, i) => {
@@ -4271,6 +4325,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
                     <input inputMode="numeric" value={r.harga ? hargaNum(r.harga).toLocaleString("id-ID") : ""} placeholder="0"
                       onChange={(e) => setRow(i, { harga: e.target.value, checked: hargaNum(e.target.value) > 0 ? true : r.checked })} data-testid={`adm-invu-harga-${i}`} />
                   </div>
+                  {saran?.unit[r.unit_id] && hargaNum(r.harga) === saran.unit[r.unit_id].harga && <div style={{ flexBasis: "100%", fontSize: 12, color: "#7ee295", textAlign: "right" }} data-testid={`adm-invu-sumber-${i}`}>dari {saran.unit[r.unit_id].sumber}{saran.unit[r.unit_id].tanggal ? `, ${fmtDMY(saran.unit[r.unit_id].tanggal)}` : ""}</div>}
                   <input type="text" className="adm-input" style={{ flexBasis: "100%", fontSize: 12, padding: "7px 9px" }}
                     value={r.po} onChange={(e) => setRow(i, { po: e.target.value })}
                     placeholder="No. PO Customer (opsional) — kosongkan jika tanpa PO" data-testid={`adm-invu-po-${i}`} />
@@ -4397,7 +4452,7 @@ function InvoiceModal({ order, headers, onClose, onPrint, onSave, onImage }) {
           <button className="adm-btn adm-btn-green" onClick={saveOnly} disabled={checkedCount === 0 || saving} data-testid="adm-invoice-save">
             {saving ? "Menyimpan…" : "💾 Simpan"}
           </button>
-          <button className="adm-btn adm-btn-blue" onClick={submit} disabled={checkedCount === 0} data-testid="adm-invoice-submit">
+          <button ref={tombolCetak} className="adm-btn adm-btn-blue" onClick={submit} disabled={checkedCount === 0} data-testid="adm-invoice-submit">
             {`Cetak Invoice${checkedCount > 1 ? ` (${checkedCount} unit)` : ""}`}
           </button>
         </div>

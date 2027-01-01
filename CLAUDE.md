@@ -68,6 +68,8 @@ Pola tes backend: `AsyncMongoMockClient`, `monkeypatch.setattr(server, "db", db)
   Angka dari `GET /admin/pembelian`. Input cepat: `Saran.jsx` + `GET /admin/suppliers/saran` (`backend/saran_supplier.py`), disusun dari data tersimpan, tanpa tabel sendiri.
 - **Link tagihan supplier** (`/tagihan/{token}`): supplier mengisi sendiri, tersimpan di `supplier_tagihan` berstatus menunggu, dan baru jadi pembelian (utang)
   setelah admin menekan Terima. Token di `supplier_link`. Logika di `backend/tagihan_supplier.py`, layar `TagihanSupplier.jsx` dan `TagihanMasuk.jsx`.
+- **Kerja cepat** (`backend/cepat.py`): saran harga invoice dari riwayat pelanggan + rute, daftar Belum beres (`BelumBeres.jsx`), tombol Buat (`BuatCepat.jsx`), panduan bergambar (`Panduan.jsx`).
+  Invoice sejak buka buku otomatis menjadi pendapatan (`cepat.pendapatan`, dipakai Laba Rugi dan Buku Besar), kecuali nilai tagihan trip sudah diisi manual. Invoice dobel dihitung sekali.
 - **Link Keuangan** (`/keuangan/{token}`, `backend/keuangan_link.py`): pengajuan bayar dan lapor saldo tanpa login; Direktur menyetujui di Kas & Bank (password ACC Dana).
   Kas keluar tercatat saat ditransfer. Biaya kantor/gaji ikut menjadi Biaya; supplier dan kasbon tidak.
 - **Pembayaran supplier**: sisa per unit dihitung `_supplier_job_totals(job, extra_paid)`; alokasi Rekon ada di `supplier.rekon_payments[].allocations`
