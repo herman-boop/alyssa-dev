@@ -1,0 +1,10 @@
+.bu-atas{z-index:10040}.sop-kotak.bu{width:min(560px,100%);outline:none}.bu h3{margin:18px 0 8px;font-size:16px;font-weight:800}.bu .sop-gulir>h3:first-child,.bu-l>h3:first-child{margin-top:0}
+.bu input:not([type=file]){width:100%;box-sizing:border-box;min-height:48px;padding:0 12px;border:1px solid #8C99AF;border-radius:10px;background:#fff;color:#14213D;font:inherit;font-size:17px}
+.sop-gulir form.bu-f{display:block;padding:0;margin:0;background:none}.sop-gulir form.bu-f div{align-items:center}
+.bu-u{display:flex;justify-content:space-between;gap:12px;padding:12px;border-radius:12px;background:#EAF3FC}.bu-u span{min-width:0;overflow-wrap:anywhere}.bu small{display:block;font-size:14px;font-weight:400;color:#52607A}.bu-u b{font-size:17px}
+.sop-gulir form.bu-f .bu-p{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.sop-kotak.bu .on{background:#E3EFFB;border:2px solid #0B5CAD;color:#0B3F7A}
+.bu-l,.sop-gulir form.bu-f .bu-l{display:grid;gap:8px;margin-top:0}.sop-kotak .bu-l button{display:block;width:100%;text-align:left;padding:10px 12px;overflow-wrap:anywhere}.bu input+.bu-l{margin-top:18px}.bu mark{background:#FFE8B8;color:inherit}
+.sop-gulir form .bu-foto{display:flex;align-items:center;gap:9px;min-height:48px;margin-top:18px;padding:0 12px;border:1px dashed #8C99AF;border-radius:10px;font-size:15.5px;font-weight:600;cursor:pointer}.bu-foto input{position:absolute;opacity:0;width:1px!important;height:1px;min-height:0!important}.bu-foto:focus-within{outline:3px solid #7DB3E8}
+.sop-kotak .bu-f>button.u{width:100%;min-height:54px;margin-top:16px;font-size:17px}.bu .sop-er{margin:12px 0 0}
+.bu-ok{text-align:center;padding:18px 0}.bu-ok h3{font-size:20px;margin:10px 0 4px}.bu-ok button{margin:14px 5px 0;min-height:48px;padding:0 20px}
+.bu-tb{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;margin-bottom:12px;border-radius:10px;border:1px solid #EF9F27;background:none;color:#f5c462;font:inherit;font-size:15px;font-weight:700;cursor:pointer}.bu-tb:focus-visible{outline:3px solid #58a6ff;outline-offset:2px}

@@ -3,11 +3,12 @@
    dipakai di dalam tab. Tab yang tampil mengikuti peran (lihat TAB_PERAN), pembatasan sebenarnya tetap di server. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { ArrowLeft, ChevronRight, FileText, Plus, Search, Users, Wallet, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileText, HandCoins, Plus, Search, Users, Wallet, X } from "lucide-react";
 import SupplierPage from "./SupplierPage";
 import SupplierFinance from "./SupplierFinance";
 import MobileVendorPayment from "./MobileVendorPayment";
 import DokModal, { STATUS_BAYAR } from "./DokModal";
+import BiayaUnit from "./BiayaUnit";
 import Saran, { Sorot } from "./Saran";
 import { LaporanPembelian, STATUS_BELI } from "./Pembelian";
 import { TagihanMasuk } from "./TagihanMasuk";
@@ -39,7 +40,7 @@ export default function SupplierPusat({ role }) {
   const boleh = tabPeran(role), [pilihTab, setTab] = useState("data"), tab = boleh.includes(pilihTab) ? pilihTab : boleh[0];
   const [beli, setBeli] = useState(null), [daftar, setDaftar] = useState(null), [saran, setSaran] = useState(null), [err, setErr] = useState("");
   const [buka, setBuka] = useState({ data: null, bayar: null });      // supplier yang sedang dibuka per tab: { id, nama, units, bayar }
-  const [toast, setToast] = useState(""), jam = useRef(null), atas = useRef(null), tunda = useRef(null);
+  const [biaya, setBiaya] = useState(false), [toast, setToast] = useState(""), jam = useRef(null), atas = useRef(null), tunda = useRef(null);
   const flash = useCallback((m) => { clearTimeout(jam.current); setToast(m); jam.current = setTimeout(() => setToast(""), 2600); }, []);
   const muat = useCallback(async () => {
     const [a, b, c] = await Promise.allSettled(["pembelian", "suppliers", "suppliers/saran"].map((u) => axios.get(`${API}/admin/${u}`, { headers })));
@@ -70,6 +71,8 @@ export default function SupplierPusat({ role }) {
         <div className="h"><span>Sudah dibayar</span><b>{rp(T.dibayar)}</b><small>{pct}% dari tagihan</small></div>
         <div className={T.sisa > 0 ? "m" : "h"}><span>Sisa hutang</span><b data-testid="sp-kpi-sisa">{rp(T.sisa)}</b><small>{T.sisa > 0 ? `${beli.filter((x) => x.status !== "lunas" && x.total > 0).length} nomor belum lunas` : "Semua lunas"}</small></div>
       </div>}
+      {!aktif && boleh.includes("bayar") && <button type="button" className="bu-tb" onClick={() => setBiaya(true)} data-testid="sp-biaya-unit"><HandCoins {...ik} />Uang makan / biaya unit</button>}
+      {biaya && <BiayaUnit api={API} headers={headers} onTutup={() => setBiaya(false)} onSelesai={segar} />}
       <div className="sp-isi" key={tab} role={boleh.length > 1 ? "tabpanel" : undefined}>
         {aktif ? <><button type="button" className="sp-balik" onClick={() => tutup(tab)} data-testid="sp-balik"><ArrowLeft {...ik} />{tab === "bayar" ? "Kembali ke daftar tagihan" : "Semua supplier"}</button>
           <SupplierPage key={`${tab}-${aktif.id}-${(aktif.units || []).map((u) => u.id).join()}`} awal={aktif} mode={tab} saran={saran} onUbah={segar} onTutup={() => tutup(tab)} /></>

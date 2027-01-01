@@ -1,7 +1,8 @@
 /* Baris "Buat" di kartu pesanan: klik Buat, klik dokumennya, jadi. Semua isian diambil dari pesanan. */
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { ClipboardList, FileText, IdCard, ReceiptText, Tags, Truck } from "lucide-react";
+import { ClipboardList, FileText, IdCard, HandCoins, ReceiptText, Tags, Truck } from "lucide-react";
+import BiayaUnit from "./BiayaUnit";
 import { printPenawaran } from "./PenawaranCetak";
 import "./cepat.css";
 
@@ -19,7 +20,7 @@ export function barisPenawaran(order, harga) {
 }
 
 export default function BuatCepat({ order, api, headers, bolehInvoice, link, onInvoice, onSuratJalan, onKonversi }) {
-  const [saran, setSaran] = useState(null), [tanya, setTanya] = useState(false), [harga, setHarga] = useState("");
+  const [saran, setSaran] = useState(null), [tanya, setTanya] = useState(false), [harga, setHarga] = useState(""), [biaya, setBiaya] = useState(false);
   useEffect(() => { let hidup = true; axios.get(`${api}/admin/orders/${encodeURIComponent(order.order_id)}/saran-invoice`, { headers }).then((r) => hidup && setSaran(r.data)).catch(() => hidup && setSaran({ unit: {}, setelan: {} })); return () => { hidup = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const unit = order.units?.length ? order.units : [{ ...order, unit_id: "legacy" }], adaTrip = !!order.trip_id;
   const cetakPenawaran = (isi) => {
@@ -37,7 +38,9 @@ export default function BuatCepat({ order, api, headers, bolehInvoice, link, onI
         <T I={FileText} t="Surat Jalan" k="sj" on={onSuratJalan} />
         <T I={Tags} t={saran ? "Penawaran" : "Memuat…"} k="penawaran" on={penawaran} mati={!saran} />
         {adaTrip ? <><T I={ClipboardList} t="BASTK" k="bastk" on={() => window.open(link.bastk, "_blank", "noopener")} /><T I={IdCard} t="Link Driver" k="driver" on={driver} /></> : <T I={Truck} t="Jadikan trip dulu untuk BASTK dan driver" k="trip" on={onKonversi} />}
+        {bolehInvoice && <T I={HandCoins} t="Uang makan / biaya" k="biaya" on={() => setBiaya(true)} />}
       </div>
+      {biaya && <BiayaUnit api={api} headers={headers} orderId={order.order_id} onTutup={() => setBiaya(false)} />}
       {tanya && <form className="bc-h" onSubmit={(e) => { e.preventDefault(); if (angka(harga) > 0) cetakPenawaran(Object.fromEntries(unit.map((x) => [x.unit_id, saran.unit[x.unit_id]?.harga || angka(harga)]))); }}>
         <label>Harga per unit (Rp){Object.keys(saran.unit).length ? "" : ", belum ada riwayat untuk rute ini"}<input autoFocus inputMode="numeric" value={angka(harga) ? angka(harga).toLocaleString("id-ID") : ""} onChange={(e) => setHarga(e.target.value)} data-testid="buat-harga" /></label><button type="submit" disabled={!angka(harga)} data-testid="buat-penawaran-ok">Cetak penawaran</button></form>}
     </div>);
