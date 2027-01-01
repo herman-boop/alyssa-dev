@@ -41,7 +41,7 @@ export default function SupplierPusat({ role }) {
   const boleh = tabPeran(role), [pilihTab, setTab] = useState("data"), tab = boleh.includes(pilihTab) ? pilihTab : boleh[0];
   const [beli, setBeli] = useState(null), [daftar, setDaftar] = useState(null), [saran, setSaran] = useState(null), [err, setErr] = useState("");
   const [buka, setBuka] = useState({ data: null, bayar: null });      // supplier yang sedang dibuka per tab: { id, nama, units, bayar }
-  const [biaya, setBiaya] = useState(false), [toast, setToast] = useState(""), jam = useRef(null), atas = useRef(null), tunda = useRef(null);
+  const [biaya, setBiaya] = useState(false), [versi, setVersi] = useState(0), [toast, setToast] = useState(""), jam = useRef(null), atas = useRef(null), tunda = useRef(null);
   const flash = useCallback((m) => { clearTimeout(jam.current); setToast(m); jam.current = setTimeout(() => setToast(""), 2600); }, []);
   const muat = useCallback(async () => {
     const [a, b, c] = await Promise.allSettled(["pembelian", "suppliers", "suppliers/saran"].map((u) => axios.get(`${API}/admin/${u}`, { headers })));
@@ -60,6 +60,7 @@ export default function SupplierPusat({ role }) {
   const semua = useMemo(() => (daftar || []).map((s) => { const xs = perSup[s.id] || []; return { id: s.id, nama: s.nama, no_hp: s.no_hp || "", ...jumlah(xs), akhir: xs.reduce((a, x) => (x.tanggal > a ? x.tanggal : a), ""), kata: [s.nama, s.no_hp, s.id, ...xs.flatMap((x) => [x.no_faktur, x.no_invoice_supplier, ...x.units.flatMap((u) => [u.nopol, u.no_rangka, u.vehicle_type, u.asal_kota, u.tujuan_kota])])].filter(Boolean).join(" ").toLowerCase() }; })
     .sort((a, b) => b.sisa - a.sisa || b.akhir.localeCompare(a.akhir) || a.nama.localeCompare(b.nama)), [daftar, perSup]);
   const aktif = tab === "data" ? buka.data : tab === "bayar" ? buka.bayar : null;
+  const tombolBiaya = boleh.includes("bayar") && <button type="button" className="bu-tb" onClick={() => setBiaya(true)} data-testid="sp-biaya-unit"><HandCoins {...ik} />Uang makan / biaya unit</button>;
   const pct = T.total > 0 ? Math.min(100, Math.round((T.dibayar / T.total) * 100)) : 0;
 
   return (
@@ -72,11 +73,11 @@ export default function SupplierPusat({ role }) {
         <div className="h"><span>Sudah dibayar</span><b>{rp(T.dibayar)}</b><small>{pct}% dari tagihan</small></div>
         <div className={T.sisa > 0 ? "m" : "h"}><span>Sisa hutang</span><b data-testid="sp-kpi-sisa">{rp(T.sisa)}</b><small>{T.sisa > 0 ? `${beli.filter((x) => x.status !== "lunas" && x.total > 0).length} nomor belum lunas` : "Semua lunas"}</small></div>
       </div>}
-      {!aktif && boleh.includes("bayar") && <button type="button" className="bu-tb" onClick={() => setBiaya(true)} data-testid="sp-biaya-unit"><HandCoins {...ik} />Uang makan / biaya unit</button>}
-      {biaya && <BiayaUnit api={API} headers={headers} onTutup={() => setBiaya(false)} onSelesai={segar} />}
+      {!aktif && tombolBiaya}
+      {biaya && <BiayaUnit api={API} headers={headers} penerima={aktif ? aktif.nama : ""} onTutup={() => { setBiaya(false); if (aktif) setVersi((v) => v + 1); }} onSelesai={segar} />}
       <div className="sp-isi" key={tab} role={boleh.length > 1 ? "tabpanel" : undefined}>
-        {aktif ? <><button type="button" className="sp-balik" onClick={() => tutup(tab)} data-testid="sp-balik"><ArrowLeft {...ik} />{tab === "bayar" ? "Kembali ke daftar tagihan" : "Semua supplier"}</button>
-          <SupplierPage key={`${tab}-${aktif.id}-${(aktif.units || []).map((u) => u.id).join()}`} awal={aktif} mode={tab} saran={saran} onUbah={segar} onTutup={() => tutup(tab)} /></>
+        {aktif ? <><button type="button" className="sp-balik" onClick={() => tutup(tab)} data-testid="sp-balik"><ArrowLeft {...ik} />{tab === "bayar" ? "Kembali ke daftar tagihan" : "Semua supplier"}</button>{tombolBiaya && <div>{tombolBiaya}</div>}
+          <SupplierPage key={`${versi}-${tab}-${aktif.id}-${(aktif.units || []).map((u) => u.id).join()}`} awal={aktif} mode={tab} saran={saran} onUbah={segar} onTutup={() => tutup(tab)} /></>
           : tab === "data" ? <TabData {...{ headers, flash, muat, saran, semua, siap: !!daftar }} onBuka={(x) => bukaSupplier("data", x)} />
             : tab === "bayar" ? <TabBayar headers={headers} beli={beli} segar={segar} muat={muat} onBuka={(x) => bukaSupplier("bayar", x)} />
               : <TabRekap {...{ beli, pin, headers, flash, segar }} onBuka={(x, bayar) => bukaSupplier(bayar || !boleh.includes("data") ? "bayar" : "data", { id: x.supplier_id, nama: x.supplier_nama, units: x.units, bayar })} />}

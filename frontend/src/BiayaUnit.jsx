@@ -14,10 +14,10 @@ const NOMINAL = [100000, 200000, 300000, 500000, 1000000], UNTUK = ["Uang makan"
 const kunci = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const judul = (u) => [u.nopol || u.no_rangka, u.unit].filter(Boolean).join(" ") || "Unit tanpa nopol", rute = (u) => [u.asal, u.tujuan].filter(Boolean).join(" ke ");
 
-export default function BiayaUnit({ api, headers, orderId, onTutup, onSelesai }) {
+export default function BiayaUnit({ api, headers, orderId, penerima = "", onTutup, onSelesai }) {
   const [unit, setUnit] = useState(null), [q, setQ] = useState(""), [u, setU] = useState(null), [err, setErr] = useState(""), [sibuk, setSibuk] = useState(false), [beres, setBeres] = useState(null);
   const [f, setF] = useState({ nominal: "", catatan: "", kepada: "", job: "", foto: null }), key = useRef(kunci()), kotak = useRef(null);
-  const pilih = (x) => { setU(x); setErr(""); setF((v) => ({ ...v, kepada: x.driver || "", job: "" })); };
+  const pilih = (x) => { setU(x); setErr(""); setF((v) => ({ ...v, kepada: penerima || x.driver || "", job: "" })); };
   const muat = () => { setErr(""); axios.get(`${api}/admin/kas/biaya-unit`, { headers, params: orderId ? { order_id: orderId } : {} }).then((r) => { setUnit(r.data.unit); if (r.data.unit.length === 1) pilih(r.data.unit[0]); }).catch((e) => setErr(e?.response?.status === 403 ? "Akun ini tidak punya akses keuangan." : "Data PO belum bisa dimuat. Coba lagi.")); };
   useEffect(() => { muat(); const k = (e) => { if (e.key === "Escape" && !e.defaultPrevented) onTutup(); }; window.addEventListener("keydown", k); kotak.current?.focus(); return () => window.removeEventListener("keydown", k); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const opsi = useMemo(() => (unit || []).map((x) => ({ v: judul(x), sub: [x.customer, rute(x)].filter(Boolean).join(", "), cari: [x.nopol.replace(/\s/g, ""), x.no_rangka, x.customer, x.driver, rute(x)].join(" "), x })), [unit]);
@@ -39,7 +39,7 @@ export default function BiayaUnit({ api, headers, orderId, onTutup, onSelesai })
     <header><h2>Biaya tambahan unit</h2><button type="button" onClick={onTutup} aria-label="Tutup" data-testid="bu-tutup"><X {...ik} /></button></header>
     <div className="sop-gulir">
       {beres ? <div className="bu-ok" data-testid="bu-beres"><CircleCheck size={48} color="#146C43" aria-hidden="true" /><h3>Tersimpan, {rp(beres.n)}</h3><p>{beres.tag ? `Sisa tagihan ${beres.supplier} untuk ${judul(u)} berkurang.` : `Masuk HPP ${judul(u)}, atas nama ${beres.supplier}.`} Saldo bank ikut berkurang kalau kas otomatis menyala.{beres.foto_gagal ? " Fotonya gagal tersimpan." : ""}</p>
-        <button type="button" onClick={() => { setBeres(null); setF({ nominal: "", catatan: "", kepada: u.driver || "", job: "", foto: null }); if (!orderId) { setU(null); setQ(""); } muat(); }}>Catat lagi</button><button type="button" className="u" onClick={onTutup}>Selesai</button></div>
+        <button type="button" onClick={() => { setBeres(null); setF({ nominal: "", catatan: "", kepada: penerima || u.driver || "", job: "", foto: null }); if (!orderId) { setU(null); setQ(""); } muat(); }}>Catat lagi</button><button type="button" className="u" onClick={onTutup}>Selesai</button></div>
       : !u ? <>{!unit && !err && <p role="status">Memuat unit dari PO…</p>}
         {unit && !orderId && <><h3>Unit yang mana?</h3><input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim() && tampil[0]) { e.preventDefault(); pilih(tampil[0].x); } }} autoFocus autoComplete="off" placeholder="2 huruf: nopol, pelanggan, driver" aria-label="Cari unit" data-testid="bu-cari" /></>}
         {unit && <div className="bu-l"><h3>{orderId ? "Unit yang mana?" : q.trim() ? "Hasil" : "PO terbaru"}</h3>{tampil.map(({ v, sub, x }) => <button type="button" key={x.order_id + x.unit_id} onClick={() => pilih(x)} data-testid="bu-unit"><b><Sorot teks={v} cari={q} /></b><small><Sorot teks={sub} cari={q} /></small></button>)}{!tampil.length && <p>{q.trim() ? "Tidak ada unit yang cocok. Coba nopol atau nama pelanggan." : "Belum ada unit di PO."}</p>}</div>}
