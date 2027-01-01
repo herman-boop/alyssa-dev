@@ -22,25 +22,31 @@ function Foto({ f, set, teks, testid }) {
   return <label className="kl-foto"><Camera {...ik} />{f ? `Foto dipilih: ${f.name.slice(0, 24)}` : teks}<input type="file" accept="image/*,application/pdf" onChange={(e) => { set(e.target.files[0] || null); e.target.value = ""; }} data-testid={testid} /></label>;
 }
 
+/* Yang bukan biaya: dijelaskan supaya tidak bingung kenapa tidak muncul di Laba Rugi. */
+const MASUK = { supplier: "Untuk bayar tagihan supplier. HPP-nya dari menu Supplier.", kasbon: "Dicatat sebagai kasbon, bukan biaya. Nanti dipotong gaji." };
+const KOSONG = { jenis: "", kategori: "", kepada: "", nominal: "", keterangan: "", foto: null };
+
 export default function KeuanganLink() {
   const token = useMemo(() => window.location.pathname.replace(/^\/keuangan\//, "").replace(/\/$/, ""), []), url = `${API}/keuangan-link/${encodeURIComponent(token)}`;
   const [d, setD] = useState(null), [mati, setMati] = useState(""), [layar, setLayar] = useState("awal"), [err, setErr] = useState(""), [sibuk, setSibuk] = useState(""), [beres, setBeres] = useState(null);
-  const [f, setF] = useState({ jenis: "", kepada: "", nominal: "", keterangan: "", foto: null }), [bukti, setBukti] = useState({}), [s, setS] = useState({ akun_id: "", saldo: "" });
+  const [f, setF] = useState(KOSONG), [bukti, setBukti] = useState({}), [s, setS] = useState({ akun_id: "", saldo: "" });
   const key = useRef(acak());
   const muat = () => axios.get(url, { timeout: 20000 }).then((r) => { setD(r.data); setMati(""); }).catch((e) => setMati(e.response && e.response.status === 404 ? "Link ini tidak berlaku. Minta link baru ke Direktur." : "Belum tersambung. Periksa sinyal lalu coba lagi."));
   useEffect(() => { muat(); const v = () => { if (document.visibilityState === "visible") muat(); }; document.addEventListener("visibilitychange", v); return () => document.removeEventListener("visibilitychange", v); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ke = (l) => { setErr(""); setLayar(l); window.scrollTo(0, 0); };
   const jalan = async (nama, fn) => { setErr(""); setSibuk(nama); try { await fn(); } catch (e) { setErr(pesan(e)); } setSibuk(""); };
   const selesai = (b) => { setBeres(b); ke("beres"); muat(); };
+  const akunBiaya = (d && d.akun_biaya && d.akun_biaya[f.jenis]) || [];
   const ajukan = () => {
     if (!f.jenis) { setErr("Pilih dulu untuk apa uangnya."); return; }
+    if (akunBiaya.length && !f.kategori) { setErr(f.jenis === "gaji" ? "Pilih dulu gaji siapa." : "Pilih dulu masuk akun mana."); return; }
     if (!f.kepada.trim()) { setErr(f.jenis === "kasbon" ? "Pilih siapa yang mengambil." : "Nama penerima belum diisi."); return; }
     if (Number(digit(f.nominal)) < 1000) { setErr("Nominal belum benar. Tulis lengkap, contoh 350.000."); return; }
     jalan("ajukan", async () => {
-      const fd = new FormData(); fd.append("key", key.current); ["jenis", "kepada", "keterangan"].forEach((k) => fd.append(k, f[k])); fd.append("nominal", digit(f.nominal)); if (f.foto) fd.append("foto", await kecilkan(f.foto));
+      const fd = new FormData(); fd.append("key", key.current); ["jenis", "kategori", "kepada", "keterangan"].forEach((k) => fd.append(k, f[k])); fd.append("nominal", digit(f.nominal)); if (f.foto) fd.append("foto", await kecilkan(f.foto));
       const r = await axios.post(`${url}/ajukan`, fd, { timeout: 60000 }); key.current = acak();
-      const wa = `Minta persetujuan bayar:\n${d.jenis[f.jenis]}\nKe: ${f.kepada}\n${rp(digit(f.nominal))}${f.keterangan ? `\n${f.keterangan}` : ""}\n\nMohon disetujui di Kas & Bank.`;
-      setF({ jenis: "", kepada: "", nominal: "", keterangan: "", foto: null }); selesai({ j: "Sudah terkirim", t: `Tunggu disetujui dulu. Jangan transfer sebelum disetujui.${r.data.foto_gagal ? " Fotonya gagal terkirim, kirim lewat WhatsApp." : ""}`, wa });
+      const wa = `Minta persetujuan bayar:\n${d.jenis[f.jenis]}${f.kategori ? ` (${f.kategori})` : ""}\nKe: ${f.kepada}\n${rp(digit(f.nominal))}${f.keterangan ? `\n${f.keterangan}` : ""}\n\nMohon disetujui di Kas & Bank.`;
+      setF(KOSONG); selesai({ j: "Sudah terkirim", t: `Tunggu disetujui dulu. Jangan transfer sebelum disetujui.${r.data.foto_gagal ? " Fotonya gagal terkirim, kirim lewat WhatsApp." : ""}`, wa });
     });
   };
   const transfer = (x) => jalan(x.id, async () => {
@@ -71,7 +77,9 @@ export default function KeuanganLink() {
         {d.riwayat.length > 0 && <><h2>Yang sudah dikirim</h2><div className="k" style={{ marginTop: 0 }}>{d.riwayat.map((x) => <div className="rw" key={x.id}><div><span className={`s-${STATUS[x.status][1]}`}>{STATUS[x.status][0]}</span><span className="m">{x.kepada}{x.alasan ? `. Alasan: ${x.alasan}` : ""}</span></div><b>{rp(x.nominal)}</b></div>)}</div></>}
       </>}
       {layar === "ajukan" && <>{Balik}
-        <h2>1. Untuk apa?</h2><div className="kl-pilih">{Object.entries(d.jenis).map(([k, l]) => <button type="button" key={k} className={f.jenis === k ? "on" : ""} aria-pressed={f.jenis === k} onClick={() => { setErr(""); setF({ ...f, jenis: k, kepada: k === "kasbon" || f.jenis === "kasbon" ? "" : f.kepada }); }} data-testid={`kl-jenis-${k}`}>{l}</button>)}</div>
+        <h2>1. Untuk apa?</h2><div className="kl-pilih">{Object.entries(d.jenis).map(([k, l]) => <button type="button" key={k} className={f.jenis === k ? "on" : ""} aria-pressed={f.jenis === k} onClick={() => { setErr(""); setF({ ...f, jenis: k, kategori: "", kepada: k === f.jenis ? f.kepada : "" }); }} data-testid={`kl-jenis-${k}`}>{l}</button>)}</div>
+        {akunBiaya.length > 0 && <><h2>{f.jenis === "gaji" ? "Gaji siapa?" : "Masuk akun mana?"}</h2><div className="kl-pilih" data-testid="kl-akun-biaya">{akunBiaya.map(([k, l, orang]) => <button type="button" key={k} className={f.kategori === k ? "on" : ""} aria-pressed={f.kategori === k} onClick={() => { setErr(""); setF({ ...f, kategori: k, kepada: orang || (akunBiaya.some((a) => a[2] === f.kepada) ? "" : f.kepada) }); }} data-testid={`kl-kat-${k}`}>{l}</button>)}</div></>}
+        {f.jenis && (f.kategori || !akunBiaya.length) && <p className="bc" data-testid="kl-masuk">{MASUK[f.jenis] || `Tercatat di Laba Rugi dan Buku Besar: ${f.kategori}`}</p>}
         <h2>{f.jenis === "kasbon" ? "2. Siapa yang ambil?" : "2. Dibayar ke siapa?"}</h2>{f.jenis === "kasbon" ? <div className="kl-pilih">{d.orang.map((o) => <button type="button" key={o} className={f.kepada === o ? "on" : ""} aria-pressed={f.kepada === o} onClick={() => setF({ ...f, kepada: o })} data-testid={`kl-orang-${o}`}>{o}</button>)}</div> : <input aria-label="Nama penerima" value={f.kepada} maxLength={100} placeholder="Nama orang atau toko" onChange={(e) => setF({ ...f, kepada: e.target.value })} data-testid="kl-kepada" />}
         <h2>3. Berapa?</h2><input aria-label="Nominal" className="kl-uang" inputMode="numeric" value={ribu(f.nominal)} placeholder="350.000" onChange={(e) => setF({ ...f, nominal: digit(e.target.value) })} data-testid="kl-nominal" />{digit(f.nominal) && <p className="bc">{bacaHarga(f.nominal)}</p>}
         <h2>4. Catatan dan foto (boleh kosong)</h2><input aria-label="Catatan" value={f.keterangan} maxLength={200} placeholder="Contoh: no. rekening, nopol mobil" onChange={(e) => setF({ ...f, keterangan: e.target.value })} data-testid="kl-ket" /><Foto f={f.foto} set={(v) => setF({ ...f, foto: v })} teks="Foto nota atau tagihan" testid="kl-foto" />

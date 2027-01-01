@@ -283,6 +283,7 @@ async def _expenses_startup():
         await expenses_mod.ensure_indexes(db)
         await expenses_mod.seed_categories(db)
         await expenses_mod.tambah_kategori_2027(db)
+        await expenses_mod.tambah_gaji_keuangan(db)
     except Exception as e:
         logger.warning(f"[startup] gagal init expenses: {e}")
 
@@ -5913,17 +5914,17 @@ async def keu_buka(token: str):
     """Tanpa login: hanya nama rekening dan pengajuan. Saldo, hutang, dan data lain tidak ikut."""
     await _keu_token(token)
     akun = [{"id": a["id"], "nama": a.get("nama")} async for a in db[cashbank.ACCOUNTS].find({"aktif": {"$ne": False}, "sistem": {"$in": ["", None]}})]
-    return {"jenis": keuangan_link.JENIS, "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
+    return {"jenis": keuangan_link.JENIS, "akun_biaya": keuangan_link.AKUN_BIAYA, "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
             "transfer": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["disetujui"])],
             "riwayat": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["menunggu", "ditolak", "ditransfer", "dibatalkan"], 12)]}
 
 
 @api_router.post("/keuangan-link/{token}/ajukan")
-async def keu_ajukan(token: str, key: str = Form(...), jenis: str = Form(...), kepada: str = Form(""), nominal: str = Form(""), keterangan: str = Form(""),
+async def keu_ajukan(token: str, key: str = Form(...), jenis: str = Form(...), kepada: str = Form(""), nominal: str = Form(""), keterangan: str = Form(""), kategori: str = Form(""),
                      foto: Optional[UploadFile] = File(None)):
     await _keu_token(token)
     url, warn = (_save_upload_soft("keuangan", "pengajuan", foto, ALLOWED_IMG | ALLOWED_DOC)) if foto is not None and foto.filename else (None, None)
-    x = await _cb_guard(keuangan_link.ajukan(db, key, jenis, kepada, nominal, keterangan, url, today_wib()))
+    x = await _cb_guard(keuangan_link.ajukan(db, key, jenis, kepada, nominal, keterangan, url, today_wib(), kategori))
     return {"ok": True, "pengajuan": keuangan_link.publik(x), "foto_gagal": bool(warn)}
 
 
@@ -5944,7 +5945,7 @@ async def keu_saldo(token: str, body: dict = Body(...)):
 @api_router.get("/admin/kas/keuangan", dependencies=[Depends(require_admin_pin)])
 async def keu_admin():
     saldo = [x async for x in db[keuangan_link.SALDO].find({}, {"_id": 0}).sort("at", -1).limit(7)]
-    return {"token": ((await db.keu_link.find_one({})) or {}).get("token"), "jenis": keuangan_link.JENIS, "kategori": keuangan_link.KATEGORI,
+    return {"token": ((await db.keu_link.find_one({})) or {}).get("token"), "jenis": keuangan_link.JENIS, "kategori": keuangan_link.KATEGORI, "akun_biaya": [k for v in keuangan_link.AKUN_BIAYA.values() for k, _, _ in v],
             "menunggu": await keuangan_link.daftar(db, ["menunggu"], 50), "disetujui": await keuangan_link.daftar(db, ["disetujui"], 50),
             "selesai": await keuangan_link.daftar(db, ["ditransfer"], 15), "saldo": saldo, "kasbon": await keuangan_link.kasbon(db)}
 
@@ -11697,13 +11698,17 @@ async def _laba_rugi(date_from=None, date_to=None, entity_id=None):
             bucket(e)["hpp"] += r["amount"]
 
     # Biaya/Beban — expenses active.
-    async for ex in db[expenses_mod.EXPENSES].find({"status": "active"}, {"_id": 0, "entity_id": 1, "tanggal": 1, "nominal": 1}):
+    biaya_akun = {}
+    async for ex in db[expenses_mod.EXPENSES].find({"status": "active"}, {"_id": 0, "entity_id": 1, "tanggal": 1, "nominal": 1, "kategori": 1}):
         e = ex.get("entity_id") or ""
         if not pnl.entity_match(e, want, valid):
             continue
         if not pnl.in_period(ex.get("tanggal"), date_from, date_to):
             continue
-        bucket(e)["biaya"] += int(ex.get("nominal") or 0)
+        n = int(ex.get("nominal") or 0)
+        bucket(e)["biaya"] += n
+        k = ex.get("kategori") or "Lainnya"
+        biaya_akun[k] = biaya_akun.get(k, 0) + n
 
     # Project (dikerjakan di luar pesanan aplikasi, jadi tidak tumpang tindih dengan trip/job di atas):
     # pendapatan = DPP, HPP = seluruh biaya project. Status Berjalan + Selesai; Batal dan yang dihapus tidak.
@@ -11726,6 +11731,7 @@ async def _laba_rugi(date_from=None, date_to=None, entity_id=None):
     proj["margin"] = proj["pendapatan"] - proj["hpp"]
 
     res = pnl.compute_pnl(agg)
+    res["biaya_akun"] = [{"nama": k, "jumlah": n} for k, n in sorted(biaya_akun.items(), key=lambda x: -x[1]) if n]
     res["project"] = proj          # sudah TERMASUK di pendapatan/HPP di atas; hanya untuk keterangan
     res["periode"] = {"dari": date_from or "", "sampai": date_to or ""}
     res["filter_entity"] = want
