@@ -30,3 +30,9 @@
 .ts .ok{text-align:center;padding:30px 16px}.ts .ok h1{margin:10px 0 4px}
 .ts .ok button{width:100%;margin-top:12px}
 .ts .ok>svg{display:block;margin:0 auto}
+/* Link Keuangan: huruf dan tombol lebih besar */
+.kl{font-size:18px;padding-bottom:48px}.kl h2{font-size:19px;margin:24px 0 10px}.kl .m{font-size:16px}.kl input{font-size:18px;min-height:56px;margin-top:0}.kl button{min-height:56px;font-size:18px}
+.kl .kl-besar{width:100%;justify-content:flex-start;gap:18px;padding:20px;margin-bottom:12px;border-radius:16px;text-align:left}.kl .kl-besar svg{flex:none;color:#0B5CAD}.kl .kl-besar span{font-weight:400;color:#52607A;font-size:16px}.kl .kl-besar b{display:block;font-size:22px;color:#14213D}
+.kl .kl-pilih{display:grid;gap:10px}.kl .kl-pilih button{justify-content:flex-start;text-align:left}.kl .kl-pilih .on{background:#E3EFFB;border:2px solid #0B5CAD;color:#0B3F7A}
+.kl .kl-uang{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}.kl .bc{font-size:18px}.kl .kl-n{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}.kl .kl-tf{border:2px solid #0B5CAD;margin:0 0 12px}
+.kl .kl-foto{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 16px;margin:14px 0;border:1px dashed #8C99AF;border-radius:10px;cursor:pointer;font-size:17px;overflow-wrap:anywhere}.kl .kl-foto input{position:absolute;width:1px;height:1px;min-height:0;opacity:0}.kl .kl-foto:focus-within{outline:3px solid #7DB3E8}

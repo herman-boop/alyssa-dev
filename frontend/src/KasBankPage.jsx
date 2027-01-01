@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
+import PengajuanKeuangan from "./PengajuanKeuangan";
 
 /*
   Kas & Bank: akun (bank / kas tunai / dompet seperti Saldo Flip), saldo, mutasi, pindah saldo.
@@ -138,6 +139,8 @@ export default function KasBankPage() {
         </div>
       ) : null}
 
+      <PengajuanKeuangan media={media} api={API} headers={headers} akun={accs.items.filter((a) => !a.sistem)} onUbah={refresh} />
+
       {accs.items.length === 0 ? <div style={{ ...card, textAlign: "center", color: "#8b949e" }} data-testid="kas-empty">Belum ada akun. Tap "+ Akun" untuk mulai (mis. BCA PT, Mandiri pribadi, Saldo Flip, Kas tunai).</div> : (
         <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", marginBottom: 14 }} data-testid="kas-accounts">
           {accs.items.map((a) => (
@@ -174,7 +177,7 @@ export default function KasBankPage() {
                   <div style={{ fontSize: 13, marginTop: 3 }}>{t.keterangan || "—"} {t.kategori && t.kategori !== "manual" ? <span style={{ color: "#8b949e" }}>· {t.kategori.replace("_", " ")}</span> : null}</div>
                   <div style={{ marginTop: 6, display: "flex", gap: 10, alignItems: "center" }}>
                     {t.bukti_url ? <a href={media(t.bukti_url)} target="_blank" rel="noopener noreferrer" style={{ color: "#58a6ff", fontSize: 12.5 }}>Lihat bukti</a> : null}
-                    {!t.key ? <button type="button" onClick={() => doVoid(t)} style={{ ...btn("#21262d", "#c9d1d9"), padding: "4px 10px" }} data-testid={`kas-void-${t.id}`}>Batalkan</button> : <span style={{ fontSize: 12, color: "#8b949e" }}>otomatis dari Insentif Driver</span>}
+                    {!t.key ? <button type="button" onClick={() => doVoid(t)} style={{ ...btn("#21262d", "#c9d1d9"), padding: "4px 10px" }} data-testid={`kas-void-${t.id}`}>Batalkan</button> : <span style={{ fontSize: 12, color: "#8b949e" }}>otomatis, batalkan dari sumbernya</span>}
                   </div>
                 </div>
               ))}
