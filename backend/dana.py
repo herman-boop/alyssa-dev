@@ -183,14 +183,7 @@ async def investor_list(db):
 
 def _saldo_pada(acc, txns, tgl):
     """Saldo rekening pada akhir tanggal `tgl` (YYYY-MM-DD) — mutasi void tidak dihitung."""
-    s = int(acc.get("saldo_awal") or 0)
-    for t in txns:
-        if t.get("account_id") != acc["id"] or t.get("void"):
-            continue
-        if tgl and (t.get("tanggal") or "") > tgl:
-            continue
-        s += t["amount"] if t["arah"] == "masuk" else -t["amount"]
-    return s
+    return cashbank.saldo_pada(acc, txns, tgl)
 
 
 async def laporan(db, date_from, date_to):
@@ -208,7 +201,8 @@ async def laporan(db, date_from, date_to):
         a = _pub(a)
         if a["id"] not in ids:
             continue
-        awal = _saldo_pada(a, txns, _hari_sebelum(df)) if df else int(a.get("saldo_awal") or 0)
+        pembuka, mulai = cashbank.pembuka(a)
+        awal = _saldo_pada(a, txns, _hari_sebelum(df)) if df and df != mulai else pembuka      # laporan tepat sejak buka buku: saldo pembuka
         akhir = _saldo_pada(a, txns, dt or "9999-12-31")
         akun.append({"id": a["id"], "nama": a.get("nama"), "saldo_awal": awal, "saldo_akhir": akhir})
     imbal = sum(t["amount"] for t in txns if t.get("kategori") == "imbal_investor" and not t.get("void") and inrange(t.get("tanggal")))

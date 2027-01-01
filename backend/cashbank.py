@@ -1,6 +1,8 @@
 """
 Kas & Bank: akun (bank / kas tunai / dompet seperti Saldo Flip) dan mutasinya. Saldo SELALU dihitung ulang:
   saldo = saldo_awal + total masuk - total keluar   (mutasi berstatus void tidak dihitung)
+Buka buku: akun yang punya `buku` {tanggal, saldo} dihitung dari saldo itu + mutasi sejak tanggalnya. Mutasi sebelumnya jadi arsip:
+tetap tersimpan dan bisa dilihat, tapi tidak ikut saldo. Membatalkan buka buku mengembalikan hitungan lama persis.
 
 Koleksi:
   cash_accounts  {id, nama, jenis: bank|kas|ewallet, entity_id, saldo_awal, sistem, aktif, created_at}
@@ -84,6 +86,8 @@ async def set_saldo_awal(db, account_id, saldo_awal, alasan, oleh="admin"):
     if not al:
         raise ValueError("Alasan koreksi wajib diisi")
     baru = _amount(saldo_awal if str(saldo_awal).strip() != "" else 0, "Saldo awal", allow_zero=True)
+    if a.get("buku"):
+        raise ValueError("Akun ini sudah buka buku. Ubah saldonya lewat tombol Buka Buku")
     lama = int(a.get("saldo_awal") or 0)
     log = list(a.get("saldo_awal_log") or []) + [{"at": _now(), "dari": lama, "ke": baru, "alasan": al, "oleh": oleh}]
     await db[ACCOUNTS].update_one({"id": account_id}, {"$set": {"saldo_awal": baru, "saldo_awal_log": log}})
@@ -111,15 +115,68 @@ async def _txns_of(db, account_id=None, include_void=False):
     return rows
 
 
+def pembuka(acc):
+    """(saldo pembuka, tanggal mulai dihitung). Tanpa buka buku: saldo awal, semua mutasi dihitung."""
+    b = acc.get("buku") or {}
+    return (int(b.get("saldo") or 0), b["tanggal"]) if b.get("tanggal") else (int(acc.get("saldo_awal") or 0), "")
+
+
+def saldo_pada(acc, txns, tgl=""):
+    """Saldo akhir tanggal `tgl` ('' = sekarang). Tanggal sebelum buka buku memakai hitungan lama (arsip)."""
+    s, mulai = pembuka(acc)
+    if mulai and tgl and tgl < mulai:
+        s, mulai = int(acc.get("saldo_awal") or 0), ""
+    for t in txns:
+        if t.get("account_id") == acc["id"] and not t.get("void") and (t.get("tanggal") or "") >= mulai and (not tgl or (t.get("tanggal") or "") <= tgl):
+            s += t["amount"] if t["arah"] == "masuk" else -t["amount"]
+    return s
+
+
+async def buka_buku(db, isian, tanggal, today, oleh="admin"):
+    """Mulai buku baru per tanggal: isian = [{id, saldo, pribadi}] (saldo = saldo nyata di awal tanggal itu). Saldo kosong = akun dilewati.
+    Semua diperiksa dulu baru disimpan, jadi tidak ada akun yang setengah jalan."""
+    tgl = str(tanggal or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", tgl) or tgl > today:
+        raise ValueError("Tanggal mulai buku tidak valid atau di masa depan")
+    siap = []
+    for x in isian or []:
+        if str(x.get("saldo") if x.get("saldo") is not None else "").strip() == "":
+            continue
+        a = await db[ACCOUNTS].find_one({"id": x.get("id")})
+        if not a:
+            raise KeyError("Akun tidak ditemukan")
+        siap.append((a, _amount(x["saldo"], f"Saldo {a.get('nama')}", allow_zero=True), x.get("pribadi") is True))
+    if not siap:
+        raise ValueError("Isi saldo minimal 1 rekening")
+    for a, saldo, pribadi in siap:
+        b = {"tanggal": tgl, "saldo": saldo, "at": _now(), "oleh": oleh}
+        await db[ACCOUNTS].update_one({"id": a["id"]}, {"$set": {"buku": b, "pribadi": pribadi, "buku_log": list(a.get("buku_log") or []) + [b]}})
+    return {"tanggal": tgl, "akun": len(siap)}
+
+
+async def batal_buku(db, account_id, oleh="admin"):
+    a = await db[ACCOUNTS].find_one({"id": account_id})
+    if not a:
+        raise KeyError("Akun tidak ditemukan")
+    if not a.get("buku"):
+        raise ValueError("Akun ini belum buka buku")
+    log = list(a.get("buku_log") or []) + [{"batal": True, "at": _now(), "oleh": oleh}]
+    await db[ACCOUNTS].update_one({"id": account_id}, {"$set": {"buku": None, "buku_log": log}})
+    return {"ok": True}
+
+
 async def list_accounts(db):
     accs = [_pub(a) async for a in db[ACCOUNTS].find({})]
     tx = await _txns_of(db)
     out = []
     for a in sorted(accs, key=lambda x: x.get("created_at") or ""):
-        masuk = sum(t["amount"] for t in tx if t["account_id"] == a["id"] and t["arah"] == "masuk")
-        keluar = sum(t["amount"] for t in tx if t["account_id"] == a["id"] and t["arah"] == "keluar")
-        out.append(dict(a, masuk=masuk, keluar=keluar, saldo=int(a.get("saldo_awal") or 0) + masuk - keluar))
-    return {"items": out, "total_saldo": sum(a["saldo"] for a in out if a.get("aktif", True))}
+        awal, mulai = pembuka(a)
+        masuk = sum(t["amount"] for t in tx if t["account_id"] == a["id"] and t["arah"] == "masuk" and (t.get("tanggal") or "") >= mulai)
+        keluar = sum(t["amount"] for t in tx if t["account_id"] == a["id"] and t["arah"] == "keluar" and (t.get("tanggal") or "") >= mulai)
+        out.append(dict(a, masuk=masuk, keluar=keluar, saldo=awal + masuk - keluar))
+    aktif = [a for a in out if a.get("aktif", True)]
+    return {"items": out, "total_saldo": sum(a["saldo"] for a in aktif), "total_pribadi": sum(a["saldo"] for a in aktif if a.get("pribadi")),
+            "total_perusahaan": sum(a["saldo"] for a in aktif if not a.get("pribadi"))}
 
 
 async def add_txn(db, account_id, arah, amount, tanggal, keterangan, today, bukti_url=None, kategori="manual", ref=None, key=None, transfer_id=None):
@@ -178,13 +235,17 @@ async def void_txn(db, txn_id, alasan, allow_auto=False):
     return {"voided": n}
 
 
-async def list_txns(db, account_id, date_from=None, date_to=None, include_void=False):
+async def list_txns(db, account_id, date_from=None, date_to=None, include_void=False, arsip=False):
+    """arsip=True: hanya mutasi sebelum buka buku, dengan saldo berjalan hitungan lama."""
     acc = await db[ACCOUNTS].find_one({"id": account_id})
     if not acc:
         raise KeyError("Akun tidak ditemukan")
     rows = await _txns_of(db, account_id, include_void=True)
     rows.sort(key=lambda x: (x.get("tanggal") or "", x.get("created_at") or ""))
-    run = int(acc.get("saldo_awal") or 0)
+    awal, mulai = pembuka(acc)
+    n_arsip = sum(1 for r in rows if (r.get("tanggal") or "") < mulai and not r.get("void"))
+    rows = [r for r in rows if ((r.get("tanggal") or "") < mulai) == bool(arsip)]
+    run = int(acc.get("saldo_awal") or 0) if arsip else awal
     for r in rows:
         if not r.get("void"):
             run += r["amount"] if r["arah"] == "masuk" else -r["amount"]
@@ -192,7 +253,7 @@ async def list_txns(db, account_id, date_from=None, date_to=None, include_void=F
     out = [r for r in rows if (include_void or not r.get("void"))
            and (not date_from or (r.get("tanggal") or "") >= date_from) and (not date_to or (r.get("tanggal") or "") <= date_to)]
     out.reverse()
-    return {"account": _pub(acc), "items": out, "saldo": run}
+    return {"account": _pub(acc), "items": out, "saldo": run, "jumlah_arsip": n_arsip}
 
 
 # ── Integrasi Insentif Driver ───────────────────────────────────────────────
