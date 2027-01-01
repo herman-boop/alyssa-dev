@@ -15,8 +15,8 @@ const PANDUAN = {
   ], "Harga kosong berarti rute itu belum pernah ditagih ke pelanggan ini. Ketik sekali, berikutnya terisi sendiri."],
   bayar: ["Pelanggan sudah bayar", [
     ["Di Beranda atau Pesanan, lihat Belum beres, tekan Belum dibayar", ["Belum beres", "(3 Belum diinvoice) *(5 Belum dibayar)"]],
-    ["Cari invoicenya, tekan Sudah dibayar", ["PT Contoh Jaya, INV01", "Sisa Rp 8.400.000", "(Tagih WA) *(Sudah dibayar)"]],
-    ["Isi nominal, pilih rekening BCA PT, tekan Catat Pembayaran", ["*[Rp 8.400.000]", "*[Masuk ke BCA PT]", "*(Catat Pembayaran)"]],
+    ["Pilih kapan uangnya masuk, lalu tekan Lunas di invoicenya", ["*(Hari ini) (Sebelum 2027)", "PT Contoh Jaya, INV01", "Sisa Rp 8.400.000", "(Tagih WA) *(Lunas)"]],
+    ["Nanti waktu rekon: buka Belum dicek, cocokkan dengan mutasi bank, tekan Cocok", ["*(Belum dicek)", "PT Contoh Jaya, Rp 8.400.000", "(Bukti) (Batal) *(Cocok)"]],
   ], "Belum dibayar? Tekan Tagih WA, pesannya sudah jadi."],
   po: ["Masukkan PO", [
     ["Buka Pesanan, tekan Input PO", ["(Cek PO) *(Input PO)"]],
@@ -30,7 +30,8 @@ const PANDUAN = {
   supplier: ["Isi HPP dan bayar supplier", [
     ["Buka Supplier, ketik nama, pilih saran", ["*[hair]", "HAIR CAB BANJARMASIN"]],
     ["Tekan Pembelian Baru, pilih unit. Rute dan harga terisi dari yang terakhir", ["*(+ Pembelian Baru)", "*[Hilux]", "[Jakarta] [Makassar] [Rp 4.000.000]", "*(Simpan pembelian)"]],
-    ["Mau bayar: tab Pembayaran, tekan Bayar, lalu Simpan Pembayaran", ["(Data) *(Pembayaran) (Rekap)", "HAIR CAB, sisa Rp 4.000.000 *(Bayar)", "*(Simpan Pembayaran)"]],
+    ["Mau bayar: tab Pembayaran, pilih kapan dibayar, tekan Lunas", ["(Data) *(Pembayaran) (Rekap)", "*(Hari ini) (Sebelum 2027)", "HAIR CAB, sisa Rp 4.000.000 *(Lunas)"]],
+    ["Nanti waktu rekon: buka Belum dicek, cocokkan dengan mutasi bank, tekan Cocok", ["*(Belum dicek)", "HAIR CAB, Rp 4.000.000", "(Bukti) (Batal) *(Cocok)"]],
   ]],
   kas: ["Uang keluar dan kasbon", [
     ["Buka Link Keuangan, tekan Minta bayar", ["*(Minta bayar)", "(Lapor saldo)"]],
