@@ -19,6 +19,7 @@ import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
 import SupplierPusat from "@/SupplierPusat";
 import BukuBesarPage from "@/BukuBesarPage";
+import { TombolSop, SOP_TAB } from "@/SopKeuangan";
 import { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
 import { cariDobel } from "./rekapDobel";
 import SelisihPage from "@/SelisihPage";
@@ -671,6 +672,8 @@ function Dashboard({ pin, me, onLogout }) {
       {activeTab === "koordinator" && (
         <KordManageTab headers={headers} />
       )}
+
+      {SOP_TAB[activeTab] && <TombolSop key={activeTab} api={API} headers={headers} tab={activeTab} role={me?.role} />}
 
       {activeTab === "supplier" && (
         <SupplierPusat role={me?.role} />

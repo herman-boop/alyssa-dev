@@ -2,9 +2,10 @@
    lalu dua tombol besar: Minta bayar dan Lapor saldo. Direktur menyetujui di Kas & Bank. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { ArrowLeft, Camera, CircleCheck, HandCoins, Landmark, Send } from "lucide-react";
+import { ArrowLeft, BookOpen, Camera, CircleCheck, HandCoins, Landmark, Send } from "lucide-react";
 import { downscaleJpeg, loadBitmap } from "./dokumenScan";
 import { bacaHarga } from "./TagihanSupplier";
+import { IsiSop } from "./SopKeuangan";
 import "./tagihanSupplier.css";
 
 const API = `${process.env.REACT_APP_BACKEND_URL || ""}/api`;
@@ -66,6 +67,7 @@ export default function KeuanganLink() {
         <h2>Mau apa?</h2>
         <button type="button" className="kl-besar" onClick={() => ke("ajukan")} data-testid="kl-minta"><HandCoins size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Minta bayar</b>Ada yang harus dibayar</span></button>
         <button type="button" className="kl-besar" onClick={() => ke("saldo")} data-testid="kl-saldo"><Landmark size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Lapor saldo</b>{d.sudah_lapor.length ? "Hari ini sudah lapor" : "Sekali sehari"}</span></button>
+        <button type="button" className="kl-besar" onClick={() => ke("sop")} data-testid="kl-sop"><BookOpen size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Aturan (SOP)</b>Baca kalau ragu</span></button>
         {d.riwayat.length > 0 && <><h2>Yang sudah dikirim</h2><div className="k" style={{ marginTop: 0 }}>{d.riwayat.map((x) => <div className="rw" key={x.id}><div><span className={`s-${STATUS[x.status][1]}`}>{STATUS[x.status][0]}</span><span className="m">{x.kepada}{x.alasan ? `. Alasan: ${x.alasan}` : ""}</span></div><b>{rp(x.nominal)}</b></div>)}</div></>}
       </>}
       {layar === "ajukan" && <>{Balik}
@@ -78,6 +80,7 @@ export default function KeuanganLink() {
         <h2>1. Rekening mana?</h2><div className="kl-pilih">{d.akun.map((a) => <button type="button" key={a.id} className={s.akun_id === a.id ? "on" : ""} aria-pressed={s.akun_id === a.id} onClick={() => setS({ ...s, akun_id: a.id })} data-testid={`kl-akun-${a.id}`}>{a.nama}{d.sudah_lapor.includes(a.id) ? " (sudah)" : ""}</button>)}</div>
         <h2>2. Saldo di m-banking sekarang</h2><input aria-label="Saldo" className="kl-uang" inputMode="numeric" value={s.saldo === "" ? "" : Number(s.saldo).toLocaleString("id-ID")} placeholder="0" onChange={(e) => setS({ ...s, saldo: digit(e.target.value) })} data-testid="kl-isi-saldo" />{digit(s.saldo) && <p className="bc">{bacaHarga(s.saldo)}</p>}
         {Salah}<button type="button" className="u" style={{ marginTop: 18 }} disabled={!!sibuk} onClick={lapor} data-testid="kl-kirim-saldo"><Send {...ik} />{sibuk ? "Mengirim…" : "KIRIM"}</button></>}
+      {layar === "sop" && <>{Balik}<div className="k"><IsiSop angka={d.sop} /></div></>}
       {layar === "beres" && beres && <div className="k ok" data-testid="kl-beres"><CircleCheck size={60} color="#146C43" aria-hidden="true" /><h1>{beres.j}</h1><p style={{ margin: 0 }}>{beres.t}</p>{beres.wa && <button type="button" className="u" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(beres.wa)}`, "_blank", "noopener")}><Send {...ik} />Kabari lewat WhatsApp</button>}<button type="button" onClick={() => ke("awal")} data-testid="kl-selesai">Selesai</button></div>}
     </main></div>);
 }
