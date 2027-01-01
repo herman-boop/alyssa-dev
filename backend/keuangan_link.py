@@ -151,6 +151,17 @@ async def daftar(db, status, n=30):
     return [x async for x in db[PENGAJUAN].find({"status": {"$in": status}}, {"_id": 0}).sort("created_at", -1).limit(n)]
 
 
+async def catatan_lama(db, n=12):
+    """Catatan yang pernah dipakai per akun (atau per jenis kalau tanpa akun): paling sering dulu, lalu terbaru. Yang ditolak tidak ikut."""
+    hitung = {}
+    async for x in db[PENGAJUAN].find({"status": {"$nin": ["ditolak", "dibatalkan"]}, "keterangan": {"$nin": ["", None]}}, {"_id": 0, "jenis": 1, "kategori": 1, "keterangan": 1, "created_at": 1}):
+        d = hitung.setdefault(x.get("kategori") or x["jenis"], {}).setdefault(x["keterangan"].lower(), {"v": x["keterangan"], "n": 0, "t": ""})
+        d["n"] += 1
+        if str(x.get("created_at") or "") >= d["t"]:
+            d.update(v=x["keterangan"], t=str(x.get("created_at") or ""))
+    return {k: [x["v"] for x in sorted(sorted(v.values(), key=lambda x: x["t"], reverse=True), key=lambda x: -x["n"])[:n]] for k, v in hitung.items()}
+
+
 async def kasbon(db):
     """Total kasbon yang sudah diambil per orang. Potongan gaji belum dihitung di sini."""
     out = {o: 0 for o in ORANG}

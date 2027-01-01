@@ -81,3 +81,15 @@ def test_akun_gaji_dipilih_di_link_sampai_laporan(keu):
     assert saldo() == 97_000_000 and sorted(biaya()) == [("Gaji Direksi", 1_500_000), ("Gaji Keuangan", 1_500_000)]
     r = c.get("/api/admin/reports/laba-rugi").json()
     assert sorted(x["nama"] for x in r["biaya_akun"]) == ["Gaji Direksi", "Gaji Keuangan"] and sum(x["jumlah"] for x in r["biaya_akun"]) == r["grand_total"]["biaya"] == 3_000_000
+
+
+def test_catatan_lama_diingat_per_akun(keu):
+    c, db, tok, akun, ajukan, putus, kirim, saldo, biaya = keu
+    def isi(key, ket, jenis="kasbon", kat="", kepada="Direktur"):
+        return c.post(f"/api/keuangan-link/{tok}/ajukan", data={"key": key, "jenis": jenis, "kategori": kat, "kepada": kepada, "nominal": "50000", "keterangan": ket}).json()["pengajuan"]["id"]
+    for n, k in enumerate(("Kado", "PayLater istri", "paylater ISTRI", "Salah ketik")):
+        i = isi(f"catatan-{n:04d}", k)
+    putus(i, "tolak")
+    isi("catatan-9999", "Internet rumah kantor", "kantor", "Biaya Kantor", "Toko")
+    r = c.get(f"/api/keuangan-link/{tok}").json()["catatan"]
+    assert r == {"kasbon": ["paylater ISTRI", "Kado"], "Biaya Kantor": ["Internet rumah kantor"]}
