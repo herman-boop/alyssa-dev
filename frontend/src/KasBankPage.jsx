@@ -118,7 +118,7 @@ export default function KasBankPage() {
         <div style={{ ...card, marginBottom: 12, fontSize: 14, fontVariantNumeric: "tabular-nums" }} data-testid="kas-posisi">
           {[["Uang perusahaan", pos.kas], [`Hutang supplier (${pos.jumlah_supplier} supplier)`, -pos.hutang_supplier], ["Pinjaman investor yang masih aktif", -pos.pokok_investor]].map(([l, v]) => <div key={l} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "3px 0" }}><span style={{ color: "#a3afbf" }}>{l}</span><b style={{ whiteSpace: "nowrap" }}>{rp(v)}</b></div>)}
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, borderTop: "1px solid #30363d", marginTop: 6, paddingTop: 8, fontSize: 16, fontWeight: 800 }}><span>{pos.bebas >= 0 ? "Uang bebas" : "Kurang"}</span><span style={{ color: pos.bebas >= 0 ? "#3fb950" : "#ff7b72" }} data-testid="kas-bebas">{rp(Math.abs(pos.bebas))}</span></div>
-          <div style={{ fontSize: 12.5, color: "#8b949e", marginTop: 4 }}>Belum menghitung tagihan pelanggan yang belum dibayar. Pembayaran supplier dan biaya belum otomatis mengurangi saldo; catat lewat + Keluar.</div>
+          <div style={{ fontSize: 12.5, color: "#8b949e", marginTop: 4 }}>Belum menghitung tagihan pelanggan yang belum dibayar. Nyalakan kas otomatis di Buku Besar supaya bayar supplier dan biaya langsung memotong saldo.</div>
         </div>
       ) : null}
 

@@ -18,6 +18,7 @@ import { ketBersih } from "./ketBersih";
 import CostCalculator from "@/CostCalculator";
 import DriverData from "@/DriverData";
 import SupplierPusat from "@/SupplierPusat";
+import BukuBesarPage from "@/BukuBesarPage";
 import { printSupplierA4, imageSupplierA4 } from "@/SupplierPage";
 import { cariDobel } from "./rekapDobel";
 import SelisihPage from "@/SelisihPage";
@@ -579,6 +580,7 @@ function Dashboard({ pin, me, onLogout }) {
     selisih:      { title: "Selisih Harga", sub: "Bandingkan HPP vs harga deal pelanggan" },
     biaya:        { title: "Biaya / Beban", sub: "Biaya operasional (non-HPP) per PT/CV — terpisah dari tagihan supplier" },
     "kas-bank":   { title: "Kas & Bank", sub: "Saldo bank, kas, dan Saldo Flip; mutasi dan pindah saldo" },
+    "buku-besar": { title: "Buku Besar", sub: "Semua akun terisi otomatis dari pendapatan, HPP, biaya, dan kas" },
     "dana":       { title: "Dana & Mutasi", sub: "Dana investor, pengajuan pindah dana antar rekening, ACC, dan laporan" },
     "rekon-audit": { title: "Rekon-Audit", sub: "Unggah rekening koran BCA (PDF), riwayat impor, dan cari transaksi bank — \"supplier ini sudah saya transfer belum\"" },
     project:      { title: "Project", sub: "Catat nilai kontrak dan semua biaya per project untuk melihat margin" },
@@ -677,6 +679,8 @@ function Dashboard({ pin, me, onLogout }) {
       {activeTab === "selisih" && (
         <SelisihPage />
       )}
+
+      {activeTab === "buku-besar" && <BukuBesarPage />}
 
       {activeTab === "kas-bank" && (
         <KasBankPage />
@@ -1134,7 +1138,7 @@ const SIDEBAR_ICON = {   // ikon garis seragam (lucide), 18px
   beranda: House, "rekap-tagih": Wallet, kontak: Contact, dashboard: LayoutDashboard,
   pesanan: Package, "route-leg": Route, drivers: IdCard, supplier: Truck, koordinator: UserCog,
   kendaraan: Car, "master-kapal": Ship, dokumen: FileText, histori: FolderClock, laporan: FileChartColumn, kalkulator: Calculator, selisih: Diff,
-  kompensasi: ArrowLeftRight, "minta-harga": Tags, pengaturan: Settings, "insentif-driver": Award, "kas-bank": Landmark, dana: PiggyBank, "rekon-audit": ScanSearch,
+  kompensasi: ArrowLeftRight, "minta-harga": Tags, pengaturan: Settings, "insentif-driver": Award, "kas-bank": Landmark, "buku-besar": BookOpen, dana: PiggyBank, "rekon-audit": ScanSearch,
   biaya: Receipt, "laba-rugi": TrendingUp, project: FolderKanban, "rekap-invoice": ReceiptText, pengguna: Users, "nama-kembar": CopyCheck, kpi: Activity,
 };
 
@@ -1607,7 +1611,7 @@ function pilihStempel(milik, nominal, { polos, tanpaMeterai } = {}) {
   return biasa && nominal <= BATAS_METERAI && DOC_STEMPEL_TANPA_METERAI ? DOC_STEMPEL_TANPA_METERAI : biasa;
 }
 const roleCanInvoice = () => !CURRENT_ROLE || CURRENT_ROLE === "pemilik" || CURRENT_ROLE === "keuangan";
-const FINANCE_TABS = ["kas-bank", "dana", "project", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "histori", "dokumen", "laporan"];
+const FINANCE_TABS = ["kas-bank", "buku-besar", "dana", "project", "rekon-audit", "laba-rugi", "biaya", "insentif-driver", "selisih", "kompensasi", "rekap-invoice", "rekap-tagih", "histori", "dokumen", "laporan"];
 const OPS1_TABS = ["pesanan", "minta-harga", "supplier", "kalkulator", "kontak", "kpi"];
 const OPS2_TABS = ["pesanan", "route-leg", "drivers", "koordinator", "kendaraan", "master-kapal", "kontak", "kpi"];
 function tabAllowedForRole(role, key) {
@@ -1647,6 +1651,7 @@ const SIDEBAR_GROUPS = [
   ] },
   { title: "Keuangan", items: [
     { key: "kas-bank", label: "Kas & Bank" },
+    { key: "buku-besar", label: "Buku Besar" },
     { key: "dana", label: "Dana & Mutasi" },
     { key: "rekon-audit", label: "Rekon-Audit" },
     { key: "laba-rugi", label: "Laba Rugi" },
