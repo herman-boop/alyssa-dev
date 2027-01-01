@@ -12,6 +12,18 @@ const rp = (n) => (n === undefined ? "sesuai kesepakatan" : n > 0 ? `Rp\u00a0${N
 /* Tab admin -> bagian SOP yang dibuka lebih dulu */
 export const SOP_TAB = { "kas-bank": "bayar", "buku-besar": "cek", biaya: "larangan", supplier: "urutan", dana: "rekening" };
 
+/* Kejadian sehari-hari -> tempat mencatat. [kejadian, menu, tab admin, yang ditekan] */
+export const ARAH = [
+  ["Pelanggan bayar tagihan", "Histori Dokumen", "histori", "Cari invoicenya, tekan Terima Pembayaran"],
+  ["Bayar supplier, driver, kapal", "Supplier", "supplier", "Tab Pembayaran, tekan Bayar"],
+  ["Ada pembelian atau HPP baru", "Supplier", "supplier", "Buka suppliernya, tekan Pembelian Baru"],
+  ["Beli alat kantor, internet, pulsa", "Link Keuangan", "kas-bank", "Minta bayar, pilih Biaya kantor. Otomatis masuk Biaya"],
+  ["Bayar gaji", "Link Keuangan", "kas-bank", "Minta bayar, pilih Gaji"],
+  ["Ambil uang untuk rumah atau pribadi", "Link Keuangan", "kas-bank", "Minta bayar, pilih Kasbon"],
+  ["Bayar imbal investor, pindah BRI ke BCA", "Dana & Mutasi", "dana", "Bayar imbal, atau buat pengajuan pindah dana"],
+  ["Lihat untung rugi dan semua akun", "Buku Besar", "buku-besar", "Cukup dilihat, terisi sendiri"],
+];
+
 const bagian = (s) => [
   ["peran", "Siapa mengerjakan apa", <dl><dt>Direktur</dt><dd>Memeriksa dan <b>menyetujui</b> setiap uang keluar.</dd><dt>Keuangan</dt><dd>Menyiapkan dan mentransfer <b>setelah disetujui</b>, menyimpan bukti, lapor saldo tiap hari.</dd><dt>Admin input</dt><dd>Memasukkan pesanan dan berkas. Tidak memegang akses rekening.</dd></dl>],
   ["rekening", "Rekening dan kegunaannya", <dl><dt>BRI PT</dt><dd>Dana investor dan cadangan. Keluar hanya lewat Dana & Mutasi dengan persetujuan Direktur.</dd><dt>BCA PT</dt><dd>Uang jalan: pelanggan masuk; supplier, driver, kapal, biaya kantor, dan gaji keluar.</dd><dt>Rekening pribadi</dt><dd>Kebutuhan pribadi dan rumah. Tidak menerima pembayaran pelanggan.</dd></dl>],
@@ -23,13 +35,13 @@ const bagian = (s) => [
   ["cek", "Pemeriksaan rutin", <dl><dt>Setiap hari</dt><dd>Keuangan menekan <b>Lapor saldo</b>. Direktur melihat selisihnya di Kas & Bank.</dd><dt>Setiap Jumat</dt><dd>Melihat hutang supplier, menentukan yang dibayar minggu depan.</dd><dt>Akhir bulan</dt><dd>Melihat Buku Besar: laba, kasbon, uang bebas, dan daftar Perlu dicek.</dd></dl>],
 ];
 
-export function IsiSop({ angka, mulai }) {
+export function IsiSop({ angka, mulai, tandai }) {
   const wadah = useRef(null);
   useEffect(() => { if (mulai) wadah.current?.querySelector(`[data-b="${mulai}"]`)?.scrollIntoView({ block: "start" }); }, [mulai]);
-  return <div className="sop" ref={wadah} data-testid="sop-isi"><p>Berlaku untuk semua orang, termasuk Direktur. Tujuannya supaya uang perusahaan dan uang rumah tidak tercampur.</p>{bagian(angka || {}).map(([k, j, isi], i) => <section key={k} data-b={k} className={k === mulai ? "ini" : ""}><h3>{i + 1}. {j}</h3>{isi}</section>)}</div>;
+  return <div className="sop" ref={wadah} data-testid="sop-isi"><p>Berlaku untuk semua orang, termasuk Direktur. Tujuannya supaya uang perusahaan dan uang rumah tidak tercampur.</p>{bagian(angka || {}).map(([k, j, isi], i) => <section key={k} data-b={k} className={k === (mulai || tandai) ? "ini" : ""}><h3>{i + 1}. {j}</h3>{isi}</section>)}</div>;
 }
 
-export function TombolSop({ api, headers, tab, role }) {
+export function TombolSop({ api, headers, tab, role, onPindah }) {
   const [buka, setBuka] = useState(false), [angka, setAngka] = useState({}), [ubah, setUbah] = useState(null), [err, setErr] = useState(""), kotak = useRef(null), tutup = useRef(null);
   useEffect(() => {
     if (!buka) return undefined;
@@ -44,6 +56,7 @@ export function TombolSop({ api, headers, tab, role }) {
       <header><h2>SOP Keuangan</h2>{(!role || role === "pemilik") && !ubah && <button type="button" onClick={() => setUbah(Object.fromEntries(ISIAN.map(([k]) => [k, angka[k] ? String(angka[k]) : ""])))} data-testid="sop-ubah"><Pencil {...ik} />Isi angka</button>}<button type="button" onClick={cetak} aria-label="Cetak SOP"><Printer {...ik} /></button><button type="button" ref={tutup} onClick={() => setBuka(false)} aria-label="Tutup" data-testid="sop-tutup"><X {...ik} /></button></header>
       <div className="sop-gulir">{err && <p className="sop-er" role="alert">{err}</p>}
         {ubah && <form onSubmit={(e) => { e.preventDefault(); simpan(); }}>{ISIAN.map(([k, l]) => <label key={k}>{l}<input inputMode="numeric" value={ubah[k] ? Number(ubah[k]).toLocaleString("id-ID") : ""} onChange={(e) => setUbah({ ...ubah, [k]: e.target.value.replace(/\D/g, "").slice(0, 10) })} data-testid={`sop-${k}`} /></label>)}<div><button type="submit" className="u" data-testid="sop-simpan">Simpan</button><button type="button" onClick={() => setUbah(null)}>Batal</button></div></form>}
-        <IsiSop angka={angka} mulai={SOP_TAB[tab]} /></div></div></div>, document.body)}
+        {onPindah && <div className="sop-arah" data-testid="sop-arah"><h3>Mau catat apa? Ke mana?</h3>{ARAH.map(([a, m, t, c]) => <button type="button" key={a} onClick={() => { setBuka(false); onPindah(t); }}><span><b>{a}</b>{c}</span><em>{m}</em></button>)}</div>}
+        <IsiSop angka={angka} mulai={onPindah ? "" : SOP_TAB[tab]} tandai={SOP_TAB[tab]} /></div></div></div>, document.body)}
   </>;
 }

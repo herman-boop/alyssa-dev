@@ -9,3 +9,5 @@
 .sop>p{margin:0 0 6px;color:#52607A}.sop section{padding:10px 12px;margin:0 -12px;border-radius:12px;scroll-margin-top:8px}.sop section.ini{background:#EAF3FC}.sop h3{font-size:17px;font-weight:800;margin:0 0 4px}.sop ol,.sop ul{margin:4px 0;padding-left:22px}.sop ol{list-style:decimal}.sop ul{list-style:disc}.sop li{margin:3px 0}.sop section p{margin:6px 0 0}
 .sop dl{display:grid;grid-template-columns:140px minmax(0,1fr);gap:5px 14px;margin:4px 0}.sop dt{font-weight:700}.sop dd{margin:0}
 @media(max-width:640px){.sop-latar{padding:0}.sop-kotak{height:100dvh;max-height:none;border-radius:0}.sop dl{display:block}.sop dd{margin-bottom:8px}}
+.sop-arah{margin-bottom:16px}.sop-arah h3{font-size:17px;font-weight:800;margin:0 0 8px}.sop-arah button{width:100%;justify-content:space-between;text-align:left;gap:12px;padding:9px 12px;margin-bottom:6px;font-weight:400}.sop-arah span{min-width:0;font-size:14.5px;color:#52607A}.sop-arah b{display:block;font-size:16px;color:#14213D}.sop-arah em{flex:none;font-style:normal;font-weight:700;font-size:14px;color:#0B5CAD}
+@media(max-width:640px){.sop-arah button{flex-wrap:wrap;gap:2px 12px}.sop-arah span{flex:1 1 100%}}

@@ -673,7 +673,7 @@ function Dashboard({ pin, me, onLogout }) {
         <KordManageTab headers={headers} />
       )}
 
-      {SOP_TAB[activeTab] && <TombolSop key={activeTab} api={API} headers={headers} tab={activeTab} role={me?.role} />}
+      {SOP_TAB[activeTab] && <TombolSop key={activeTab} api={API} headers={headers} tab={activeTab} role={me?.role} onPindah={tabAllowedForRole(me?.role, "kas-bank") ? setActiveTab : undefined} />}
 
       {activeTab === "supplier" && (
         <SupplierPusat role={me?.role} />

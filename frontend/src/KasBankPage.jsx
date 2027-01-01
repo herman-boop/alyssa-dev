@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import PengajuanKeuangan from "./PengajuanKeuangan";
+import MulaiBuku from "./MulaiBuku";
 
 /*
   Kas & Bank: akun (bank / kas tunai / dompet seperti Saldo Flip), saldo, mutasi, pindah saldo.
@@ -89,6 +90,7 @@ export default function KasBankPage() {
   };
 
   const F = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const [mulaiKe, setMulaiKe] = useState(0);      // muat ulang kotak pengajuan setelah pembukuan dimulai
   const active = accs.items.find((a) => a.id === sel);
   const title = { akun: "Akun baru", masuk: "Catat uang masuk", keluar: "Catat uang keluar", pindah: "Pindah saldo antar akun", saldo: "Koreksi saldo awal", buku: "Buka buku baru" };
   const bukaBuku = () => setForm({ mode: "buku", tanggal: `${new Date(Date.now() + 7 * 3600e3).getUTCFullYear()}-01-01`, password: "", akun: accs.items.map((a) => ({ id: a.id, nama: a.nama, lama: a.saldo, saldo: "", pribadi: !!a.pribadi })) });
@@ -105,6 +107,7 @@ export default function KasBankPage() {
         Saldo bank, kas, dan dompet (mis. Saldo Flip). Top up Flip = <b>Pindah saldo</b> dari bank ke Saldo Flip. Transfer insentif driver lewat Flip otomatis mengurangi Saldo Flip.
       </p>
 
+      {accs.items.length > 0 && <MulaiBuku api={API} headers={headers} akun={accs.items} onSelesai={() => { setMulaiKe((n) => n + 1); refresh(); }} />}
       <div style={{ ...card, marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <div><div style={lbl}>{accs.total_pribadi ? "Uang perusahaan" : "Total saldo semua akun"}</div><div style={{ fontSize: 22, fontWeight: 900 }} data-testid="kas-total">{rp(accs.total_pribadi ? accs.total_perusahaan : accs.total_saldo)}</div>{accs.total_pribadi ? <div style={{ fontSize: 13, color: "#8b949e" }}>Rekening pribadi {rp(accs.total_pribadi)}, tidak dihitung</div> : null}</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -175,7 +178,7 @@ export default function KasBankPage() {
         </div>
       ) : null}
 
-      <PengajuanKeuangan media={media} api={API} headers={headers} akun={accs.items.filter((a) => !a.sistem)} onUbah={refresh} />
+      <PengajuanKeuangan key={mulaiKe} media={media} api={API} headers={headers} akun={accs.items.filter((a) => !a.sistem)} onUbah={refresh} />
 
       {accs.items.length === 0 ? <div style={{ ...card, textAlign: "center", color: "#8b949e" }} data-testid="kas-empty">Belum ada akun. Tap "+ Akun" untuk mulai (mis. BCA PT, Mandiri pribadi, Saldo Flip, Kas tunai).</div> : (
         <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", marginBottom: 14 }} data-testid="kas-accounts">
