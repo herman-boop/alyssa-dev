@@ -57,6 +57,7 @@ import pembelian  # pembelian supplier per nomor (1 simpan = 1 nomor FP)
 import tagihan_supplier  # tagihan yang diisi supplier sendiri lewat link pribadi
 import saran_supplier  # saran ketik (input cepat) halaman Supplier
 import keuangan_link  # pengajuan bayar + lapor saldo lewat link, disetujui Direktur
+import buku_besar  # buku besar otomatis + kas otomatis
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
@@ -5688,8 +5689,55 @@ async def _cb_guard(coro):
         raise HTTPException(404, str(e.args[0]))
 
 
+async def _kas_sinkron(paksa=False):
+    try:
+        return await buku_besar.sinkron(db, today_wib(), paksa)
+    except Exception as e:      # kas otomatis tidak boleh membuat halaman gagal dibuka
+        logger.exception("[kas-otomatis] gagal: %s", e)
+        return {"galat": str(e)[:200]}
+
+
+@api_router.get("/admin/kas/buku-besar", dependencies=[Depends(require_admin_pin)])
+async def get_buku_besar(dari: str = "", sampai: str = "", akun: str = ""):
+    """Buku besar otomatis sejak buka buku. Disusun ulang dari transaksi, tidak ada jurnal yang diketik."""
+    sync = await _kas_sinkron()
+    d = await buku_besar.muat(db)
+    out = buku_besar.susun(d, _supplier_job_totals, dari, sampai, akun)
+    st = d["setelan"]
+    out["setelan"] = {"aktif": bool(st.get("aktif")), "akun_id": st.get("akun_id") or "", "piutang_awal": int(st.get("piutang_awal") or 0)}
+    out["rekening"] = [{"id": a["id"], "nama": a.get("nama"), "buku": bool(a.get("buku"))} for a in d["akun"] if not a.get("pribadi") and not a.get("sistem")]
+    out["tanpa_rekening"] = len(buku_besar.rencana_kas(d)[1])
+    out["galat"] = sync.get("galat", "")
+    return out
+
+
+@api_router.post("/admin/kas/buku-besar/setelan", dependencies=[Depends(require_admin_pin)])
+async def set_buku_besar(request: Request, body: dict = Body(...)):
+    """Nyalakan kas otomatis, pilih rekening operasional, isi piutang awal (password ACC Dana), atau ganti nama akun (tanpa password)."""
+    isi = {}
+    if "nama" in body:
+        kode, nama = str(body.get("kode") or ""), re.sub(r"\s+", " ", str(body.get("nama") or "")).strip()[:60]
+        if kode not in buku_besar.AKUN:
+            raise HTTPException(400, "Nama rekening diubah di Kas & Bank, nama biaya di menu Biaya")
+        isi[f"nama.{kode}"] = nama
+    else:
+        await _dana_pw_cek(body.get("password"), request)
+        if body.get("aktif"):
+            a = await db[cashbank.ACCOUNTS].find_one({"id": body.get("akun_id")})
+            if not a or a.get("pribadi"):
+                raise HTTPException(400, "Pilih rekening perusahaan yang dipakai membayar")
+            if not a.get("buku"):
+                raise HTTPException(400, f"Buka buku dulu untuk {a.get('nama')} di Kas & Bank")
+            isi["akun_id"] = a["id"]
+        isi["aktif"] = bool(body.get("aktif"))
+        isi["piutang_awal"] = int(re.sub(r"\D", "", str(body.get("piutang_awal") or "")) or 0)
+    await db["app_settings"].update_one(buku_besar.SETTING, {"$set": {**buku_besar.SETTING, **isi}}, upsert=True)
+    return {"ok": True, "kas": await _kas_sinkron(True)}
+
+
 @api_router.get("/admin/kas/accounts", dependencies=[Depends(require_admin_pin)])
 async def kas_accounts():
+    await _kas_sinkron()
     return await cashbank.list_accounts(db)
 
 

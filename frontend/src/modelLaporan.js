@@ -192,6 +192,16 @@ export function modelRekapSupplier(items, { status = "semua", dari = "", sampai 
     rekap: [["Total tagihan", J.total], ["Sudah dibayar", J.dibayar], ["Sisa hutang", J.sisa, { utama: true, warna: J.sisa > 0 ? "merah" : "hijau" }]], berkas: `Rekap_Supplier${bln ? "_Per_Bulan" : satu ? `_${amanBerkas(ringkasan[0].nama)}` : ""}${akhiranStatus(status)}` };
 }
 
+/* Buku Besar: laba rugi ringkas + saldo tiap akun. d = jawaban /admin/kas/buku-besar; tampil = tanda saldo yang sama dengan layar. */
+export function modelBukuBesar(d, tampil) {
+  const R = d.ringkas, kel = Object.fromEntries(d.kelompok), urut = d.kelompok.flatMap(([g]) => d.akun.filter((a) => a.kelompok === g)), baris = urut.map((a, i) => ({ s: [i + 1, kel[a.kelompok], a.nama, tampil(a, a.awal), a.debit, a.kredit, tampil(a, a.akhir)] }));
+  return { judul: "Buku Besar", periode: rentang(d.dari, d.sampai), entitas: getEntity(), pihak: null, meta: [["Mulai Buku", tgl(d.mulai)], ["Jumlah Akun", `${d.akun.length}`]], n: d.akun.length,
+    bagian: [{ judul: "Untung per produk", kolom: [NO, { t: "Produk", j: "teks", l: 5 }, { t: "Pendapatan", j: "uang" }, { t: "HPP", j: "uang" }, { t: "Untung", j: "uang" }], baris: d.produk.map((p, i) => ({ s: [i + 1, p.nama, p.pendapatan, p.hpp, p.untung] })), total: ["", "Total", R.pendapatan, jml(d.produk, (p) => p.hpp), jml(d.produk, (p) => p.untung)], kosong: "Belum ada penjualan." },
+      { judul: "Saldo per akun", kolom: [NO, { t: "Kelompok", j: "teks", l: 2.2 }, { t: "Akun", j: "teks", l: 4 }, { t: "Saldo Awal", j: "uang" }, { t: "Debit", j: "uang" }, { t: "Kredit", j: "uang" }, { t: "Saldo Akhir", j: "uang" }], baris, total: ["", "", "Total", "", d.debit, d.kredit, ""], kosong: "Belum ada transaksi." }],
+    rekap: [["Pendapatan", R.pendapatan], ["HPP", R.hpp], ["Biaya", R.biaya], ["Beban investor", R.investor], [R.laba_bersih < 0 ? "Rugi bersih" : "Laba bersih", R.laba_bersih, { utama: true, warna: R.laba_bersih < 0 ? "merah" : "hijau" }]],
+    catatan: ["Dokumen internal. Jangan dikirim ke pelanggan atau supplier."], berkas: "Buku_Besar" };
+}
+
 /* kol: [{ key, lbl }] kolom harga. internal = memuat HPP dan semua segmen; jangan dikirim ke pelanggan. */
 export function modelHarga(rows, { judul, kol, internal, pelanggan }) {
   return { judul, entitas: getEntity(), pihak: pelanggan ? { label: "Pelanggan", nama: pelanggan } : null, meta: [["Jumlah Rute", `${rows.length}`]], n: rows.length,
