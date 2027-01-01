@@ -5839,12 +5839,38 @@ async def _keu_token(token: str):
         raise HTTPException(404, "Link tidak berlaku. Minta link baru ke Direktur.")
 
 
+_SOP = {"key": "sop_keuangan"}
+_SOP_ISIAN = ("gaji_direktur", "gaji_keuangan", "batas_kasbon", "kali_potong")
+
+
+async def _sop():
+    d = await db["app_settings"].find_one(_SOP) or {}
+    return {k: int(d.get(k) or 0) for k in _SOP_ISIAN}
+
+
+@api_router.get("/admin/kas/sop", dependencies=[Depends(require_admin_pin)])
+async def sop_baca():
+    """Angka SOP (gaji, batas kasbon). Di bawah /admin/kas, jadi peran operasional tidak melihat nominalnya."""
+    return await _sop()
+
+
+@api_router.post("/admin/kas/sop", dependencies=[Depends(require_admin_pin)])
+async def sop_simpan(request: Request, body: dict = Body(...), x_admin_pin: Optional[str] = Header(default=None, alias="X-Admin-Pin"),
+                     authorization: Optional[str] = Header(default=None, alias="Authorization")):
+    u = await _kpi_caller(request, x_admin_pin, authorization)
+    if u and u.get("role") != "pemilik":
+        raise HTTPException(403, "Angka SOP hanya bisa diisi Direktur")
+    isi = {k: int(re.sub(r"\D", "", str(body.get(k) or "")) or 0) for k in _SOP_ISIAN}
+    await db["app_settings"].update_one(_SOP, {"$set": {**_SOP, **isi}}, upsert=True)
+    return await _sop()
+
+
 @api_router.get("/keuangan-link/{token}")
 async def keu_buka(token: str):
     """Tanpa login: hanya nama rekening dan pengajuan. Saldo, hutang, dan data lain tidak ikut."""
     await _keu_token(token)
     akun = [{"id": a["id"], "nama": a.get("nama")} async for a in db[cashbank.ACCOUNTS].find({"aktif": {"$ne": False}, "sistem": {"$in": ["", None]}})]
-    return {"jenis": keuangan_link.JENIS, "orang": keuangan_link.ORANG, "akun": akun, "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
+    return {"jenis": keuangan_link.JENIS, "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
             "transfer": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["disetujui"])],
             "riwayat": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["menunggu", "ditolak", "ditransfer", "dibatalkan"], 12)]}
 
