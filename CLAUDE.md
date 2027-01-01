@@ -60,12 +60,12 @@ Pola tes backend: `AsyncMongoMockClient`, `monkeypatch.setattr(server, "db", db)
 - **Pembelian supplier per nomor**: 1 simpan = 1 nomor FP berisi banyak unit (`POST /admin/suppliers/{id}/pembelian`, `import-invoice` dengan `nomor_baru`; logika di
   `backend/pembelian.py`, layar `frontend/src/Pembelian.jsx`). Disimpan sebagai projek `jenis: "pembelian"`; projek ini tidak boleh jadi projek aktif penampung unit lepas.
   Bayar per nomor di tab Pembayaran, rekap dari Laporan Pembelian (`GET /admin/pembelian`).
-- **Link Keuangan** (`/keuangan/{token}`, `backend/keuangan_link.py`): pengajuan bayar dan lapor saldo tanpa login; Direktur menyetujui di Kas & Bank (password ACC Dana).
-  Kas keluar tercatat saat ditransfer. Biaya kantor/gaji ikut menjadi Biaya; supplier dan kasbon tidak.
 - **Menu Supplier satu pintu** (`SupplierPusat.jsx`): tab Data & Transaksi (`SupplierPage`), Pembayaran (`MobileVendorPayment`), Rekap (`SupplierFinance`). Tab per peran di `tabPeran`.
   Angka dari `GET /admin/pembelian`. Input cepat: `Saran.jsx` + `GET /admin/suppliers/saran` (`backend/saran_supplier.py`), disusun dari data tersimpan, tanpa tabel sendiri.
 - **Link tagihan supplier** (`/tagihan/{token}`): supplier mengisi sendiri, tersimpan di `supplier_tagihan` berstatus menunggu, dan baru jadi pembelian (utang)
   setelah admin menekan Terima. Token di `supplier_link`. Logika di `backend/tagihan_supplier.py`, layar `TagihanSupplier.jsx` dan `TagihanMasuk.jsx`.
+- **Link Keuangan** (`/keuangan/{token}`, `backend/keuangan_link.py`): pengajuan bayar dan lapor saldo tanpa login; Direktur menyetujui di Kas & Bank (password ACC Dana).
+  Kas keluar tercatat saat ditransfer. Biaya kantor/gaji ikut menjadi Biaya; supplier dan kasbon tidak.
 - **Pembayaran supplier**: sisa per unit dihitung `_supplier_job_totals(job, extra_paid)`; alokasi Rekon ada di `supplier.rekon_payments[].allocations`
   (diagregasi `_supplier_rekon_overview(sup)["alloc_by_job"]`). Pembayaran manual dikelompokkan `batch_id`. `pay-batch` admin sudah memperhitungkan alokasi Rekon;
   ada **Alokasi Ulang** per transaksi. Dana dikembalikan supplier dicatat manual di tab Pembayaran (Sisa naik).
