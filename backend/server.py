@@ -5809,6 +5809,22 @@ async def kas_buka_buku(request: Request, body: dict = Body(...)):
     return res
 
 
+@api_router.post("/admin/kas/mulai", dependencies=[Depends(require_admin_pin)])
+async def kas_mulai(request: Request, body: dict = Body(...)):
+    """Satu langkah: buka buku semua rekening, nyalakan kas otomatis di rekening operasional, dan siapkan Link Keuangan. Sekali saja."""
+    akun, ops = body.get("akun") or [], str(body.get("operasional") or "")
+    if await db[cashbank.ACCOUNTS].find_one({"buku.tanggal": {"$exists": True}}):
+        raise HTTPException(409, "Pembukuan sudah dimulai. Ubah saldo lewat Buka buku baru")
+    dipilih = next((a for a in akun if a.get("id") == ops), None)
+    if not dipilih or dipilih.get("pribadi") or str(dipilih.get("saldo") if dipilih.get("saldo") is not None else "").strip() == "":
+        raise HTTPException(400, "Saldo rekening operasional belum diisi")
+    res = await kas_buka_buku(request, {"akun": akun, "tanggal": body.get("tanggal"), "password": body.get("password")})
+    isi = {"aktif": True, "akun_id": ops, "piutang_awal": int(re.sub(r"\D", "", str(body.get("piutang_awal") or "")) or 0)}
+    await db["app_settings"].update_one(buku_besar.SETTING, {"$set": {**buku_besar.SETTING, **isi}}, upsert=True)
+    await keu_link_baru({})
+    return {**res, "kas": await _kas_sinkron(True)}
+
+
 @api_router.post("/admin/kas/accounts/{account_id}/batal-buku", dependencies=[Depends(require_admin_pin)])
 async def kas_batal_buku(account_id: str, request: Request, body: dict = Body(...)):
     await _dana_pw_cek(body.get("password"), request)

@@ -117,3 +117,20 @@ def test_belum_buka_buku(env):
     c, db, sid = env
     B._TERAKHIR["t"] = -99
     assert c.get("/api/admin/kas/buku-besar").json()["mulai"] == ""
+
+
+def test_mulai_satu_langkah(env, monkeypatch):
+    c, db, sid = env
+    async def pw(p, r):
+        if p != "ok": raise server.HTTPException(403, "salah")
+    monkeypatch.setattr(server, "_dana_pw_cek", pw); monkeypatch.setattr(server, "today_wib", lambda: T)
+    bca, her = (run(K.create_account(db, n, "bank", 7))["id"] for n in ("BCA PT", "Hermansyah"))
+    isi = {"tanggal": "2027-01-01", "operasional": bca, "piutang_awal": "600.000.000", "akun": [{"id": bca, "saldo": "60.067.978"}, {"id": her, "saldo": "0", "pribadi": True}]}
+    assert c.post("/api/admin/kas/mulai", json={**isi, "password": "x"}).status_code == 403
+    assert c.post("/api/admin/kas/mulai", json={**isi, "operasional": her, "password": "ok"}).status_code == 400
+    assert run(db.app_settings.find_one(B.SETTING)) is None
+    assert c.post("/api/admin/kas/mulai", json={**isi, "password": "ok"}).json()["kas"]["aktif"] is True
+    assert c.post("/api/admin/kas/mulai", json={**isi, "password": "ok"}).status_code == 409
+    B._TERAKHIR["t"] = -99
+    r = c.get("/api/admin/kas/buku-besar").json(); cocok(c, r)
+    assert akhir(r, f"K:{bca}") == 60_067_978 and akhir(r, "1-200") == 600_000_000 and c.get("/api/admin/kas/keuangan").json()["token"]
