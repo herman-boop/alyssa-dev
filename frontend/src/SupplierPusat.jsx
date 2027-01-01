@@ -3,12 +3,13 @@
    dipakai di dalam tab. Tab yang tampil mengikuti peran (lihat TAB_PERAN), pembatasan sebenarnya tetap di server. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { ArrowLeft, ChevronRight, FileText, HandCoins, Plus, Search, Users, Wallet, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, FileText, HandCoins, Plus, Search, Users, Wallet, X } from "lucide-react";
 import SupplierPage from "./SupplierPage";
 import SupplierFinance from "./SupplierFinance";
 import MobileVendorPayment from "./MobileVendorPayment";
 import DokModal, { STATUS_BAYAR } from "./DokModal";
 import BiayaUnit from "./BiayaUnit";
+import { BelumDicek, KapanBayar, PesanLunas, useLunas } from "./LunasCepat";
 import Saran, { Sorot } from "./Saran";
 import { LaporanPembelian, STATUS_BELI } from "./Pembelian";
 import { TagihanMasuk } from "./TagihanMasuk";
@@ -77,7 +78,7 @@ export default function SupplierPusat({ role }) {
         {aktif ? <><button type="button" className="sp-balik" onClick={() => tutup(tab)} data-testid="sp-balik"><ArrowLeft {...ik} />{tab === "bayar" ? "Kembali ke daftar tagihan" : "Semua supplier"}</button>
           <SupplierPage key={`${tab}-${aktif.id}-${(aktif.units || []).map((u) => u.id).join()}`} awal={aktif} mode={tab} saran={saran} onUbah={segar} onTutup={() => tutup(tab)} /></>
           : tab === "data" ? <TabData {...{ headers, flash, muat, saran, semua, siap: !!daftar }} onBuka={(x) => bukaSupplier("data", x)} />
-            : tab === "bayar" ? <TabBayar beli={beli} segar={segar} onBuka={(x) => bukaSupplier("bayar", x)} />
+            : tab === "bayar" ? <TabBayar headers={headers} beli={beli} segar={segar} muat={muat} onBuka={(x) => bukaSupplier("bayar", x)} />
               : <TabRekap {...{ beli, pin, headers, flash, segar }} onBuka={(x, bayar) => bukaSupplier(bayar || !boleh.includes("data") ? "bayar" : "data", { id: x.supplier_id, nama: x.supplier_nama, units: x.units, bayar })} />}
       </div>
       {toast && <div className="sp-toast" role="status" data-testid="sp-toast">{toast}</div>}
@@ -115,26 +116,32 @@ function TabData({ headers, flash, muat, saran, semua, siap, onBuka }) {
 
 function Chip({ v, set, jml, testid }) { return <div className="sp-chip" role="group" aria-label="Filter status">{STATUS_BAYAR.map(([k, l]) => <button key={k} type="button" className={`${k}${v === k ? " on" : ""}`} aria-pressed={v === k} onClick={() => set(k)} data-testid={`${testid}-${k}`}>{l}{jml ? ` ${jml[k]}` : ""}</button>)}</div>; }
 
-function TabBayar({ beli, segar, onBuka }) {
+function TabBayar({ headers, beli, segar, muat, onBuka }) {
+  const L = useLunas(API, headers, muat), [tanda, setTanda] = useState({});
   const [sub, setSub] = useState("tagihan"), [q, setQ] = useState(""), [st, setSt] = useState("belum"), [n, setN] = useState(HAL);
   const isi = useMemo(() => (beli || []).filter((x) => x.total > 0 || x.units.length), [beli]), c = q.trim().toLowerCase();
   const cari = useMemo(() => isi.filter((x) => !c || [x.no_faktur, x.nama, x.supplier_nama, x.no_invoice_supplier, ...x.units.flatMap((u) => [u.nopol, u.no_rangka, u.vehicle_type])].join(" ").toLowerCase().includes(c)), [isi, c]);
   const tampil = cari.filter((x) => st === "semua" || (st === "lunas") === (x.status === "lunas")), J = jumlah(tampil);
+  const kunci = (x) => `${x.supplier_id}:${x.id}`, dipilih = isi.filter((x) => tanda[kunci(x)] && x.sisa > 0);
+  const lunas = async (xs, nama) => { if (await L.lunas({ items: xs.map((x) => ({ supplier_id: x.supplier_id, project_id: x.id })) }, nama)) setTanda({}); };
   const ganti = (k) => { if (sub !== "tagihan") segar(); setSub(k); };
   return (<>
     <div className="sp-sub" role="group" aria-label="Bagian pembayaran">{[["tagihan", "Tagihan"], ["catat", "Catat bayar"], ["riwayat", "Riwayat"]].map(([k, l]) => <button type="button" key={k} className={sub === k ? "on" : ""} aria-pressed={sub === k} onClick={() => ganti(k)} data-testid={`sp-sub-${k}`}>{l}</button>)}</div>
     {sub !== "tagihan" ? <div className="sp-lama"><MobileVendorPayment key={sub} embedded awal={sub === "riwayat" ? "history" : "home"} /></div> : <>
+      <PesanLunas L={L} /><BelumDicek L={L} /><KapanBayar L={L} />
       <Cari v={q} set={(v) => { setQ(v); setN(HAL); }} ph="Cari supplier, nomor, nopol" testid="sp-bayar-cari" />
       <Chip v={st} set={(k) => { setSt(k); setN(HAL); }} jml={{ semua: cari.length, belum: cari.filter((x) => x.status !== "lunas").length, lunas: cari.filter((x) => x.status === "lunas").length }} testid="sp-bayar" />
       {!beli ? <Muat /> : !tampil.length ? <Kosong judul={st === "belum" && !c ? "Semua tagihan sudah lunas" : "Tidak ada tagihan yang cocok"} isi={c ? "Coba kata lain atau ganti filter." : ""}>{(c || st !== "semua") && <button type="button" className="sp-u" onClick={() => { setQ(""); setSt("semua"); }}>Tampilkan semua tagihan</button>}</Kosong> : <>
         <p className="sp-jml">{tampil.length} nomor, sisa <b>{rp(J.sisa)}</b></p>
         {tampil.slice(0, n).map((x) => { const buka = (bayar) => onBuka({ id: x.supplier_id, nama: x.supplier_nama, units: x.units, bayar }); return (
           <article key={`${x.supplier_id}:${x.id}`} className="sp-kartu" data-testid="sp-tagihan">
+            {x.sisa > 0 && <label className="lc-c"><input type="checkbox" checked={!!tanda[kunci(x)]} onChange={(e) => setTanda({ ...tanda, [kunci(x)]: e.target.checked })} aria-label={`Pilih ${x.supplier_nama} ${x.no_faktur || x.nama}`} /></label>}
             <span className="k"><b><Sorot teks={x.supplier_nama} cari={q} /></b><small>{x.no_faktur || `Belum bernomor (${x.nama})`}</small><small>{tgl(x.tanggal)}, {x.units.length} unit{x.jatuh_tempo ? `, jatuh tempo ${tgl(x.jatuh_tempo)}` : ""}</small><St s={x.status} /></span>
             <span className="r"><small>{x.sisa > 0 ? "Sisa" : "Total"}</small><b className={x.sisa > 0 ? "m" : ""}>{rp(x.sisa > 0 ? x.sisa : x.total)}</b>{x.dibayar > 0 && x.sisa > 0 && <small>dibayar {rp(x.dibayar)}</small>}</span>
-            {x.sisa > 0 ? <button type="button" className="sp-u" onClick={() => buka(true)} data-testid="sp-tagihan-bayar"><Wallet {...ik} />Bayar</button> : <button type="button" onClick={() => buka(false)} data-testid="sp-tagihan-lihat">Lihat</button>}
+            {x.sisa > 0 ? <><button type="button" onClick={() => buka(true)} data-testid="sp-tagihan-bayar"><Wallet {...ik} />Bayar sebagian</button><button type="button" className="sp-u" disabled={L.sibuk} onClick={() => lunas([x], x.supplier_nama)} data-testid="sp-lunas"><Check {...ik} />{L.teks}</button></> : <button type="button" onClick={() => buka(false)} data-testid="sp-tagihan-lihat">Lihat</button>}
           </article>); })}
-        {tampil.length > n && <button type="button" className="sp-lagi" onClick={() => setN(n + HAL)}>Tampilkan {Math.min(HAL, tampil.length - n)} lagi</button>}</>}
+        {tampil.length > n && <button type="button" className="sp-lagi" onClick={() => setN(n + HAL)}>Tampilkan {Math.min(HAL, tampil.length - n)} lagi</button>}
+        {dipilih.length > 0 && <div className="lc-p" data-testid="lc-pilih"><button type="button" className="sp-balik" style={{ margin: 0 }} onClick={() => setTanda({})}>Batal</button><button type="button" className="sp-u" disabled={L.sibuk} onClick={() => lunas(dipilih, `${dipilih.length} tagihan`)} data-testid="lc-lunas-pilih"><Check {...ik} />Lunas {dipilih.length}, {rp(jumlah(dipilih).sisa)}</button></div>}</>}
     </>}
   </>);
 }
