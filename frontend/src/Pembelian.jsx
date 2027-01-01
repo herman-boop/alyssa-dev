@@ -57,6 +57,16 @@ function Layar({ judul, sub, onClose, children, bawah, testid }) {
 const kosong = (dari = {}) => ({ k: kunciBaru(), vehicle_type: dari.vehicle_type || "", nopol: "", no_rangka: "", asal_kota: dari.asal_kota || "", tujuan_kota: dari.tujuan_kota || "", total_harga: dari.total_harga || "", catatan: "" });
 const terisi = (r) => !!(r.nopol || r.no_rangka || r.catatan || r.vehicle_type || digit(r.total_harga));
 
+/* Nomor pengganti kalau supplier tidak punya invoice dan kesepakatannya hanya lewat WhatsApp. Sengaja DEAL, bukan SPK: tidak ada suratnya.
+   DEAL-<nama depan>-<4 akhir nopol/rangka unit pertama>; kalau sudah pernah dipakai supplier ini ditambah -2, -3, dst. */
+export function nomorDeal(nama, unit, terpakai = []) {
+  const kata = String(nama || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((x) => x && !/^(PT|CV|UD|PAK|BPK|BAPAK|BU|IBU|MAS|BANG)$/.test(x));
+  const ekor = String((unit && (unit.no_rangka || unit.nopol)) || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(-4);
+  const dasar = ["DEAL", (kata[0] || "SUPPLIER").slice(0, 20), ekor].filter(Boolean).join("-"), ada = new Set(terpakai.map((x) => String(x || "").trim().toUpperCase()));
+  let no = dasar; for (let i = 2; ada.has(no); i += 1) no = `${dasar}-${i}`;
+  return no;
+}
+
 export function PembelianBaru({ api, headers, supplier, saran, flash = () => {}, unitDariOrder, onClose, onTersimpan, onBayar }) {
   const [baris, setBaris] = useState(() => [kosong()]);
   const [h, setH] = useState({ tanggal: hariIni(), jatuh_tempo: "", no_invoice_supplier: "", ppn_enabled: false, pph23_enabled: false });
@@ -112,7 +122,8 @@ export function PembelianBaru({ api, headers, supplier, saran, flash = () => {},
       <div className="pb-kepala">
         <label className="l">Tanggal<input type="date" value={h.tanggal} onChange={(e) => setH({ ...h, tanggal: e.target.value })} data-testid="beli-tgl" /></label>
         <label className="l">Jatuh tempo (opsional)<input type="date" value={h.jatuh_tempo} onChange={(e) => setH({ ...h, jatuh_tempo: e.target.value })} /></label>
-        <label className="l">No. invoice supplier (opsional)<input value={h.no_invoice_supplier} maxLength={60} onChange={(e) => setH({ ...h, no_invoice_supplier: e.target.value })} data-testid="beli-inv" /></label>
+        <label className="l" style={{ gridColumn: "1 / -1" }}>No. invoice / deal (opsional)<input value={h.no_invoice_supplier} maxLength={60} onChange={(e) => setH({ ...h, no_invoice_supplier: e.target.value })} data-testid="beli-inv" /></label>
+        <button type="button" style={{ gridColumn: "1 / -1", minHeight: 44 }} onClick={() => { const u = baris.find((b) => b.no_rangka || b.nopol); if (!u) { setErr("Pilih unitnya dulu, lalu tekan Buat nomor deal."); return; } setErr(""); setH({ ...h, no_invoice_supplier: nomorDeal(supplier.nama, u, (supplier.jobs || []).map((j) => j.no_invoice_supplier)) }); }} data-testid="beli-deal">Tidak ada invoice? Buat nomor deal</button>
       </div>
       <div className="pb-cek"><label><input type="checkbox" checked={h.ppn_enabled} onChange={(e) => setH({ ...h, ppn_enabled: e.target.checked })} />PPN 1,1%</label><label><input type="checkbox" checked={h.pph23_enabled} onChange={(e) => setH({ ...h, pph23_enabled: e.target.checked })} />Potong PPh 23 (2%)</label></div>
       <div className="pb-kartu">
