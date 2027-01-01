@@ -279,6 +279,7 @@ async def _expenses_startup():
     try:
         await expenses_mod.ensure_indexes(db)
         await expenses_mod.seed_categories(db)
+        await expenses_mod.tambah_kategori_2027(db)
     except Exception as e:
         logger.warning(f"[startup] gagal init expenses: {e}")
 
@@ -5697,8 +5698,8 @@ async def kas_create_account(body: dict = Body(...)):
 
 
 @api_router.get("/admin/kas/accounts/{account_id}/txns", dependencies=[Depends(require_admin_pin)])
-async def kas_txns(account_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None, include_void: bool = False):
-    return await _cb_guard(cashbank.list_txns(db, account_id, date_from, date_to, include_void))
+async def kas_txns(account_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None, include_void: bool = False, arsip: bool = False):
+    return await _cb_guard(cashbank.list_txns(db, account_id, date_from, date_to, include_void, arsip))
 
 
 @api_router.post("/admin/kas/txns", dependencies=[Depends(require_admin_pin)])
@@ -5726,6 +5727,43 @@ async def kas_saldo_awal(account_id: str, request: Request, body: dict = Body(..
     """Koreksi saldo awal: wajib alasan + password ACC Dana (uang pembuka rekening tidak boleh diubah sembarangan)."""
     await _dana_pw_cek(body.get("password"), request)
     return await _cb_guard(cashbank.set_saldo_awal(db, account_id, body.get("saldo_awal"), body.get("alasan")))
+
+
+async def _hutang_supplier():
+    """Sisa hutang per supplier saat ini (termasuk pajak dan alokasi Rekon), sama dengan halaman Supplier."""
+    out = []
+    async for s in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0}):
+        sisa = sum(max(0, j.get("sisa") or 0) for j in _sup_view(s)[0])
+        if sisa > 0:
+            out.append({"id": s.get("id"), "nama": s.get("nama") or "-", "sisa": sisa})
+    return sorted(out, key=lambda x: -x["sisa"])
+
+
+@api_router.get("/admin/kas/posisi", dependencies=[Depends(require_admin_pin)])
+async def kas_posisi():
+    """Uang perusahaan dibanding hutang supplier yang belum lunas. Hanya baca."""
+    a, h = await cashbank.list_accounts(db), await _hutang_supplier()
+    hutang = sum(x["sisa"] for x in h)
+    pokok = sum(int(x.get("principal") or 0) for x in await investor_loan.list_loans(db, today_wib()) if x.get("status") not in ("lunas", "void", "batal"))
+    return {"kas": a["total_perusahaan"], "hutang_supplier": hutang, "jumlah_supplier": len(h), "pokok_investor": pokok, "bebas": a["total_perusahaan"] - hutang - pokok,
+            "awal": await db.buku_posisi.find_one({}, {"_id": 0}, sort=[("at", -1)])}
+
+
+@api_router.post("/admin/kas/buka-buku", dependencies=[Depends(require_admin_pin)])
+async def kas_buka_buku(request: Request, body: dict = Body(...)):
+    """Mulai buku baru: saldo nyata per rekening + foto hutang supplier saat itu. Wajib password ACC Dana. Tidak menghapus data apa pun."""
+    await _dana_pw_cek(body.get("password"), request)
+    res = await _cb_guard(cashbank.buka_buku(db, body.get("akun"), body.get("tanggal"), today_wib()))
+    h = await _hutang_supplier()
+    await db.buku_posisi.insert_one({"tanggal": res["tanggal"], "at": datetime.now(timezone.utc).isoformat(), "kas": (await cashbank.list_accounts(db))["total_perusahaan"],
+                                     "hutang_supplier": sum(x["sisa"] for x in h), "rincian_hutang": h})
+    return res
+
+
+@api_router.post("/admin/kas/accounts/{account_id}/batal-buku", dependencies=[Depends(require_admin_pin)])
+async def kas_batal_buku(account_id: str, request: Request, body: dict = Body(...)):
+    await _dana_pw_cek(body.get("password"), request)
+    return await _cb_guard(cashbank.batal_buku(db, account_id))
 
 
 @api_router.post("/admin/kas/txns/{txn_id}/void", dependencies=[Depends(require_admin_pin)])

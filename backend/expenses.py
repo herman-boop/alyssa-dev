@@ -87,6 +87,21 @@ async def seed_categories(db):
         logger.warning("[expenses] seed kategori gagal: %s", e)
 
 
+KATEGORI_2027 = ["Gaji Direksi", "Gaji & Honor Admin", "Biaya Kantor", "Jasa Profesional", "Biaya Bank & Pajak"]
+
+
+async def tambah_kategori_2027(db):
+    """Tambahkan lima akun biaya ringkas, sekali saja: kalau nanti dinonaktifkan atau diganti nama, tidak muncul lagi. Kategori lama tidak diubah."""
+    try:
+        if await db["app_settings"].find_one({"key": "kategori_biaya_2027"}):
+            return
+        for nama in KATEGORI_2027:
+            await add_category(db, nama)
+        await db["app_settings"].update_one({"key": "kategori_biaya_2027"}, {"$set": {"key": "kategori_biaya_2027", "value": True}}, upsert=True)
+    except Exception as e:  # pragma: no cover
+        logger.warning("[expenses] tambah kategori gagal: %s", e)
+
+
 # ── Kategori ────────────────────────────────────────────────────────────────
 async def list_categories(db, include_inactive=False):
     filt = {} if include_inactive else {"aktif": {"$ne": False}}
