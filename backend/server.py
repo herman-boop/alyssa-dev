@@ -6108,7 +6108,7 @@ async def keu_buka(token: str):
     """Tanpa login: hanya nama rekening dan pengajuan. Saldo, hutang, dan data lain tidak ikut."""
     await _keu_token(token)
     akun = [{"id": a["id"], "nama": a.get("nama")} async for a in db[cashbank.ACCOUNTS].find({"aktif": {"$ne": False}, "sistem": {"$in": ["", None]}})]
-    return {"jenis": keuangan_link.JENIS, "akun_biaya": keuangan_link.AKUN_BIAYA, "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
+    return {"jenis": keuangan_link.JENIS, "akun_biaya": keuangan_link.AKUN_BIAYA, "catatan": await keuangan_link.catatan_lama(db), "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
             "transfer": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["disetujui"])],
             "riwayat": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["menunggu", "ditolak", "ditransfer", "dibatalkan"], 12)]}
 
