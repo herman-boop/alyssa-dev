@@ -24,6 +24,16 @@ function Foto({ f, set, teks, testid }) {
 
 /* Yang bukan biaya: dijelaskan supaya tidak bingung kenapa tidak muncul di Laba Rugi. */
 const MASUK = { supplier: "Untuk bayar tagihan supplier. HPP-nya dari menu Supplier.", kasbon: "Dicatat sebagai kasbon, bukan biaya. Nanti dipotong gaji." };
+/* Catatan siap pilih per jenis (atau per akun); mengetik sendiri tetap boleh. */
+const CATATAN = {
+  kasbon: ["Belanja rumah", "Liburan keluarga", "Sekolah anak", "Listrik dan air rumah", "Cicilan rumah", "Cicilan kendaraan", "Cicilan online", "Kesehatan", "Bantu orang tua", "Keperluan lain"],
+  supplier: ["Uang muka", "Pelunasan", "Uang jalan driver", "Tiket kapal", "Towing / carrier", "BBM dan tol"],
+  gaji: ["Gaji minggu ini", "Gaji bulan ini", "Bonus", "THR"],
+  "Biaya Kantor": ["Internet dan pulsa", "ATK dan print", "Alat kantor", "Langganan aplikasi", "Servis alat"],
+  "Jasa Profesional": ["Konsultan pajak", "Notaris"],
+  "Biaya Bank & Pajak": ["Admin bank", "Bayar PPN", "Bayar PPh"],
+};
+const PERAN = { Direktur: "pemilik, yang menyetujui", Keuangan: "yang mentransfer" };
 const KOSONG = { jenis: "", kategori: "", kepada: "", nominal: "", keterangan: "", foto: null };
 
 export default function KeuanganLink() {
@@ -37,6 +47,7 @@ export default function KeuanganLink() {
   const jalan = async (nama, fn) => { setErr(""); setSibuk(nama); try { await fn(); } catch (e) { setErr(pesan(e)); } setSibuk(""); };
   const selesai = (b) => { setBeres(b); ke("beres"); muat(); };
   const akunBiaya = (d && d.akun_biaya && d.akun_biaya[f.jenis]) || [];
+  const catatan = CATATAN[f.kategori] || CATATAN[f.jenis] || [];
   const ajukan = () => {
     if (!f.jenis) { setErr("Pilih dulu untuk apa uangnya."); return; }
     if (akunBiaya.length && !f.kategori) { setErr(f.jenis === "gaji" ? "Pilih dulu gaji siapa." : "Pilih dulu masuk akun mana."); return; }
@@ -77,12 +88,13 @@ export default function KeuanganLink() {
         {d.riwayat.length > 0 && <><h2>Yang sudah dikirim</h2><div className="k" style={{ marginTop: 0 }}>{d.riwayat.map((x) => <div className="rw" key={x.id}><div><span className={`s-${STATUS[x.status][1]}`}>{STATUS[x.status][0]}</span><span className="m">{x.kepada}{x.alasan ? `. Alasan: ${x.alasan}` : ""}</span></div><b>{rp(x.nominal)}</b></div>)}</div></>}
       </>}
       {layar === "ajukan" && <>{Balik}
-        <h2>1. Untuk apa?</h2><div className="kl-pilih">{Object.entries(d.jenis).map(([k, l]) => <button type="button" key={k} className={f.jenis === k ? "on" : ""} aria-pressed={f.jenis === k} onClick={() => { setErr(""); setF({ ...f, jenis: k, kategori: "", kepada: k === f.jenis ? f.kepada : "" }); }} data-testid={`kl-jenis-${k}`}>{l}</button>)}</div>
-        {akunBiaya.length > 0 && <><h2>{f.jenis === "gaji" ? "Gaji siapa?" : "Masuk akun mana?"}</h2><div className="kl-pilih" data-testid="kl-akun-biaya">{akunBiaya.map(([k, l, orang]) => <button type="button" key={k} className={f.kategori === k ? "on" : ""} aria-pressed={f.kategori === k} onClick={() => { setErr(""); setF({ ...f, kategori: k, kepada: orang || (akunBiaya.some((a) => a[2] === f.kepada) ? "" : f.kepada) }); }} data-testid={`kl-kat-${k}`}>{l}</button>)}</div></>}
+        <h2>1. Untuk apa?</h2><div className="kl-pilih">{Object.entries(d.jenis).map(([k, l]) => <button type="button" key={k} className={f.jenis === k ? "on" : ""} aria-pressed={f.jenis === k} onClick={() => { setErr(""); setF({ ...f, jenis: k, kategori: "", keterangan: catatan.includes(f.keterangan) ? "" : f.keterangan, kepada: k === f.jenis ? f.kepada : "" }); }} data-testid={`kl-jenis-${k}`}>{l}</button>)}</div>
+        {akunBiaya.length > 0 && <><h2>{f.jenis === "gaji" ? "Gaji siapa?" : "Masuk akun mana?"}</h2><div className="kl-pilih" data-testid="kl-akun-biaya">{akunBiaya.map(([k, l, orang]) => <button type="button" key={k} className={f.kategori === k ? "on" : ""} aria-pressed={f.kategori === k} onClick={() => { setErr(""); setF({ ...f, kategori: k, keterangan: catatan.includes(f.keterangan) ? "" : f.keterangan, kepada: orang || (akunBiaya.some((a) => a[2] === f.kepada) ? "" : f.kepada) }); }} data-testid={`kl-kat-${k}`}>{l}</button>)}</div></>}
         {f.jenis && (f.kategori || !akunBiaya.length) && <p className="bc" data-testid="kl-masuk">{MASUK[f.jenis] || `Tercatat di Laba Rugi dan Buku Besar: ${f.kategori}`}</p>}
-        <h2>{f.jenis === "kasbon" ? "2. Siapa yang ambil?" : "2. Dibayar ke siapa?"}</h2>{f.jenis === "kasbon" ? <div className="kl-pilih">{d.orang.map((o) => <button type="button" key={o} className={f.kepada === o ? "on" : ""} aria-pressed={f.kepada === o} onClick={() => setF({ ...f, kepada: o })} data-testid={`kl-orang-${o}`}>{o}</button>)}</div> : <input aria-label="Nama penerima" value={f.kepada} maxLength={100} placeholder="Nama orang atau toko" onChange={(e) => setF({ ...f, kepada: e.target.value })} data-testid="kl-kepada" />}
+        <h2>{f.jenis === "kasbon" ? "2. Siapa yang ambil?" : "2. Dibayar ke siapa?"}</h2>{f.jenis === "kasbon" ? <div className="kl-pilih">{d.orang.map((o) => <button type="button" key={o} className={f.kepada === o ? "on" : ""} aria-pressed={f.kepada === o} onClick={() => setF({ ...f, kepada: o })} data-testid={`kl-orang-${o}`}>{o}{PERAN[o] ? ` (${PERAN[o]})` : ""}</button>)}</div> : <input aria-label="Nama penerima" value={f.kepada} maxLength={100} placeholder="Nama orang atau toko" onChange={(e) => setF({ ...f, kepada: e.target.value })} data-testid="kl-kepada" />}
         <h2>3. Berapa?</h2><input aria-label="Nominal" className="kl-uang" inputMode="numeric" value={ribu(f.nominal)} placeholder="350.000" onChange={(e) => setF({ ...f, nominal: digit(e.target.value) })} data-testid="kl-nominal" />{digit(f.nominal) && <p className="bc">{bacaHarga(f.nominal)}</p>}
-        <h2>4. Catatan dan foto (boleh kosong)</h2><input aria-label="Catatan" value={f.keterangan} maxLength={200} placeholder="Contoh: no. rekening, nopol mobil" onChange={(e) => setF({ ...f, keterangan: e.target.value })} data-testid="kl-ket" /><Foto f={f.foto} set={(v) => setF({ ...f, foto: v })} teks="Foto nota atau tagihan" testid="kl-foto" />
+        <h2>4. Untuk keperluan apa?</h2>{catatan.length > 0 && <div className="kl-cat" role="group" aria-label="Pilihan catatan" data-testid="kl-catatan">{catatan.map((c) => <button type="button" key={c} className={f.keterangan === c ? "on" : ""} aria-pressed={f.keterangan === c} onClick={() => setF({ ...f, keterangan: f.keterangan === c ? "" : c })}>{c}</button>)}</div>}
+        <input aria-label="Catatan" value={f.keterangan} maxLength={200} placeholder="Atau tulis sendiri (boleh kosong)" onChange={(e) => setF({ ...f, keterangan: e.target.value })} data-testid="kl-ket" /><Foto f={f.foto} set={(v) => setF({ ...f, foto: v })} teks="Foto nota atau tagihan" testid="kl-foto" />
         {Salah}<button type="button" className="u" style={{ marginTop: 18 }} disabled={!!sibuk} onClick={ajukan} data-testid="kl-kirim"><Send {...ik} />{sibuk ? "Mengirim…" : "KIRIM"}</button></>}
       {layar === "saldo" && <>{Balik}
         <h2>1. Rekening mana?</h2><div className="kl-pilih">{d.akun.map((a) => <button type="button" key={a.id} className={s.akun_id === a.id ? "on" : ""} aria-pressed={s.akun_id === a.id} onClick={() => setS({ ...s, akun_id: a.id })} data-testid={`kl-akun-${a.id}`}>{a.nama}{d.sudah_lapor.includes(a.id) ? " (sudah)" : ""}</button>)}</div>
