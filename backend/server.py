@@ -55,6 +55,7 @@ import hashlib
 import riwayat_clear  # clear/arsip Riwayat Pembayaran Supplier — aditif, tanpa delete
 import pembelian  # pembelian supplier per nomor (1 simpan = 1 nomor FP)
 import tagihan_supplier  # tagihan yang diisi supplier sendiri lewat link pribadi
+import biaya_unit  # biaya tambahan per unit (uang makan driver, dll.), ditarik dari PO
 import saran_supplier  # saran ketik (input cepat) halaman Supplier
 import keuangan_link  # pengajuan bayar + lapor saldo lewat link, disetujui Direktur
 import buku_besar  # buku besar otomatis + kas otomatis
@@ -5907,6 +5908,67 @@ async def sop_simpan(request: Request, body: dict = Body(...), x_admin_pin: Opti
     isi = {k: int(re.sub(r"\D", "", str(body.get(k) or "")) or 0) for k in _SOP_ISIAN}
     await db["app_settings"].update_one(_SOP, {"$set": {**_SOP, **isi}}, upsert=True)
     return await _sop()
+
+
+async def _biaya_unit_daftar(order_id=None):
+    f = {"order_id": order_id} if order_id else {}
+    orders = [o async for o in db.orders.find(f, {"_id": 0, "order_id": 1, "trip_id": 1, "status": 1, "created_at": 1, "units": 1, "vehicle_type": 1, "tipe_model": 1, "nopol": 1, "no_rangka": 1,
+                                                  "asal_kota": 1, "tujuan_kota": 1, "customer_nama": 1, "customer_id": 1, "entity_id": 1, "nama_driver": 1})]
+    trips = [t async for t in db.trips.find(f, {"_id": 0, "order_id": 1, "trip_id": 1, "nama_driver": 1})]
+    sup = [x async for x in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0})]
+    alok = {x["id"]: _supplier_rekon_overview(x)["alloc_by_job"] for x in sup if x.get("rekon_payments")}
+    return biaya_unit.daftar_unit(orders, trips, sup, lambda x, j: _supplier_job_totals(j, extra_paid=alok.get(x["id"], {}).get(j.get("id"), 0)))
+
+
+@api_router.get("/admin/kas/biaya-unit", dependencies=[Depends(require_admin_pin)])
+async def biaya_unit_daftar(order_id: str = ""):
+    return {"unit": await _biaya_unit_daftar(order_id or None)}
+
+
+@api_router.post("/admin/kas/biaya-unit", dependencies=[Depends(require_admin_pin)])
+@_jobs_retry(0)
+async def biaya_unit_simpan(key: str = Form(...), order_id: str = Form(...), unit_id: str = Form(...), cara: str = Form("tambahan"), kepada: str = Form(""), nominal: str = Form(""),
+                            catatan: str = Form(""), job_id: str = Form(""), tanggal: str = Form(""), bukti: Optional[UploadFile] = File(None)):
+    """Uangnya sudah ditransfer. cara=tambahan: HPP baru atas nama penerima, langsung lunas. cara=jatah: pembayaran di tagihan supplier unit itu."""
+    u = next((x for x in await _biaya_unit_daftar(order_id) if x["unit_id"] == unit_id), None)
+    if not u:
+        raise HTTPException(404, "Unit tidak ditemukan di PO")
+    try:
+        pid = biaya_unit.id_dari(key)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    lama = await db.supplier_profiles.find_one({"jobs.payments.id": pid}, {"_id": 0, "id": 1, "nama": 1})
+    if lama:
+        return {"ok": True, "supplier_id": lama["id"], "supplier": lama["nama"], "sudah_ada": True}
+    n, ket, kepada = int(re.sub(r"\D", "", nominal) or 0), re.sub(r"\s+", " ", catatan).strip()[:200], re.sub(r"\s+", " ", kepada).strip()[:100]
+    if not 1000 <= n <= 1_000_000_000:
+        raise HTTPException(400, "Nominal belum benar. Tulis lengkap, contoh 300.000")
+    if not kepada:
+        raise HTTPException(400, "Nama penerima belum diisi")
+    if cara not in ("tambahan", "jatah"):
+        raise HTTPException(400, "Pilih uangnya dari siapa")
+    tgl = tanggal if re.match(r"^\d{4}-\d{2}-\d{2}$", tanggal or "") and tanggal <= today_wib() else today_wib()
+    tag = next((x for x in u["tagihan"] if x["job_id"] == job_id), None) if cara == "jatah" else None
+    if cara == "jatah":
+        if not tag:
+            raise HTTPException(400, "Unit ini tidak punya sisa tagihan supplier")
+        if n > tag["sisa"]:
+            raise HTTPException(400, f"Lebih besar dari sisa tagihan {tag['nama']}: Rp {tag['sisa']:,}".replace(",", "."))
+        sup = await db.supplier_profiles.find_one({"id": tag["supplier_id"]}, {"_id": 0})
+        ket = f"Ditransfer langsung ke {kepada}" + (f", {ket}" if ket else "")
+    else:
+        sup = await _find_or_create_supplier(kepada)
+    url, warn = _save_upload_soft(sup["id"], "biaya-unit", bukti, ALLOWED_IMG | ALLOWED_DOC) if bukti is not None and bukti.filename else (None, None)
+    byr, jobs, isi = biaya_unit.bayar(pid, n, tgl, ket, url), list(sup.get("jobs") or []), {}
+    if tag:
+        next(j for j in jobs if j.get("id") == job_id).setdefault("payments", []).append(byr)
+    else:
+        proj, projects = _get_or_create_active_project(sup)
+        jobs.append({**biaya_unit.job("j" + pid, u, n, tgl, ket or biaya_unit.KATEGORI, proj), "payments": [byr]})
+        isi["projects"] = projects
+    await _jobs_commit(sup["id"], sup.get("jobs_ver"), {"jobs": jobs, **isi})
+    await _kas_sinkron(True)
+    return {"ok": True, "supplier_id": sup["id"], "supplier": sup["nama"], "foto_gagal": bool(warn)}
 
 
 @api_router.get("/keuangan-link/{token}")

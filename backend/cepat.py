@@ -3,6 +3,7 @@ import re
 from datetime import date, timedelta
 
 import belum_tagih
+import biaya_unit
 from customer_name import name_key
 from unit_dobel import unit_baris
 
@@ -116,6 +117,8 @@ def belum_beres(orders, invoices, suppliers, hari_ini, hari=90):
     ada_hpp = set()
     for s in suppliers:
         for j in s.get("jobs") or []:
+            if j.get("kategori") == biaya_unit.KATEGORI:
+                continue                     # uang makan saja belum berarti ongkos unitnya sudah diisi
             ada_hpp |= {x for x in (j.get("order_id"), _n(j.get("nopol")), _n(j.get("no_rangka"))) if x}
 
     def ringkas(o):

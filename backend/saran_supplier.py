@@ -2,6 +2,8 @@
 disimpan langsung ikut jadi saran dan nilai yang dihapus ikut hilang. Urutan: paling sering dipakai, lalu terbaru."""
 import re
 
+import biaya_unit
+
 MAKS = 1500
 
 
@@ -35,7 +37,7 @@ def susun(suppliers, kontak=()):
             t = str(j.get("tanggal") or "")[:10]
             akhir = max(akhir, t)
             u, a, b, c = (_k(j.get(f)) for f in ("vehicle_type", "asal_kota", "tujuan_kota", "catatan"))
-            if u:
+            if u and j.get("kategori") != biaya_unit.KATEGORI:          # uang makan dll. bukan harga deal
                 _tambah(unit, u.upper(), u, t)
                 harga = j.get("harga_deal") if j.get("harga_deal") is not None else j.get("total_harga")
                 _tambah(item, (s.get("id"), u.upper(), a.upper(), b.upper()), u, t, sid=s.get("id"), asal=a, tujuan=b, harga=int(harga or 0))
