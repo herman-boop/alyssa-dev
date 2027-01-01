@@ -58,6 +58,7 @@ import tagihan_supplier  # tagihan yang diisi supplier sendiri lewat link pribad
 import saran_supplier  # saran ketik (input cepat) halaman Supplier
 import keuangan_link  # pengajuan bayar + lapor saldo lewat link, disetujui Direktur
 import buku_besar  # buku besar otomatis + kas otomatis
+import cepat  # isian dokumen otomatis + daftar Belum beres + pendapatan dari invoice
 import pricelist_jual  # daftar harga jual dari invoice (baca saja)
 import riwayat_hapus  # hapus PERMANEN pembayaran lunas lama (+ unit lunasnya), berpagar & berjejak
 import rekon_felis_client  # adapter PULL dari Felis (stub sampai kontrak final)
@@ -4065,6 +4066,32 @@ class KilatBody(BaseModel):
 
 class KilatBatalBody(BaseModel):
     kunci: str
+
+
+@api_router.get("/admin/belum-beres", dependencies=[Depends(require_admin_pin)])
+async def belum_beres(hari: int = 90):
+    """Antrean kerja: belum diinvoice, belum dibayar, HPP belum diisi. Hanya baca."""
+    inv = [x async for x in db.doc_history.find({"jenis": "invoice"}, {"_id": 0, "jenis": 1, **buku_besar.INVOICE})]
+    od = [x async for x in db.orders.find({"status": {"$ne": "CANCELLED"}}, {"_id": 0, "order_id": 1, "trip_id": 1, "status": 1, "created_at": 1, "customer_nama": 1, "asal_kota": 1, "tujuan_kota": 1,
+                                                                             "nopol": 1, "no_rangka": 1, "vehicle_type": 1, "units": 1})]
+    sup = [x async for x in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0, "jobs.order_id": 1, "jobs.nopol": 1, "jobs.no_rangka": 1})]
+    return cepat.belum_beres(od, inv, sup, today_wib(), max(7, min(730, hari)))
+
+
+@api_router.get("/admin/orders/{order_id}/saran-invoice", dependencies=[Depends(require_admin_pin)])
+async def saran_invoice(order_id: str):
+    """Harga dan setelan pajak terakhir pelanggan ini untuk rute yang sama. Hanya saran; tetap bisa diubah sebelum disimpan."""
+    o = await db.orders.find_one({"order_id": order_id}, {"_id": 0})
+    if not o:
+        raise HTTPException(404, "Pesanan tidak ditemukan")
+    inv = [x async for x in db.doc_history.find({"jenis": "invoice"}, {"_id": 0, **buku_besar.INVOICE})]
+    pnw = [x async for x in db.doc_history.find({"jenis": "penawaran"}, {"_id": 0, "customer": 1, "no_dokumen": 1, "created_at": 1, "units": 1}).sort("created_at", -1).limit(400)]
+    k = cepat.name_key(o.get("customer_nama") or "")
+    riwayat = []
+    async for p in db.pelanggan_profiles.find({}, {"_id": 0, "nama_pt": 1, "harga_history": 1}):
+        if k and cepat.name_key(p.get("nama_pt") or "") == k:
+            riwayat += p.get("harga_history") or []
+    return cepat.saran_invoice(o, inv, pnw, riwayat)
 
 
 @api_router.get("/admin/orders/kilat-saran", dependencies=[Depends(require_admin_pin)])
@@ -11632,6 +11659,16 @@ async def _laba_rugi(date_from=None, date_to=None, entity_id=None):
         if not pnl.in_period(om.get("created_at"), date_from, date_to):
             continue
         bucket(e)["pendapatan"] += inv
+
+    # Pendapatan — invoice sejak buka buku yang nilainya belum diisi manual di trip (buku_besar memakai fungsi yang sama).
+    mulai = buku_besar.tanggal_mulai([a async for a in db[cashbank.ACCOUNTS].find({}, {"_id": 0})])
+    if mulai:
+        inv = [x async for x in db.doc_history.find({"jenis": "invoice"}, {"_id": 0, **buku_besar.INVOICE})]
+        od = [x async for x in db.orders.find({}, {"_id": 0, "order_id": 1, "nopol": 1, "no_rangka": 1, "units": 1})]
+        tr = [x async for x in db.trips.find({}, {"_id": 0, "order_id": 1, "finance": 1})]
+        for x in cepat.pendapatan(inv, od, tr, mulai):
+            if pnl.entity_match(x["entitas"], want, valid) and pnl.in_period(x["tgl"], date_from, date_to):
+                bucket(x["entitas"])["pendapatan"] += x["dpp"]
 
     # HPP — supplier jobs (DPP), tanggal job + entitas job.
     async for sup in db.supplier_profiles.find(_SUP_AKTIF, {"_id": 0, "jobs": 1}):

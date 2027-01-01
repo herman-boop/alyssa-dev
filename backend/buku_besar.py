@@ -15,6 +15,7 @@ import time
 from datetime import date, timedelta
 
 import cashbank
+import cepat
 import expenses
 import investor_loan
 import project_biaya
@@ -27,12 +28,15 @@ KELOMPOK = [("kas", "Kas & Bank"), ("harta", "Harta"), ("hutang", "Hutang"), ("m
 AKUN = {
     "1-200": ("harta", "Piutang Pelanggan"), "1-310": ("harta", "Kasbon Direktur"), "1-320": ("harta", "Kasbon Keuangan"), "1-400": ("harta", "PPN Masukan"),
     "2-100": ("hutang", "Hutang Supplier"), "2-200": ("hutang", "Pinjaman Investor"), "2-300": ("hutang", "Hutang PPh 23"), "2-400": ("hutang", "Hutang Biaya Project"),
+    "1-410": ("harta", "PPh 23 Dipotong Pelanggan"), "2-310": ("hutang", "PPN Keluaran"), "2-500": ("hutang", "Titipan Premi Asuransi"),
     "3-100": ("modal", "Modal & Saldo Awal"), "3-200": ("modal", "Setoran Modal Investor"), "3-300": ("modal", "Pengambilan Pemilik"),
     "4-100": ("pendapatan", "Pendapatan Kapal Laut"), "4-200": ("pendapatan", "Pendapatan Self Drive"), "4-800": ("pendapatan", "Pendapatan Project"), "4-900": ("pendapatan", "Pendapatan Belum Ditentukan"),
     "5-100": ("hpp", "HPP Kapal Laut"), "5-200": ("hpp", "HPP Self Drive"), "5-300": ("hpp", "HPP Insentif Driver"), "5-800": ("hpp", "HPP Project"), "5-900": ("hpp", "HPP Belum Ditentukan"),
     "7-100": ("investor", "Beban Investor"),
     "9-100": ("cek", "Penampung Pembayaran"), "9-200": ("cek", "Kas Belum Dikategorikan"), "9-300": ("cek", "Uang Muka Supplier"), "9-400": ("cek", "Kompensasi Unit"),
 }
+INVOICE = {"id": 1, "no_dokumen": 1, "customer": 1, "payments": 1, "order_ids": 1, "lines": 1, "created_at": 1,
+           **{f"meta.{k}": 1 for k in ("entity_id", "withTax", "taxInclusive", "withPph23", "insRate", "tanggalInvoice", "jatuhTempo", "asal_kota", "tujuan_kota", "ttdNama", "ttdJabatan")}}   # tanpa gambar stempel
 _KUNCI, _TERAKHIR = asyncio.Lock(), {"t": 0.0}
 
 
@@ -162,7 +166,7 @@ async def muat(db):
     d["trips"] = await _semua(db, "trips", None, {"trip_id": 1, "order_id": 1, "finance": 1, "legs": 1, "nopol": 1})
     d["supplier"] = await _semua(db, "supplier_profiles", {"status": {"$ne": "archived"}}, {"id": 1, "nama": 1, "jobs": 1, "rekon_payments": 1})
     d["biaya"] = await _semua(db, expenses.EXPENSES, {"status": "active"})
-    d["invoice"] = await _semua(db, "doc_history", {"jenis": "invoice", "payments.0": {"$exists": True}}, {"id": 1, "no_dokumen": 1, "customer": 1, "payments": 1, "order_ids": 1, "meta": 1})
+    d["invoice"] = await _semua(db, "doc_history", {"jenis": "invoice"}, INVOICE)
     d["loans"] = await _semua(db, investor_loan.LOANS)
     d["insentif"] = await _semua(db, "driver_incentives", {"status": "dibayar"})
     d["project"] = await _semua(db, project_biaya.COLL, {"voided": {"$ne": True}, "status": {"$in": list(project_biaya.STATUS_LABA_RUGI)}})
@@ -248,6 +252,13 @@ def jurnal(d, totals):
         o, n = order.get(t.get("order_id")) or {}, int((t.get("finance") or {}).get("invoice_total") or 0)
         if n > 0 and o.get("entity_id") != CV:
             catat(o.get("created_at"), f"{o.get('customer_nama') or 'Pelanggan'}, {t.get('nopol') or t.get('trip_id')}", ("1-200", n), (_PENDAPATAN[per_trip.get(t.get("trip_id")) or per_order.get(t.get("order_id")) or ""], -n))
+    for x in cepat.pendapatan(d["invoice"], d["orders"], d["trips"], tanggal_mulai(d["akun"])):
+        if x["entitas"] != CV:
+            i, per = x["invoice"], {}
+            for o, n in x["per_order"].items():
+                k = _PENDAPATAN[per_order.get(o) or ""]
+                per[k] = per.get(k, 0) + n
+            catat(x["tgl"], f"{i.get('no_dokumen') or 'Invoice'}, {i.get('customer') or ''}", ("1-200", x["total"]), ("1-410", x["pph"]), *[(k, -n) for k, n in per.items()], ("2-310", -x["ppn"]), ("2-500", -x["premi"]))
     bayar = []
     for s in d["supplier"]:
         bayar += bayar_supplier(s)
