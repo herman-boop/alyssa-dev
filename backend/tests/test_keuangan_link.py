@@ -118,3 +118,24 @@ def test_gaji_potong_kasbon_sampai_jurnal(keu, monkeypatch):
     h = bayar(gaji="2500000", potong="2500000").json()                                       # habis dipotong: selesai tanpa transfer
     assert h["status"] == "ditransfer" and saldo() == 97_500_000 and ring()["Direktur"]["kasbon"] == 0 and biaya() == [("Gaji Direksi", 2_500_000)]
     assert putus(h["id"], "batalkan", alasan="salah").status_code == 200 and ring()["Direktur"]["kasbon"] == 2_500_000
+
+
+def test_angsuran_rutin_sekali_sebulan(keu, monkeypatch):
+    c, db, tok, akun, ajukan, putus, kirim, saldo, biaya = keu
+    hari = ["2027-02-10"]; monkeypatch.setattr(server, "today_wib", lambda: hari[0])
+    u = f"/api/keuangan-link/{tok}/rutin"; isi = {"nama": "Angsuran Agya (ACC)", "nominal": "2.750.000", "tgl": "31", "kepada": "Direktur"}
+    for salah in ({"nama": ""}, {"nominal": "5"}, {"tgl": "32"}, {"kepada": "Lain"}):
+        assert c.post(u, json={**isi, **salah}).status_code == 400
+    r = c.post(u, json=isi).json()["id"]
+    assert c.post(u, json={**isi, "nama": "angsuran agya (acc)"}).status_code == 400
+    lihat = lambda: c.get(f"/api/keuangan-link/{tok}").json()["rutin"]
+    assert (lihat()[0]["tempo"], lihat()[0]["sisa_hari"], lihat()[0]["status"]) == ("2027-02-28", 18, None)
+    p = c.post(f"{u}/{r}/ajukan").json()["pengajuan"]
+    assert (p["jenis"], p["kepada"], p["nominal"], p["keterangan"]) == ("kasbon", "Direktur", 2_750_000, "Angsuran Agya (ACC)") and lihat()[0]["status"] == "menunggu"
+    assert c.post(f"{u}/{r}/ajukan").status_code == 400
+    putus(p["id"], "tolak"); assert lihat()[0]["status"] is None
+    q = c.post(f"{u}/{r}/ajukan").json()["pengajuan"]["id"]; putus(q, "setujui"); kirim(q)
+    assert q != p["id"] and saldo() == 97_250_000 and biaya() == [] and lihat()[0]["status"] == "ditransfer"
+    hari[0] = "2027-03-01"; assert lihat()[0]["status"] is None and lihat()[0]["tempo"] == "2027-03-31"
+    assert c.post(u, json={**isi, "id": r, "nominal": "2800000"}).status_code == 200 and lihat()[0]["nominal"] == 2_800_000
+    assert c.delete(f"{u}/{r}").status_code == 200 and lihat() == [] and c.post(f"{u}/{r}/ajukan").status_code == 404 and c.post("/api/keuangan-link/salah/rutin", json=isi).status_code == 404

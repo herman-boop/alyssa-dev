@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 import cashbank
 import expenses
 
-PENGAJUAN, SALDO = "keu_pengajuan", "keu_saldo"
+PENGAJUAN, SALDO, RUTIN = "keu_pengajuan", "keu_saldo", "keu_rutin"
 JENIS = {"supplier": "Supplier / driver / kapal", "kantor": "Biaya kantor", "gaji": "Gaji", "kasbon": "Kasbon / keperluan pribadi"}
 KATEGORI = {"kantor": "Biaya Kantor", "gaji": "Gaji & Honor Admin"}      # bawaan; Direktur bisa menggantinya saat menyetujui
 # Akun biaya yang bisa dipilih di link -> (akun di Laba Rugi dan Buku Besar, tulisan tombol, nama penerima bawaan)
@@ -172,6 +172,66 @@ async def kasbon(db):
     async for x in db[PENGAJUAN].find({"potong": {"$gt": 0}, "status": {"$in": ["disetujui", "ditransfer"]}}, {"_id": 0, "orang": 1, "potong": 1}):
         out[x["orang"]] = out.get(x["orang"], 0) - x["potong"]
     return out
+
+
+# ── Angsuran rutin (KPR, mobil, motor, online): diisi sekali, tiap bulan satu tekan menjadi pengajuan kasbon ──
+async def simpan_rutin(db, nama, nominal, tgl, kepada, rid=None):
+    nama, kepada, nominal = _s(nama, 60), _s(kepada, 20) or "Direktur", _angka(nominal)
+    if len(nama) < 3:
+        raise ValueError("Nama angsuran belum diisi")
+    if kepada not in ORANG:
+        raise ValueError("Pilih atas nama siapa")
+    if nominal < 1000:
+        raise ValueError("Nominal terlalu kecil. Tulis lengkap, contoh 2.500.000")
+    t = _angka(tgl, "Tanggal jatuh tempo")
+    if not 1 <= t <= 31:
+        raise ValueError("Tanggal jatuh tempo harus 1 sampai 31")
+    isi = {"nama": nama, "nominal": nominal, "tgl": t, "kepada": kepada}
+    if rid:
+        if not (await db[RUTIN].update_one({"id": rid, "aktif": True}, {"$set": isi})).matched_count:
+            raise KeyError("Angsuran tidak ditemukan")
+        return {"id": rid, **isi}
+    async for x in db[RUTIN].find({"aktif": True}, {"_id": 0}):
+        if x["nama"].lower() == nama.lower():
+            raise ValueError(f"{nama} sudah ada. Ubah yang itu saja")
+    if await db[RUTIN].count_documents({"aktif": True}) >= 30:
+        raise ValueError("Angsuran rutin sudah terlalu banyak")
+    x = {"id": uuid.uuid4().hex[:10], **isi, "aktif": True, "created_at": _now()}
+    await db[RUTIN].insert_one(dict(x))
+    return x
+
+
+async def hapus_rutin(db, rid):
+    """Hanya hilang dari daftar tombol; pengajuan yang sudah dibuat tidak berubah."""
+    if not (await db[RUTIN].update_one({"id": rid, "aktif": True}, {"$set": {"aktif": False}})).matched_count:
+        raise KeyError("Angsuran tidak ditemukan")
+    return {"ok": True}
+
+
+async def daftar_rutin(db, hari_ini):
+    """Dengan status bulan ini. Jatuh tempo 31 di bulan pendek jatuh di hari terakhirnya."""
+    y, m = int(hari_ini[:4]), int(hari_ini[5:7])
+    akhir = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
+    ada = {x["rutin_id"]: x["status"] async for x in db[PENGAJUAN].find({"rutin_bulan": hari_ini[:7], "status": {"$in": ["menunggu", "disetujui", "ditransfer"]}}, {"_id": 0, "rutin_id": 1, "status": 1})}
+    out = []
+    async for x in db[RUTIN].find({"aktif": True}, {"_id": 0}):
+        tempo = f"{hari_ini[:7]}-{min(x['tgl'], akhir):02d}"
+        out.append({**{k: x[k] for k in ("id", "nama", "nominal", "tgl", "kepada")}, "tempo": tempo, "sisa_hari": (date.fromisoformat(tempo) - date.fromisoformat(hari_ini)).days, "status": ada.get(x["id"])})
+    return sorted(out, key=lambda x: (x["status"] is not None, x["tempo"], x["nama"]))
+
+
+async def ajukan_rutin(db, rid, hari_ini):
+    """Satu angsuran satu kali per bulan. Kalau yang lama ditolak atau dibatalkan, boleh diajukan lagi."""
+    x = await db[RUTIN].find_one({"id": rid, "aktif": True}, {"_id": 0})
+    if not x:
+        raise KeyError("Angsuran tidak ditemukan")
+    bulan = hari_ini[:7]
+    lama = [p async for p in db[PENGAJUAN].find({"rutin_id": rid, "rutin_bulan": bulan}, {"_id": 0, "status": 1})]
+    if any(p["status"] in ("menunggu", "disetujui", "ditransfer") for p in lama):
+        raise ValueError(f"{x['nama']} bulan ini sudah diajukan")
+    p = await ajukan(db, f"rutin:{rid}:{bulan}:{len(lama)}", "kasbon", x["kepada"], x["nominal"], x["nama"], None, hari_ini)
+    await db[PENGAJUAN].update_one({"id": p["id"]}, {"$set": {"rutin_id": rid, "rutin_bulan": bulan}})
+    return p
 
 
 # ── Gaji mingguan: gaji penuh menjadi biaya, kasbon dipotong, yang ditransfer hanya selisihnya ──
