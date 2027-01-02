@@ -432,7 +432,6 @@ export default function BASTKPage() {
         </header>
         <div className="bd-garis" />
         <h1 className="bd-judul">BERITA ACARA SERAH TERIMA KENDARAAN</h1>
-        <div className="bd-sub">VEHICLE HANDOVER REPORT</div>
 
         <div className="bd-unit">
           <div className="bd-nopol">{dok.nopol}</div>
@@ -519,7 +518,7 @@ export default function BASTKPage() {
           <div><h2>SYARAT DAN KETENTUAN</h2><ol>{SYARAT.map((t) => <li key={t}>{t}</li>)}</ol></div>
           <div className="bd-kotak bd-qr" data-testid="bk-qr-panel">
             <QRCodeSVG value={dok.url} size={168} level="M" includeMargin={false} bgColor="#FFFFFF" fgColor="#111a28" />
-            <div><span className="bd-lbl">VERIFIKASI DAN PELACAKAN</span>Pindai untuk memeriksa keaslian <b data-testid="bk-qr-bastk-no">{dok.no}</b> dan memantau perjalanan kendaraan.</div>
+            <div><span className="bd-lbl">VERIFIKASI DAN PELACAKAN</span>Pindai untuk cek keaslian <b data-testid="bk-qr-bastk-no">{dok.no}</b> dan posisi kendaraan.</div>
           </div>
         </section>
 
