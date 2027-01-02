@@ -6018,32 +6018,48 @@ async def _lunas_invoice(ids, tgl):
 @api_router.post("/admin/kas/lunas", dependencies=[Depends(require_admin_pin)])
 @_jobs_retry(0)
 async def lunas_cepat(body: dict = Body(...)):
-    """body: {items: [{supplier_id, project_id}], kapan: hari_ini | dulu}. Melunasi sisa tiap nomor. Yang sudah lunas dilewati, jadi aman tertekan dua kali."""
+    """body: {items: [{supplier_id, project_id}], kapan: hari_ini | dulu | tanggal, tanggal, nominal (hanya 1 nomor; kosong = semua sisanya)}. Melunasi sisa tiap nomor. Yang sudah lunas dilewati, jadi aman tertekan dua kali."""
     kapan, pilih = body.get("kapan"), {}
-    if kapan not in ("hari_ini", "dulu"):
+    if kapan not in ("hari_ini", "dulu", "tanggal"):
         raise HTTPException(400, "Pilih dulu kapan dibayarnya")
+    nominal = int(re.sub(r"\D", "", str(body.get("nominal") or "")) or 0)
     for x in (body.get("items") or [])[:200]:
         pilih.setdefault(str((x or {}).get("supplier_id") or ""), set()).add(str((x or {}).get("project_id") or ""))
     mulai = await _lunas_mulai()
     tgl = today_wib() if kapan == "hari_ini" else (datetime.strptime(mulai, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+    if kapan == "tanggal":
+        tgl = str(body.get("tanggal") or "")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", tgl) or tgl > today_wib():
+            raise HTTPException(400, "Tanggal tidak valid atau di masa depan")
+    lewat = tgl < mulai                 # dibayar sebelum buka buku: saldo bank sekarang tidak berubah
     if body.get("invoice"):
         return await _lunas_invoice([str(x) for x in body["invoice"][:200]], tgl)
+    if nominal and sum(len(p) for p in pilih.values()) != 1:
+        raise HTTPException(400, "Nominal sendiri hanya untuk 1 tagihan")
     siap, baru = [], 0
     for sid, pids in pilih.items():
         doc = await db.supplier_profiles.find_one({"id": sid}, {"_id": 0})
         if not doc:
             raise HTTPException(404, "Supplier tidak ditemukan")
         sisa = {(g["id"], u["id"]): u["sisa"] for g in pembelian.daftar(doc, _sup_view(doc)[0]) if g["id"] in pids for u in g["units"] if u["sisa"] > 0}
+        if nominal > sum(sisa.values()) > 0:
+            raise HTTPException(400, f"Lebih besar dari sisa tagihan: Rp {sum(sisa.values()):,}".replace(",", "."))
+        kurang = nominal
         jobs, batch, hasil = doc.get("jobs") or [], {}, []
         for j in jobs:
             g = next((g for g, u in sisa if u == j.get("id")), None)
             if g is None:
                 continue
-            if kapan == "dulu" and str(j.get("tanggal") or "") >= mulai:
+            if lewat and str(j.get("tanggal") or "") >= mulai:
                 baru += 1
                 continue
             b, n = batch.setdefault(g, _gen_supplier_id()), sisa[(g, j["id"])]
-            j.setdefault("payments", []).append({"id": _gen_supplier_id(), "amount": n, "catatan": "Lunas satu tombol", "bukti_url": None, "tanggal": tgl, "tipe": "transfer", "metode": "Transfer",
+            if nominal:
+                n = min(n, kurang)
+                kurang -= n
+                if n <= 0:
+                    continue
+            j.setdefault("payments", []).append({"id": _gen_supplier_id(), "amount": n, "catatan": str(body.get("catatan") or "").strip()[:200] or "Lunas satu tombol", "bukti_url": None, "tanggal": tgl, "tipe": "transfer", "metode": "Transfer",
                                                  "source": "lunas-cepat", "batch_id": b, "perlu_cek": True})
             hasil.append({"supplier_id": sid, "batch_id": b, "amount": n})
         if hasil:
@@ -6053,7 +6069,7 @@ async def lunas_cepat(body: dict = Body(...)):
         raise HTTPException(400, "Pembeliannya tahun ini, jadi pilih Hari ini" if baru else "Sudah lunas semua")
     total = sum(h["amount"] for h in semua)
     st = await db["app_settings"].find_one(buku_besar.SETTING) or {}
-    if kapan == "hari_ini" and st.get("aktif"):
+    if not lewat and st.get("aktif"):
         await _kas_sinkron(True)
         a = next((x for x in (await cashbank.list_accounts(db))["items"] if x["id"] == st.get("akun_id")), None)
         if a and total > a["saldo"]:
@@ -6062,6 +6078,32 @@ async def lunas_cepat(body: dict = Body(...)):
         await _jobs_commit(sid, ver, {"jobs": jobs})
     await _kas_sinkron(True)
     return {"ok": True, "total": total, "tanggal": tgl, "batch": [dict(t) for t in {(("supplier_id", h["supplier_id"]), ("batch_id", h["batch_id"])) for h in semua}], "dilewati": baru}
+
+
+@api_router.get("/admin/kas/bayar-supplier/{supplier_id}", dependencies=[Depends(require_admin_pin)])
+async def riwayat_bayar_nomor(supplier_id: str, project_id: str = ""):
+    """Pembayaran satu nomor pembelian, per transfer. Yang dari Rekon hanya bisa diubah di Rekon (hapus = false)."""
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Supplier tidak ditemukan")
+    g = next((x for x in pembelian.daftar(doc, _sup_view(doc)[0]) if x["id"] == project_id), None)
+    if not g:
+        raise HTTPException(404, "Pembelian tidak ditemukan")
+    ids, out = {u["id"] for u in g["units"]}, {}
+    for j in doc.get("jobs") or []:
+        for p in j.get("payments") or []:
+            k = p.get("batch_id") or p.get("id")
+            x = out.setdefault(k, {"id": k, "tanggal": p.get("tanggal") or "", "jumlah": 0, "nomor_lain": False, "catatan": p.get("catatan") or "", "bukti_url": p.get("bukti_url"), "perlu_cek": bool(p.get("perlu_cek")), "hapus": True, "ini": False})
+            if j.get("id") in ids:
+                x["jumlah"] += int(p.get("amount") or 0)
+                x["ini"] = True
+            else:
+                x["nomor_lain"] = True
+    for p in doc.get("rekon_payments") or []:
+        n = sum(int(a.get("amount") or 0) for a in p.get("allocations") or [] if a.get("job_id") in ids)
+        if n > 0 and p.get("status") != "reversed":
+            out[p.get("id")] = {"id": p.get("id"), "tanggal": p.get("tanggal") or "", "jumlah": n, "nomor_lain": False, "catatan": "Dari Rekon bank", "bukti_url": None, "perlu_cek": False, "hapus": False, "ini": True}
+    return {**g, "bayar": sorted([{k: v for k, v in x.items() if k != "ini"} for x in out.values() if x["ini"]], key=lambda x: x["tanggal"], reverse=True)}
 
 
 @api_router.post("/admin/kas/lunas/{supplier_id}/{batch_id}/{aksi}", dependencies=[Depends(require_admin_pin)])
@@ -9852,6 +9894,71 @@ async def simpan_pembelian(supplier_id: str, body: Dict[str, Any] = Body(...)):
     await _jobs_commit(supplier_id, doc.get("jobs_ver"), {"jobs": list(doc.get("jobs") or []) + baru, "projects": projects + [proj]})
     return {"ok": True, "sudah_ada": False, "project_id": proj["id"], "no_faktur": no, "job_ids": [j["id"] for j in baru],
             "jumlah_unit": len(baru), "total": sum(_supplier_job_totals(j)["net_transfer"] for j in baru)}
+
+
+@api_router.get("/admin/suppliers/{supplier_id}/pembelian/{project_id}", dependencies=[Depends(require_admin_pin)])
+async def isi_pembelian(supplier_id: str, project_id: str):
+    """Isi 1 nomor untuk diedit. harga = harga deal (tanpa biaya tambahan dan pajak), dibayar = yang sudah dibayar untuk unit itu."""
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0}) or {}
+    p = next((x for x in doc.get("projects") or [] if x.get("id") == project_id), None)
+    js = [j for j in _sup_view(doc)[0] if j.get("project_id") == project_id] if p else []
+    if not js:
+        raise HTTPException(404, "Pembelian tidak ditemukan")
+    return {"no_faktur": p.get("no_faktur") or p.get("nama") or "", "tanggal": p.get("tanggal") or "", "jatuh_tempo": p.get("jatuh_tempo") or "", "no_invoice_supplier": next((j.get("no_invoice_supplier") for j in js if j.get("no_invoice_supplier")), ""),
+            "units": [{**{k: j.get(k) or "" for k in ("id", "tanggal", *pembelian.ISIAN)}, "harga": int(j.get("harga_deal") or 0), "dibayar": int(j.get("total_terbayar") or 0), "tambahan": int(j.get("tambahan_total") or 0)} for j in js]}
+
+
+@api_router.patch("/admin/suppliers/{supplier_id}/pembelian/{project_id}", dependencies=[Depends(require_admin_pin)])
+@_jobs_retry()
+async def edit_pembelian(supplier_id: str, project_id: str, request: Request, body: Dict[str, Any] = Body(...)):
+    """Betulkan isi 1 nomor pembelian. Pembayaran tidak disentuh; harga tidak boleh di bawah yang sudah dibayar. Isi lama disimpan di log audit."""
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0}) or {}
+    projects, jobs = list(doc.get("projects") or []), list(doc.get("jobs") or [])
+    p = next((x for x in projects if x.get("id") == project_id), None)
+    if not p:
+        raise HTTPException(404, "Pembelian tidak ditemukan")
+    paid = {j.get("id"): int(j.get("total_terbayar") or 0) for j in _sup_view(doc)[0]}
+    baru, lama = {str(u.get("id")): u for u in body.get("units") or [] if isinstance(u, dict)}, []
+    for j in jobs:
+        if j.get("project_id") != project_id:
+            continue
+        sblm, u = dict(j), baru.get(j.get("id"))
+        if "no_invoice_supplier" in body:
+            j["no_invoice_supplier"] = re.sub(r"\s+", " ", str(body["no_invoice_supplier"] or "")).strip()[:60]
+        if p.get("jenis") == pembelian.JENIS and pembelian.tanggal(body.get("tanggal")):
+            j["tanggal"] = body["tanggal"]
+        if u is not None:
+            b, err = pembelian.bersihkan([{**u, "total_harga": u.get("harga")}])
+            if err:
+                raise HTTPException(400, err[0].replace("Baris 1: ", "").capitalize())
+            j.update(b[0])
+            if _supplier_job_totals(j)["net_transfer"] < paid.get(j.get("id"), 0):
+                raise HTTPException(400, f"Harga {j.get('nopol') or j.get('no_rangka') or j.get('vehicle_type')} lebih kecil dari yang sudah dibayar. Hapus pembayarannya dulu")
+        if j != sblm:
+            lama.append({"sebelum": sblm, "sesudah": dict(j)})
+    for k in ("tanggal", "jatuh_tempo"):
+        if k in body and (pembelian.tanggal(body[k]) or k == "jatuh_tempo"):
+            p[k] = pembelian.tanggal(body[k]) or None
+    await _jobs_commit(supplier_id, doc.get("jobs_ver"), {"jobs": jobs, "projects": projects})
+    if lama:
+        await supplier_audit.write(db, "job.edit", await _audit_actor(request), supplier_id=supplier_id, reason=f"Edit {p.get('no_faktur') or p.get('nama')}", before=[x["sebelum"] for x in lama], after=[x["sesudah"] for x in lama])
+    return {"ok": True, "diubah": len(lama)}
+
+
+@api_router.delete("/admin/suppliers/{supplier_id}/pembelian/{project_id}", dependencies=[Depends(require_admin_pin)])
+@_jobs_retry()
+async def hapus_pembelian(supplier_id: str, project_id: str, request: Request):
+    """Hapus 1 nomor beserta unitnya. Ditolak kalau sudah ada pembayaran, supaya uang keluar tidak kehilangan tagihannya."""
+    doc = await db.supplier_profiles.find_one({"id": supplier_id}, {"_id": 0}) or {}
+    p = next((x for x in doc.get("projects") or [] if x.get("id") == project_id), None)
+    if not p:
+        raise HTTPException(404, "Pembelian sudah dihapus")
+    js = [j for j in _sup_view(doc)[0] if j.get("project_id") == project_id]
+    if any(j.get("payments") or (j.get("total_terbayar") or 0) > 0 for j in js):
+        raise HTTPException(400, "Sudah ada pembayarannya. Buka Bayar, hapus pembayarannya dulu, baru hapus tagihan ini")
+    await supplier_audit.write(db, "pembelian.delete", await _audit_actor(request), supplier_id=supplier_id, reason=f"Hapus {p.get('no_faktur') or p.get('nama')}", before={"projek": p, "jobs": js})
+    await _jobs_commit(supplier_id, doc.get("jobs_ver"), {"jobs": [j for j in doc.get("jobs") or [] if j.get("project_id") != project_id], "projects": [x for x in doc.get("projects") or [] if x.get("id") != project_id]})
+    return {"ok": True, "unit": len(js)}
 
 
 # ── Link tagihan supplier: supplier mengisi sendiri, admin menekan Terima -> jadi 1 nomor pembelian ──

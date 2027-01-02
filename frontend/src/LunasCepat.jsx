@@ -18,7 +18,7 @@ export function useLunas(api, headers, onUbah) {
   const putus = (xs, aksi, body = {}) => jalan(async () => { for (const x of xs) await axios.post(`${api}/admin/kas/lunas/${encodeURIComponent(x.supplier_id)}/${x.batch_id}/${aksi}`, body, { headers }); setMsg({ t: aksi === "batal" ? "Dibatalkan, tagihannya kembali" : "Sudah cocok" }); });
   const foto = (x, f) => jalan(async () => { const fd = new FormData(); fd.append("bukti", f); await axios.post(x.masuk ? `${api}/admin/doc-history/${x.supplier_id.slice(8)}/payments/${x.batch_id}/bukti` : `${api}/admin/suppliers/${x.supplier_id}/payments/${x.batch_id}/bukti`, fd, { headers }); setMsg({ t: "Bukti tersimpan" }); });
   const th = d.mulai.endsWith("-01-01") ? d.mulai.slice(0, 4) : d.mulai.split("-").reverse().join("/"), teksDulu = `sebelum ${th || "buka buku"}`;
-  return { d, kapan, teksDulu, teks: `Lunas ${kapan === "dulu" ? teksDulu : "hari ini"}`, setKapan: (k) => { setKapan(k); setMsg(null); }, sibuk, msg, lunas, putus, foto };
+  return { d, kapan, teksDulu, pesan: setMsg, segar: muat, teks: `Lunas ${kapan === "dulu" ? teksDulu : "hari ini"}`, setKapan: (k) => { setKapan(k); setMsg(null); }, sibuk, msg, lunas, putus, foto };
 }
 
 export function KapanBayar({ L, masuk }) {

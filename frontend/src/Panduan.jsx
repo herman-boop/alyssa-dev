@@ -30,7 +30,8 @@ const PANDUAN = {
   supplier: ["Isi HPP dan bayar supplier", [
     ["Buka Supplier, ketik nama, pilih saran", ["*[hair]", "HAIR CAB BANJARMASIN"]],
     ["Tekan Pembelian Baru, pilih unit. Rute dan harga terisi dari yang terakhir", ["*(+ Pembelian Baru)", "*[Hilux]", "[Jakarta] [Makassar] [Rp 4.000.000]", "*(Simpan pembelian)"]],
-    ["Mau bayar: tab Pembayaran, pilih kapan dibayar, tekan Lunas", ["(Data) *(Pembayaran) (Rekap)", "*(Hari ini) (Sebelum 2027)", "HAIR CAB, sisa Rp 4.000.000 *(Lunas)"]],
+    ["Mau bayar: tab Invoice, tekan Bayar di tagihannya", ["*(Invoice) (Supplier) (Rekap)", "HAIR CAB, Rp 4.000.000", "*(Bayar) (Cetak) (Edit) (Hapus)"]],
+    ["Cek nominal, pilih kapan dibayar, tekan Bayar", ["[Rp 4.000.000]", "*(Hari ini) (Sebelum 2027)", "*(Bayar Rp 4.000.000)"]],
     ["Nanti waktu rekon: buka Belum dicek, cocokkan dengan mutasi bank, tekan Cocok", ["*(Belum dicek)", "HAIR CAB, Rp 4.000.000", "(Bukti) (Batal) *(Cocok)"]],
   ]],
   kas: ["Uang keluar dan kasbon", [
