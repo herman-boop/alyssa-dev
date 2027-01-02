@@ -452,6 +452,40 @@ function pulihkanWarnaDalam(out, pra, mW, w, h) {
   for (let i = 0; i < N; i++) if (lebar[i] > 0.001 && mW[i] > 0.02) { const o = i * 4; out[o] = pra[o]; out[o + 1] = pra[o + 1]; out[o + 2] = pra[o + 2]; }
 }
 
+/* Kepekatan tinta 0..1 yang menyesuaikan diri per daerah. t = terang piksel dibanding kertas (1 = kertas).
+   Ambang tetap membuat huruf kecil / abu-abu yang buram putus-putus, karena tintanya tidak pernah cukup gelap. Di sini tiap petak diukur
+   seberapa gelap tinta terkuatnya, lalu rentangnya disesuaikan: tulisan tipis ikut jadi pekat, tulisan tebal tetap seperti biasa.
+   Batas bawah mengikuti derau kertas foto itu sendiri, jadi bintik kertas tidak ikut menguat. */
+export function pekatTinta(t, w, h) {
+  const N = w * h, lg = Math.max(1, Math.floor(N / 80000)), d = [];
+  for (let i = lg; i < N - 2; i += lg) if (t[i] > 0.9 && t[i + 2] > 0.9) d.push(Math.abs(t[i] - t[i + 2]));
+  d.sort((a, b) => a - b);
+  const derau = d.length ? d[Math.floor(d.length * 0.6)] : 0.01, mulai = Math.min(0.075, Math.max(0.035, derau * 2.6));
+  const p = Math.max(8, Math.round(Math.min(w, h) / 90)), gw = Math.ceil(w / p), gh = Math.ceil(h / p), G = gw * gh, hist = new Uint16Array(101);
+  let m = new Float32Array(G);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    hist.fill(0); let n = 0; const x1 = Math.min(w, (gx + 1) * p), y1 = Math.min(h, (gy + 1) * p);
+    for (let y = gy * p; y < y1; y++) for (let x = gx * p; x < x1; x++) { hist[Math.min(100, Math.max(0, Math.round((1 - t[y * w + x]) * 100)))]++; n++; }
+    let k = 100, c = 0; for (; k > 0; k--) { c += hist[k]; if (c >= Math.max(3, n * 0.02)) break; }
+    m[gy * gw + gx] = k / 100;
+  }
+  const lebar = new Float32Array(G);                                         // tetangga terkuat, supaya satu kata memakai rentang yang sama
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let q = 0; for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx >= 0 && xx < gw) q = Math.max(q, m[y * gw + xx]); } lebar[y * gw + x] = q; }
+  m = blurKotak(lebar, gw, gh, 1);
+  const o = new Float32Array(N);
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(gh - 1, Math.max(0, (y + 0.5) / p - 0.5)), y0 = fy | 0, y1 = Math.min(gh - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, ink = 1 - t[i]; if (ink <= mulai) continue;
+      const fx = Math.min(gw - 1, Math.max(0, (x + 0.5) / p - 0.5)), x0 = fx | 0, x1 = Math.min(gw - 1, x0 + 1), tx = fx - x0;
+      const kuat = (m[y0 * gw + x0] * (1 - tx) + m[y0 * gw + x1] * tx) * (1 - ty) + (m[y1 * gw + x0] * (1 - tx) + m[y1 * gw + x1] * tx) * ty;
+      const awal = Math.max(mulai, kuat * 0.2);                               // titik tengah kira-kira separuh tinta terkuat: lubang huruf tebal tidak menutup
+      o[i] = Math.min(1, Math.max(0, ink - awal) / Math.min(0.46, Math.max(0.12, kuat * 0.58)));
+    }
+  }
+  return o;
+}
+
 /* Mode WARNA ("putih bersih ala WPS + stempel utuh"):
    1) Pisahkan piksel BERWARNA jenuh (HSV S > ~0,40: stempel biru/merah, logo berwarna) jadi mask lembut.
    2) Pada kertas + tinta hitam: normalisasi pencahayaan. Latar kertas diperkirakan dengan blur besar yang MENGABAIKAN piksel berwarna
@@ -509,12 +543,13 @@ export function bersihkan(img, { tepi = true, lembut: halus = false } = {}) {   
     return new ImageData(out, w, h);
   }
   // levels + kurva-S pada rasio terhadap latar: kertas (rasio ~1) -> 255, teks (rasio kecil) -> 0
-  const abu = new Float32Array(N), norm = new Float32Array(N);
+  const abu = new Float32Array(N), norm = new Float32Array(N), rasio = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const t = L[i] / bg[i], u = Math.min(1, Math.max(0, (t - 0.52) / (0.90 - 0.52)));
-    abu[i] = 255 * u * u * (3 - 2 * u);
-    norm[i] = Math.min(255, t * 252);
+    rasio[i] = L[i] / bg[i];
+    norm[i] = Math.min(255, rasio[i] * 252);
   }
+  const pekat = pekatTinta(rasio, w, h);
+  for (let i = 0; i < N; i++) { const u = 1 - pekat[i]; abu[i] = 255 * u * u * (3 - 2 * u); }
   const lembut = blurKotak(blurKotak(abu, w, h, 1), w, h, 1);
   const out = new Uint8ClampedArray(N * 4);
   for (let i = 0; i < N; i++) {
