@@ -6183,7 +6183,16 @@ async def keu_admin():
     saldo = [x async for x in db[keuangan_link.SALDO].find({}, {"_id": 0}).sort("at", -1).limit(7)]
     return {"token": ((await db.keu_link.find_one({})) or {}).get("token"), "jenis": keuangan_link.JENIS, "kategori": keuangan_link.KATEGORI, "akun_biaya": [k for v in keuangan_link.AKUN_BIAYA.values() for k, _, _ in v],
             "menunggu": await keuangan_link.daftar(db, ["menunggu"], 50), "disetujui": await keuangan_link.daftar(db, ["disetujui"], 50),
-            "selesai": await keuangan_link.daftar(db, ["ditransfer"], 15), "saldo": saldo, "kasbon": await keuangan_link.kasbon(db)}
+            "selesai": await keuangan_link.daftar(db, ["ditransfer"], 15), "saldo": saldo, "kasbon": await keuangan_link.kasbon(db), "gaji": await keuangan_link.gaji_ringkas(db, await _sop(), today_wib())}
+
+
+@api_router.post("/admin/kas/gaji", dependencies=[Depends(require_admin_pin)])
+async def gaji_bayar(request: Request, body: dict = Body(...)):
+    """Setujui gaji minggu ini (password ACC Dana). Gaji yang diisi disimpan jadi bawaan minggu berikutnya."""
+    await _dana_pw_cek(body.get("password"), request)
+    x = await _cb_guard(keuangan_link.bayar_gaji(db, body.get("orang"), body.get("gaji"), body.get("potong"), body.get("akun_id"), today_wib()))
+    await db["app_settings"].update_one(_SOP, {"$set": {**_SOP, keuangan_link.GAJI[x["orang"]][0]: x["gaji"]}}, upsert=True)
+    return x
 
 
 @api_router.post("/admin/kas/keuangan/link", dependencies=[Depends(require_admin_pin)])
