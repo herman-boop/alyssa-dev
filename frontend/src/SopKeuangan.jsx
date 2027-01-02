@@ -18,7 +18,7 @@ export const ARAH = [
   ["Bayar supplier, driver, kapal", "Supplier", "supplier", "Tab Invoice, tekan Bayar"],
   ["Ada pembelian atau HPP baru", "Supplier", "supplier", "Buka suppliernya, tekan Pembelian Baru"],
   ["Beli alat kantor, internet, pulsa", "Link Keuangan", "kas-bank", "Minta bayar, pilih Biaya kantor. Otomatis masuk Biaya"],
-  ["Bayar gaji", "Link Keuangan", "kas-bank", "Minta bayar, pilih Gaji"],
+  ["Bayar gaji", "Kas & Bank", "kas-bank", "Tekan Gaji dan kasbon, lalu Setujui"],
   ["Ambil uang untuk rumah atau pribadi", "Link Keuangan", "kas-bank", "Minta bayar, pilih Kasbon"],
   ["Bayar imbal investor, pindah BRI ke BCA", "Dana & Mutasi", "dana", "Bayar imbal, atau buat pengajuan pindah dana"],
   ["Lihat untung rugi dan semua akun", "Buku Besar", "buku-besar", "Cukup dilihat, terisi sendiri"],

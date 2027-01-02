@@ -34,6 +34,12 @@ const PANDUAN = {
     ["Cek nominal, pilih kapan dibayar, tekan Bayar", ["[Rp 4.000.000]", "*(Hari ini) (Sebelum 2027)", "*(Bayar Rp 4.000.000)"]],
     ["Nanti waktu rekon: buka Belum dicek, cocokkan dengan mutasi bank, tekan Cocok", ["*(Belum dicek)", "HAIR CAB, Rp 4.000.000", "(Bukti) (Batal) *(Cocok)"]],
   ]],
+  gaji: ["Gaji dan potong kasbon", [
+    ["Tiap Jumat buka Kas & Bank, tekan Gaji dan kasbon", ["*(Gaji dan kasbon)"]],
+    ["Isi password. Gaji cukup diisi sekali, minggu depan sudah terisi", ["*[Password ACC Dana]", "[Gaji Rp 3.000.000]", "[Potong kasbon Rp 625.000]"]],
+    ["Tekan Setujui", ["*(Setujui, transfer Rp 2.375.000)"]],
+    ["Keuangan mentransfer dari link, lalu tekan Sudah saya transfer", ["Silakan ditransfer Rp 2.375.000", "*(Sudah saya transfer)"]],
+  ], "Yang tercatat sebagai biaya adalah gaji penuh. Potongannya mengurangi kasbon."],
   kas: ["Uang keluar dan kasbon", [
     ["Buka Link Keuangan, tekan Minta bayar", ["*(Minta bayar)", "(Lapor saldo)"]],
     ["Pilih untuk apa, isi nominal, KIRIM", ["(Supplier) (Biaya kantor) (Gaji) *(Kasbon)", "*[Rp 2.000.000]", "*(KIRIM)"]],
@@ -41,7 +47,7 @@ const PANDUAN = {
     ["Transfer, lalu tekan Sudah saya transfer", ["(Foto bukti transfer)", "*(Sudah saya transfer)"]],
   ]],
 };
-export const PANDUAN_TAB = { beranda: ["invoice", "bayar", "po"], pesanan: ["invoice", "dokumen", "po", "bayar"], histori: ["bayar", "invoice"], supplier: ["supplier"], "kas-bank": ["kas", "bayar"], "rekap-invoice": ["invoice", "bayar"] };
+export const PANDUAN_TAB = { beranda: ["invoice", "bayar", "po"], pesanan: ["invoice", "dokumen", "po", "bayar"], histori: ["bayar", "invoice"], supplier: ["supplier"], "kas-bank": ["kas", "gaji", "bayar"], "rekap-invoice": ["invoice", "bayar"] };
 
 function Sketsa({ baris }) {
   let no = 0;

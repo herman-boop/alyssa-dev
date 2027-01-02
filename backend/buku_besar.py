@@ -167,6 +167,7 @@ async def muat(db):
     d["supplier"] = await _semua(db, "supplier_profiles", {"status": {"$ne": "archived"}}, {"id": 1, "nama": 1, "jobs": 1, "rekon_payments": 1})
     d["biaya"] = await _semua(db, expenses.EXPENSES, {"status": "active"})
     d["invoice"] = await _semua(db, "doc_history", {"jenis": "invoice"}, INVOICE)
+    d["gaji"] = await _semua(db, "keu_pengajuan", {"potong": {"$gt": 0}, "status": "ditransfer"})
     d["loans"] = await _semua(db, investor_loan.LOANS)
     d["insentif"] = await _semua(db, "driver_incentives", {"status": "dibayar"})
     d["project"] = await _semua(db, project_biaya.COLL, {"voided": {"$ne": True}, "status": {"$in": list(project_biaya.STATUS_LABA_RUGI)}})
@@ -274,6 +275,8 @@ def jurnal(d, totals):
         if e.get("entity_id") != CV:
             n = int(e.get("nominal") or 0)
             catat(e.get("tanggal"), f"{e.get('kategori')}: {e.get('deskripsi') or '-'}", ("7-100" if e.get("kategori") == investor_loan.KATEGORI_BIAYA else f"6:{e.get('kategori') or 'Lainnya'}", n), ("9-100", -n))
+    for g in d.get("gaji") or []:                      # gaji penuh sudah jadi biaya; bagian yang dipotong melunasi kasbon, bukan uang keluar
+        catat(g.get("tgl_transfer") or g.get("tanggal"), f"Potong kasbon {g['orang']} dari gaji", ("9-100", g["potong"]), ("1-310" if g["orang"] == "Direktur" else "1-320", -g["potong"]))
     trip_order = {t.get("trip_id"): t.get("order_id") for t in d["trips"]}
     for i in d["insentif"]:
         if (order.get(trip_order.get(i.get("trip_id"))) or {}).get("entity_id") != CV:

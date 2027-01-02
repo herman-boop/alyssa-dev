@@ -93,3 +93,28 @@ def test_catatan_lama_diingat_per_akun(keu):
     isi("catatan-9999", "Internet rumah kantor", "kantor", "Biaya Kantor", "Toko")
     r = c.get(f"/api/keuangan-link/{tok}").json()["catatan"]
     assert r == {"kasbon": ["paylater ISTRI", "Kado"], "Biaya Kantor": ["Internet rumah kantor"]}
+
+
+def test_gaji_potong_kasbon_sampai_jurnal(keu, monkeypatch):
+    c, db, tok, akun, ajukan, putus, kirim, saldo, biaya = keu
+    monkeypatch.setattr(server, "today_wib", lambda: "2027-01-08")
+    run(K.buka_buku(db, [{"id": akun, "saldo": "100000000"}], "2027-01-01", "2027-01-08"))
+    i = ajukan("kasbon", "Direktur", "2500000").json()["pengajuan"]["id"]; putus(i, "setujui"); kirim(i)
+    bayar = lambda **k: c.post("/api/admin/kas/gaji", json={"password": "ok", "akun_id": akun, "orang": "Direktur", "gaji": "3.000.000", "potong": "625.000", **k})
+    ring = lambda: {x["orang"]: x for x in c.get("/api/admin/kas/keuangan").json()["gaji"]["orang"]}
+    assert bayar(password="x").status_code == 403
+    for salah in ({"potong": "2600000"}, {"gaji": "500000", "potong": "600000"}, {"orang": "Lain"}, {"gaji": ""}):
+        assert bayar(**salah).status_code == 400
+    g = bayar().json()
+    assert (g["nominal"], g["status"], g["keterangan"]) == (2_375_000, "disetujui", "4 Jan 10 Jan") and saldo() == 97_500_000
+    assert bayar().status_code == 400 and ring()["Direktur"]["kasbon"] == 1_875_000          # satu kali per minggu; potongan langsung dipesan
+    kirim(g["id"]); kirim(g["id"])
+    assert saldo() == 95_125_000 and biaya() == [("Gaji Direksi", 3_000_000)]
+    r = ring()
+    assert r["Direktur"]["gaji"] == 3_000_000 and r["Direktur"]["saran_potong"] == 468_750 and r["Direktur"]["bulan"] == {"gaji": 3_000_000, "kasbon": 2_500_000, "potong": 625_000} and r["Keuangan"]["minggu_ini"] is None
+    bb = c.get("/api/admin/kas/buku-besar").json(); a = {x["nama"]: x["akhir"] for x in bb["akun"]}
+    assert bb["seimbang"] and a["Kasbon Direktur"] == 1_875_000 and a["Gaji Direksi"] == 3_000_000 and "Penampung Pembayaran" not in {n for n, v in a.items() if v}
+    assert putus(g["id"], "batalkan", alasan="salah").status_code == 200 and saldo() == 97_500_000 and ring()["Direktur"]["kasbon"] == 2_500_000 and biaya() == []
+    h = bayar(gaji="2500000", potong="2500000").json()                                       # habis dipotong: selesai tanpa transfer
+    assert h["status"] == "ditransfer" and saldo() == 97_500_000 and ring()["Direktur"]["kasbon"] == 0 and biaya() == [("Gaji Direksi", 2_500_000)]
+    assert putus(h["id"], "batalkan", alasan="salah").status_code == 200 and ring()["Direktur"]["kasbon"] == 2_500_000

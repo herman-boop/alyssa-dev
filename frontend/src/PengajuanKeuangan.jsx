@@ -1,6 +1,7 @@
 /* Kas & Bank: pengajuan dan laporan saldo dari Link Keuangan. Direktur menyetujui (password ACC Dana), keuangan mentransfer, kas tercatat otomatis. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
+import GajiKasbon from "./GajiKasbon";
 import { Check, Copy, Link2, RefreshCw, Send, X } from "lucide-react";
 
 const ik = { size: 16, strokeWidth: 2, "aria-hidden": true };
@@ -26,6 +27,13 @@ export default function PengajuanKeuangan({ api, headers, akun, onUbah, media })
     catch (e) { const t = e?.response?.data?.detail; flash(typeof t === "string" ? t : "Gagal. Coba lagi."); if (e?.response?.status === 403) setPw(""); }
     await muat(); setSibuk("");
   };
+  const bayarGaji = async (isi) => {
+    if (!pw) { flash("Isi password ACC Dana dulu"); return; }
+    setSibuk("gaji");
+    try { const r = (await axios.post(`${api}/admin/kas/gaji`, { ...isi, password: pw }, { headers })).data; flash(r.nominal > 0 ? `Gaji ${r.orang} disetujui. Sekarang muncul di link keuangan untuk ditransfer.` : `Kasbon ${r.orang} dipotong, tidak ada yang ditransfer.`); if (!r.nominal) onUbah(); }
+    catch (e) { const t = e?.response?.data?.detail; flash(typeof t === "string" ? t : "Gagal. Coba lagi."); if (e?.response?.status === 403) setPw(""); }
+    await muat(); setSibuk("");
+  };
   const setujui = (x) => { if (!pw) { flash("Isi password ACC Dana dulu"); return; } putus(x, "setujui", { ...P(x), password: pw }); };
   const alasan = (x, aksi) => { const a = window.prompt(aksi === "tolak" ? "Alasan ditolak (terlihat di link):" : "Alasan dibatalkan:", ""); if (a === null) return; if (aksi === "batalkan" && !pw) { flash("Isi password ACC Dana dulu"); return; } putus(x, aksi, { alasan: a, password: pw }); };
   const kirim = () => window.open(`https://wa.me/?text=${encodeURIComponent(`Link keuangan kantor:\n${link}\n\n1. Ada yang harus dibayar: tekan Minta bayar.\n2. Kalau sudah disetujui, muncul di atas. Transfer, foto buktinya, lalu tekan Sudah saya transfer.\n3. Tiap sore tekan Lapor saldo.\n\nSimpan link ini, dipakai terus.`)}`, "_blank", "noopener");
@@ -40,6 +48,7 @@ export default function PengajuanKeuangan({ api, headers, akun, onUbah, media })
           <button type="button" style={btn()} onClick={async () => { try { await navigator.clipboard.writeText(link); flash("Link disalin"); } catch { window.prompt("Salin link ini:", link); } }} data-testid="keu-salin"><Copy {...ik} />Salin</button>
           <button type="button" style={btn({ color: C.mute })} onClick={() => buat(true)}><RefreshCw {...ik} />Ganti link</button></>}
       </div>
+      {d.gaji && link && <GajiKasbon d={d.gaji} {...{ akun, bawaan, pw, setPw, sibuk }} onBayar={bayarGaji} />}
       {msg && <div role="status" style={{ marginTop: 10, fontSize: 14, fontWeight: 700, color: C.gold }} data-testid="keu-msg">{msg}</div>}
       {(d.menunggu.length > 0 || d.selesai.length > 0) && <label style={{ display: "block", marginTop: 12, fontSize: 13, color: C.mute }}>Password ACC Dana (sekali isi untuk semua)<input type="password" autoComplete="off" style={{ ...inp, marginTop: 4, maxWidth: 320, display: "block" }} value={pw} onChange={(e) => setPw(e.target.value)} data-testid="keu-pw" /></label>}
       {d.menunggu.map((x) => { const p = P(x); return (
@@ -49,13 +58,13 @@ export default function PengajuanKeuangan({ api, headers, akun, onUbah, media })
             <label style={{ fontSize: 13, color: C.mute }}>Dari rekening<select style={{ ...inp, marginTop: 4 }} value={p.akun_id} onChange={(e) => ubah(x.id, { akun_id: e.target.value })}>{akun.map((a) => <option key={a.id} value={a.id}>{a.nama}</option>)}</select></label>
             {d.kategori[x.jenis] && <label style={{ fontSize: 13, color: C.mute }}>Masuk biaya<select style={{ ...inp, marginTop: 4 }} value={p.kategori} onChange={(e) => ubah(x.id, { kategori: e.target.value })} data-testid="keu-kategori">{(d.akun_biaya || ["Biaya Kantor", "Gaji Direksi", "Gaji & Honor Admin", "Jasa Profesional", "Biaya Bank & Pajak"]).map((k) => <option key={k}>{k}</option>)}</select></label>}
           </div>
-          {x.jenis === "kasbon" && <div style={{ fontSize: 13, color: C.gold, marginBottom: 8 }}>Kasbon {x.kepada} yang sudah diambil: {rp(d.kasbon[x.kepada])}. Tidak masuk biaya.</div>}
+          {x.jenis === "kasbon" && <div style={{ fontSize: 13, color: C.gold, marginBottom: 8 }}>Sisa kasbon {x.kepada} sebelum ini: {rp(d.kasbon[x.kepada])}. Tidak masuk biaya.</div>}
           {x.jenis === "supplier" && <div style={{ fontSize: 13, color: C.mute, marginBottom: 8 }}>Hanya mengurangi saldo bank. Pelunasan tagihannya tetap dicatat di menu Supplier, tab Invoice.</div>}
           <div style={{ display: "flex", gap: 8 }}><button type="button" style={btn({ flex: 2, background: C.gold, borderColor: C.gold, color: "#1a1208" })} disabled={!!sibuk} onClick={() => setujui(x)} data-testid="keu-setujui"><Check {...ik} />{sibuk === x.id ? "Memproses…" : "Setujui"}</button><button type="button" style={btn({ flex: 1, color: C.red })} disabled={!!sibuk} onClick={() => alasan(x, "tolak")} data-testid="keu-tolak"><X {...ik} />Tolak</button></div>
         </article>); })}
       {d.disetujui.length > 0 && <><Judul>Disetujui, belum ditransfer</Judul>{d.disetujui.map((x) => <div key={x.id} style={baris}><Isi x={x} /><span style={{ textAlign: "right" }}><b>{rp(x.nominal)}</b><br /><button type="button" style={btn({ minHeight: 36, fontSize: 13, color: C.red, marginTop: 4 })} onClick={() => alasan(x, "tolak")}>Tarik lagi</button></span></div>)}</>}
       {d.selesai.length > 0 && <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", minHeight: 32, fontSize: 14, fontWeight: 700 }}>Sudah ditransfer ({d.selesai.length} terakhir)</summary>{d.selesai.map((x) => <div key={x.id} style={baris}><Isi x={x} /><span style={{ textAlign: "right" }}><b>{rp(x.nominal)}</b><br /><button type="button" style={btn({ minHeight: 36, fontSize: 13, color: C.mute, marginTop: 4 })} onClick={() => alasan(x, "batalkan")} data-testid="keu-batalkan">Batalkan</button></span></div>)}</details>}
-      {Object.values(d.kasbon).some((n) => n > 0) && <><Judul>Kasbon yang sudah diambil</Judul>{Object.entries(d.kasbon).map(([k, v]) => <div key={k} style={baris}><span>{k}</span><b>{rp(v)}</b></div>)}</>}
+      {Object.values(d.kasbon).some((n) => n > 0) && <><Judul>Sisa kasbon</Judul>{Object.entries(d.kasbon).map(([k, v]) => <div key={k} style={baris}><span>{k}</span><b>{rp(v)}</b></div>)}</>}
       {d.saldo.length > 0 && <><Judul>Laporan saldo</Judul>{d.saldo.map((x) => { const s = x.saldo - x.saldo_aplikasi; return <div key={x.akun_id + x.tanggal} style={baris}><span>{x.akun_nama}<br /><span style={{ color: C.mute, fontSize: 13 }}>{tgl(x.tanggal)}</span></span><span style={{ textAlign: "right" }}><b>{rp(x.saldo)}</b><br /><span style={{ fontSize: 13, color: s ? C.gold : C.green }} data-testid="keu-selisih">{s ? `Beda ${rp(s)} dengan aplikasi` : "Cocok dengan aplikasi"}</span></span></div>; })}</>}
     </section>);
 }

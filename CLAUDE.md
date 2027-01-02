@@ -73,6 +73,7 @@ Pola tes backend: `AsyncMongoMockClient`, `monkeypatch.setattr(server, "db", db)
 - **Biaya tambahan unit** (`backend/biaya_unit.py`, `BiayaUnit.jsx`): uang makan driver dll. ditarik dari PO. "tambahan" = HPP atas nama penerima, "jatah" = pembayaran di tagihan supplier (HPP tetap).
 - **Lunas satu tombol** (`LunasCepat.jsx`, `/admin/kas/lunas`): melunasi sisa tagihan supplier atau invoice, ditandai `perlu_cek` sampai dicocokkan dengan mutasi bank. "dulu" = bertanggal sehari sebelum buka buku, saldo bank tidak berubah.
 - **Supplier tab Invoice** (`InvoiceSupplier.jsx`): daftar seperti Histori Dokumen, tiap nomor ada Bayar/Cetak/Edit/Hapus. Edit tidak menyentuh pembayaran dan harga tidak boleh di bawah yang sudah dibayar; hapus ditolak kalau sudah ada pembayaran.
+- **Gaji dan kasbon** (`keuangan_link.bayar_gaji`, `GajiKasbon.jsx`): satu orang satu kali per minggu. Biaya = gaji penuh, yang ditransfer = gaji dikurangi potongan, potongan melunasi kasbon (jurnal di `buku_besar.jurnal`).
 - **Link Keuangan** (`/keuangan/{token}`, `backend/keuangan_link.py`): pengajuan bayar dan lapor saldo tanpa login; Direktur menyetujui di Kas & Bank (password ACC Dana).
   Kas keluar tercatat saat ditransfer. Biaya kantor/gaji ikut menjadi Biaya; supplier dan kasbon tidak.
 - **Pembayaran supplier**: sisa per unit dihitung `_supplier_job_totals(job, extra_paid)`; alokasi Rekon ada di `supplier.rekon_payments[].allocations`

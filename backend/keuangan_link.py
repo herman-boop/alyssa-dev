@@ -5,7 +5,7 @@ tidak dobel (HPP dihitung dari menu Supplier) dan pengambilan pribadi tidak menj
 Koleksi: keu_link {token}, keu_pengajuan, keu_saldo (laporan saldo nyata per rekening per hari)."""
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import cashbank
 import expenses
@@ -39,7 +39,7 @@ def _angka(v, nama="Nominal", nol=False):
 
 
 def publik(x):
-    return {k: x.get(k) for k in ("id", "jenis", "kategori", "kepada", "nominal", "keterangan", "status", "alasan", "created_at", "akun_nama", "ditransfer_at")}
+    return {k: x.get(k) for k in ("id", "jenis", "kategori", "kepada", "nominal", "keterangan", "status", "alasan", "created_at", "akun_nama", "ditransfer_at", "gaji", "potong")}
 
 
 async def ajukan(db, key, jenis, kepada, nominal, keterangan, foto_url, hari_ini, kategori=""):
@@ -100,20 +100,22 @@ async def tolak(db, pid, alasan):
 async def ditransfer(db, pid, bukti_url, hari_ini, entitas="pt-alyssa"):
     """Catat uang keluar. Aman diulang: mutasi memakai kunci per pengajuan dan biaya dicari dulu dari referensinya."""
     x = await _ambil(db, pid)
-    if x["status"] == "ditransfer" and x.get("txn_id"):
+    if x["status"] == "ditransfer" and x.get("ditransfer_at"):
         return x
     if x["status"] not in ("disetujui", "ditransfer"):
         raise ValueError("Belum disetujui Direktur. Jangan transfer dulu" if x["status"] == "menunggu" else "Pengajuan ini tidak berlaku")
     await _ubah(db, pid, {"$in": ["disetujui", "ditransfer"]}, {"status": "ditransfer", "tgl_transfer": x.get("tgl_transfer") or hari_ini, "bukti_url": bukti_url or x.get("bukti_url")}, "Pengajuan ini sudah berubah")
     tgl, ref = x.get("tgl_transfer") or hari_ini, f"KEU-{pid}"
     ket = f"{JENIS[x['jenis']]}: {x['kepada']}" + (f", {x['keterangan']}" if x["keterangan"] else "")
-    t, _ = await cashbank.add_txn(db, x["akun_id"], "keluar", x["nominal"], tgl, ket, hari_ini, bukti_url, x["jenis"] if x["jenis"] == "kasbon" else "pengajuan",
-                                  {"type": "pengajuan_keuangan", "id": pid}, f"keu:{pid}")
+    t = {"id": None}                                   # gaji yang habis dipotong kasbon: tidak ada uang keluar
+    if x["nominal"] > 0:
+        t, _ = await cashbank.add_txn(db, x["akun_id"], "keluar", x["nominal"], tgl, ket, hari_ini, bukti_url, x["jenis"] if x["jenis"] == "kasbon" else "pengajuan",
+                                      {"type": "pengajuan_keuangan", "id": pid}, f"keu:{pid}")
     eid = None
     if x["kategori"]:
         e = await db[expenses.EXPENSES].find_one({"referensi": ref, "status": "active"})
         if not e:
-            e = await expenses.create_expense(db, {"entity_id": entitas, "nominal": x["nominal"], "tanggal": tgl, "kategori": x["kategori"], "deskripsi": ket,
+            e = await expenses.create_expense(db, {"entity_id": entitas, "nominal": x.get("gaji") or x["nominal"], "tanggal": tgl, "kategori": x["kategori"], "deskripsi": ket,
                                                    "metode": "Transfer", "referensi": ref}, created_by="keuangan")
             if e.get("error"):
                 raise ValueError(e["error"])
@@ -163,8 +165,71 @@ async def catatan_lama(db, n=12):
 
 
 async def kasbon(db):
-    """Total kasbon yang sudah diambil per orang. Potongan gaji belum dihitung di sini."""
+    """Sisa kasbon per orang = yang sudah diambil dikurangi yang sudah (atau sedang) dipotong dari gaji."""
     out = {o: 0 for o in ORANG}
     async for x in db[PENGAJUAN].find({"jenis": "kasbon", "status": "ditransfer"}, {"_id": 0, "kepada": 1, "nominal": 1}):
         out[x["kepada"]] = out.get(x["kepada"], 0) + x["nominal"]
+    async for x in db[PENGAJUAN].find({"potong": {"$gt": 0}, "status": {"$in": ["disetujui", "ditransfer"]}}, {"_id": 0, "orang": 1, "potong": 1}):
+        out[x["orang"]] = out.get(x["orang"], 0) - x["potong"]
     return out
+
+
+# ── Gaji mingguan: gaji penuh menjadi biaya, kasbon dipotong, yang ditransfer hanya selisihnya ──
+GAJI = {"Direktur": ("gaji_direktur", "Gaji Direksi"), "Keuangan": ("gaji_keuangan", "Gaji Keuangan")}
+_BLN = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des")
+
+
+def minggu(hari_ini):
+    """Senin sampai Minggu dari tanggal itu -> (awal, akhir, teks)."""
+    d = date.fromisoformat(hari_ini)
+    a = d - timedelta(days=d.weekday())
+    b = a + timedelta(days=6)
+    return a.isoformat(), b.isoformat(), f"{a.day} {_BLN[a.month - 1]} sampai {b.day} {_BLN[b.month - 1]}"
+
+
+def saran_potong(gaji, sisa, kali):
+    """Cicil kasbon sesuai SOP (bawaan 4 kali), paling banyak setengah gaji supaya tetap ada yang dibawa pulang."""
+    return max(0, min(sisa, -(-sisa // (kali or 4)), gaji // 2)) if sisa > 0 else 0
+
+
+async def _gaji_minggu(db, orang, awal, akhir):
+    return await db[PENGAJUAN].find_one({"jenis": "gaji", "kategori": GAJI[orang][1], "status": {"$in": ["menunggu", "disetujui", "ditransfer"]}, "tanggal": {"$gte": awal, "$lte": akhir}}, {"_id": 0})
+
+
+async def gaji_ringkas(db, sop, hari_ini):
+    awal, akhir, teks = minggu(hari_ini)
+    sisa, bulan, out = await kasbon(db), hari_ini[:7], []
+    semua = [x async for x in db[PENGAJUAN].find({"status": "ditransfer", "jenis": {"$in": ["gaji", "kasbon"]}}, {"_id": 0})]
+    for o, (kunci, kat) in GAJI.items():
+        bln = [x for x in semua if str(x.get("tgl_transfer") or x.get("tanggal"))[:7] == bulan]
+        g, x = sop.get(kunci) or 0, await _gaji_minggu(db, o, awal, akhir)
+        out.append({"orang": o, "gaji": g, "kasbon": sisa.get(o, 0), "saran_potong": saran_potong(g, sisa.get(o, 0), sop.get("kali_potong")),
+                    "minggu_ini": {"id": x["id"], "status": x["status"], "nominal": x["nominal"], "potong": x.get("potong") or 0} if x else None,
+                    "bulan": {"gaji": sum(y.get("gaji") or y["nominal"] for y in bln if y["jenis"] == "gaji" and y.get("kategori") == kat), "kasbon": sum(y["nominal"] for y in bln if y["jenis"] == "kasbon" and y["kepada"] == o),
+                              "potong": sum(y.get("potong") or 0 for y in bln if y.get("orang") == o)}})
+    return {"minggu": teks, "orang": out}
+
+
+async def bayar_gaji(db, orang, gaji, potong, akun_id, hari_ini, entitas="pt-alyssa"):
+    """Direktur menyetujui gaji minggu ini. Satu orang satu kali per minggu. Kalau habis dipotong kasbon, langsung selesai tanpa transfer."""
+    if orang not in GAJI:
+        raise ValueError("Pilih gaji siapa")
+    gaji, potong = _angka(gaji, "Gaji"), _angka(potong or 0, "Potongan", nol=True)
+    a = await db[cashbank.ACCOUNTS].find_one({"id": akun_id})
+    if not a:
+        raise ValueError("Pilih rekening yang dipakai")
+    awal, akhir, teks = minggu(hari_ini)
+    if await _gaji_minggu(db, orang, awal, akhir):
+        raise ValueError(f"Gaji {orang} minggu ini sudah ada. Batalkan yang itu dulu kalau mau diganti")
+    if potong > max(0, (await kasbon(db)).get(orang, 0)):
+        raise ValueError("Potongan lebih besar dari sisa kasbon")
+    if potong > gaji:
+        raise ValueError("Potongan lebih besar dari gajinya")
+    n = await db[PENGAJUAN].count_documents({"kunci_gaji": f"{orang}:{awal}"})
+    key = f"gaji:{orang}:{awal}:{n}"                   # dua kali tekan bersamaan memakai kunci yang sama -> satu catatan
+    x = {"id": uuid.uuid4().hex[:12], "key": key, "kunci_gaji": f"{orang}:{awal}", "jenis": "gaji", "kepada": orang, "orang": orang, "nominal": gaji - potong, "gaji": gaji, "potong": potong, "keterangan": teks.replace(" sampai", ""),
+         "foto_url": None, "status": "disetujui", "alasan": "", "tanggal": hari_ini, "created_at": _now(), "diputus_at": _now(), "akun_id": akun_id, "akun_nama": a.get("nama") or "", "kategori": GAJI[orang][1],
+         "bukti_url": None, "txn_id": None, "expense_id": None, "ditransfer_at": None}
+    await db[PENGAJUAN].update_one({"key": key}, {"$setOnInsert": x}, upsert=True)
+    x = await db[PENGAJUAN].find_one({"key": key}, {"_id": 0})
+    return await ditransfer(db, x["id"], None, hari_ini, entitas) if x["nominal"] == 0 else x

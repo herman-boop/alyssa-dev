@@ -82,7 +82,7 @@ export default function KeuanganLink() {
       {layar === "awal" && <>
         {Salah}
         {d.transfer.length > 0 && <><h2>Silakan ditransfer ({d.transfer.length})</h2>{d.transfer.map((x) => (
-          <section className="k kl-tf" key={x.id} data-testid="kl-transfer"><div className="kl-n">{rp(x.nominal)}</div><div>Ke <b>{x.kepada}</b></div><div>Dari rekening <b>{x.akun_nama}</b></div>{x.keterangan && <div className="m">{x.keterangan}</div>}
+          <section className="k kl-tf" key={x.id} data-testid="kl-transfer"><div className="kl-n">{rp(x.nominal)}</div><div>Ke <b>{x.kepada}</b></div><div>Dari rekening <b>{x.akun_nama}</b></div>{x.keterangan && <div className="m">{x.keterangan}</div>}{x.potong > 0 && <div className="m">Gaji {rp(x.gaji)}, sudah dipotong kasbon {rp(x.potong)}</div>}
             <div className="kl-br"><span>Berita transfer<b data-testid="kl-berita">{berita(x)}</b></span><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(berita(x)); setSalin(x.id); } catch { window.prompt("Salin berita ini:", berita(x)); } }} data-testid="kl-salin-berita">{salin === x.id ? "Disalin" : "Salin"}</button></div>
             <Foto f={bukti[x.id]} set={(v) => setBukti((b) => ({ ...b, [x.id]: v }))} teks="Foto bukti transfer" testid={`kl-bukti-${x.id}`} />
             <button type="button" className="u" disabled={!!sibuk} onClick={() => transfer(x)} data-testid={`kl-sudah-${x.id}`}><CircleCheck {...ik} />{sibuk === x.id ? "Mengirim…" : "Sudah saya transfer"}</button></section>))}</>}
