@@ -6150,7 +6150,7 @@ async def keu_buka(token: str):
     """Tanpa login: hanya nama rekening dan pengajuan. Saldo, hutang, dan data lain tidak ikut."""
     await _keu_token(token)
     akun = [{"id": a["id"], "nama": a.get("nama")} async for a in db[cashbank.ACCOUNTS].find({"aktif": {"$ne": False}, "sistem": {"$in": ["", None]}})]
-    return {"jenis": keuangan_link.JENIS, "akun_biaya": keuangan_link.AKUN_BIAYA, "catatan": await keuangan_link.catatan_lama(db), "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
+    return {"jenis": keuangan_link.JENIS, "akun_biaya": keuangan_link.AKUN_BIAYA, "catatan": await keuangan_link.catatan_lama(db), "rutin": await keuangan_link.daftar_rutin(db, today_wib()), "orang": keuangan_link.ORANG, "akun": akun, "sop": await _sop(), "sudah_lapor": [x["akun_id"] async for x in db[keuangan_link.SALDO].find({"tanggal": today_wib()})],
             "transfer": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["disetujui"])],
             "riwayat": [keuangan_link.publik(x) for x in await keuangan_link.daftar(db, ["menunggu", "ditolak", "ditransfer", "dibatalkan"], 12)]}
 
@@ -6162,6 +6162,24 @@ async def keu_ajukan(token: str, key: str = Form(...), jenis: str = Form(...), k
     url, warn = (_save_upload_soft("keuangan", "pengajuan", foto, ALLOWED_IMG | ALLOWED_DOC)) if foto is not None and foto.filename else (None, None)
     x = await _cb_guard(keuangan_link.ajukan(db, key, jenis, kepada, nominal, keterangan, url, today_wib(), kategori))
     return {"ok": True, "pengajuan": keuangan_link.publik(x), "foto_gagal": bool(warn)}
+
+
+@api_router.post("/keuangan-link/{token}/rutin")
+async def keu_rutin_simpan(token: str, body: dict = Body(...)):
+    await _keu_token(token)
+    return await _cb_guard(keuangan_link.simpan_rutin(db, body.get("nama"), body.get("nominal"), body.get("tgl"), body.get("kepada"), body.get("id")))
+
+
+@api_router.delete("/keuangan-link/{token}/rutin/{rid}")
+async def keu_rutin_hapus(token: str, rid: str):
+    await _keu_token(token)
+    return await _cb_guard(keuangan_link.hapus_rutin(db, rid))
+
+
+@api_router.post("/keuangan-link/{token}/rutin/{rid}/ajukan")
+async def keu_rutin_ajukan(token: str, rid: str):
+    await _keu_token(token)
+    return {"ok": True, "pengajuan": keuangan_link.publik(await _cb_guard(keuangan_link.ajukan_rutin(db, rid, today_wib())))}
 
 
 @api_router.post("/keuangan-link/{token}/transfer/{pid}")

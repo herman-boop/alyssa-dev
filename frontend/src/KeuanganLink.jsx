@@ -2,7 +2,7 @@
    lalu dua tombol besar: Minta bayar dan Lapor saldo. Direktur menyetujui di Kas & Bank. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { ArrowLeft, BookOpen, Camera, CircleCheck, HandCoins, Landmark, Send } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarClock, Camera, CircleCheck, HandCoins, Landmark, Send } from "lucide-react";
 import { downscaleJpeg, loadBitmap } from "./dokumenScan";
 import { bacaHarga } from "./TagihanSupplier";
 import { IsiSop } from "./SopKeuangan";
@@ -36,12 +36,15 @@ const CATATAN = {
 const PERAN = { Direktur: "pemilik, yang menyetujui", Keuangan: "yang mentransfer" };
 /* Berita transfer: seragam dan muat di kolom berita BCA (36 huruf), supaya mudah dicocokkan waktu rekon. */
 export const berita = (x) => [x.jenis === "kasbon" ? `KASBON ${x.kepada}` : x.jenis === "supplier" ? `BAYAR ${x.kepada}` : x.kategori || x.jenis, x.keterangan].filter(Boolean).join(" ").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim().replace(/^(.{1,36})(?:\s.*)?$/, "$1").slice(0, 36);
+const RUTIN = ["Angsuran Agya (ACC)", "KPR rumah 1", "KPR rumah 2", "Angsuran mobil", "Angsuran motor", "PayLater"];
+const RUTIN_KOSONG = { id: "", nama: "", nominal: "", tgl: "", kepada: "Direktur" };
+const tempo = (x) => (x.status ? "" : x.sisa_hari < 0 ? `, lewat ${-x.sisa_hari} hari` : x.sisa_hari === 0 ? ", hari ini" : x.sisa_hari <= 7 ? `, ${x.sisa_hari} hari lagi` : "");
 const KOSONG = { jenis: "", kategori: "", kepada: "", nominal: "", keterangan: "", foto: null };
 
 export default function KeuanganLink() {
   const token = useMemo(() => window.location.pathname.replace(/^\/keuangan\//, "").replace(/\/$/, ""), []), url = `${API}/keuangan-link/${encodeURIComponent(token)}`;
   const [d, setD] = useState(null), [mati, setMati] = useState(""), [layar, setLayar] = useState("awal"), [err, setErr] = useState(""), [sibuk, setSibuk] = useState(""), [beres, setBeres] = useState(null);
-  const [f, setF] = useState(KOSONG), [bukti, setBukti] = useState({}), [salin, setSalin] = useState(""), [s, setS] = useState({ akun_id: "", saldo: "" });
+  const [f, setF] = useState(KOSONG), [bukti, setBukti] = useState({}), [salin, setSalin] = useState(""), [r, setR] = useState(RUTIN_KOSONG), [s, setS] = useState({ akun_id: "", saldo: "" });
   const key = useRef(acak());
   const muat = () => axios.get(url, { timeout: 20000 }).then((r) => { setD(r.data); setMati(""); }).catch((e) => setMati(e.response && e.response.status === 404 ? "Link ini tidak berlaku. Minta link baru ke Direktur." : "Belum tersambung. Periksa sinyal lalu coba lagi."));
   useEffect(() => { muat(); const v = () => { if (document.visibilityState === "visible") muat(); }; document.addEventListener("visibilitychange", v); return () => document.removeEventListener("visibilitychange", v); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,6 +67,12 @@ export default function KeuanganLink() {
       setF(KOSONG); selesai({ j: "Sudah terkirim", t: `Tunggu disetujui dulu. Jangan transfer sebelum disetujui.${r.data.foto_gagal ? " Fotonya gagal terkirim, kirim lewat WhatsApp." : ""}`, wa });
     });
   };
+  const ajukanRutin = (x) => { if (!window.confirm(`Ajukan ${x.nama}, ${rp(x.nominal)}?`)) return; jalan(x.id, async () => { await axios.post(`${url}/rutin/${x.id}/ajukan`, {}, { timeout: 30000 }); selesai({ j: "Sudah terkirim", t: "Tunggu disetujui dulu. Jangan transfer sebelum disetujui.", wa: `Minta persetujuan bayar:\n${x.nama}\n${rp(x.nominal)}\n\nMohon disetujui di Kas & Bank.` }); }); };
+  const simpanRutin = () => {
+    if (!r.nama.trim()) { setErr("Nama angsuran belum diisi."); return; } if (Number(digit(r.nominal)) < 1000) { setErr("Nominal belum benar. Tulis lengkap, contoh 2.500.000."); return; } if (!(Number(r.tgl) >= 1 && Number(r.tgl) <= 31)) { setErr("Tanggal jatuh tempo harus 1 sampai 31."); return; }
+    jalan("rutin", async () => { await axios.post(`${url}/rutin`, r, { timeout: 30000 }); setR(RUTIN_KOSONG); await muat(); ke("awal"); });
+  };
+  const hapusRutin = () => { if (!window.confirm(`Hapus tombol ${r.nama}? Yang sudah dibayar tetap tercatat.`)) return; jalan("rutin", async () => { await axios.delete(`${url}/rutin/${r.id}`, { timeout: 30000 }); setR(RUTIN_KOSONG); await muat(); ke("awal"); }); };
   const transfer = (x) => jalan(x.id, async () => {
     if (!bukti[x.id] && !window.confirm("Belum ada foto bukti transfer. Tetap tandai sudah ditransfer?")) return;
     const fd = new FormData(); if (bukti[x.id]) fd.append("bukti", await kecilkan(bukti[x.id]));
@@ -90,6 +99,10 @@ export default function KeuanganLink() {
         <button type="button" className="kl-besar" onClick={() => ke("ajukan")} data-testid="kl-minta"><HandCoins size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Minta bayar</b>Ada yang harus dibayar</span></button>
         <button type="button" className="kl-besar" onClick={() => ke("saldo")} data-testid="kl-saldo"><Landmark size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Lapor saldo</b>{d.sudah_lapor.length ? "Hari ini sudah lapor" : "Sekali sehari"}</span></button>
         <button type="button" className="kl-besar" onClick={() => ke("sop")} data-testid="kl-sop"><BookOpen size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Aturan (SOP)</b>Baca kalau ragu</span></button>
+        <h2>Angsuran rutin</h2>{(d.rutin || []).map((x) => <section className="k kl-rt" key={x.id} data-testid="kl-rutin"><div><b>{x.nama}</b><span className={!x.status && x.sisa_hari <= 3 ? "er2" : "m"}>Jatuh tempo tanggal {x.tgl}{tempo(x)}</span></div><strong>{rp(x.nominal)}</strong>
+          {x.status ? <span className={`s-${STATUS[x.status][1]}`}>Bulan ini: {STATUS[x.status][0].toLowerCase()}</span> : <button type="button" className="u" disabled={!!sibuk} onClick={() => ajukanRutin(x)} data-testid={`kl-rutin-ajukan-${x.id}`}><Send {...ik} />{sibuk === x.id ? "Mengirim…" : "Ajukan bulan ini"}</button>}
+          <button type="button" onClick={() => { setR({ ...x, nominal: String(x.nominal), tgl: String(x.tgl) }); ke("rutin"); }}>Ubah</button></section>)}
+        <button type="button" className="kl-besar" onClick={() => { setR(RUTIN_KOSONG); ke("rutin"); }} data-testid="kl-rutin-baru"><CalendarClock size={34} strokeWidth={1.8} aria-hidden="true" /><span><b>Tambah angsuran</b>Isi sekali, tiap bulan satu tekan</span></button>
         {d.riwayat.length > 0 && <><h2>Yang sudah dikirim</h2><div className="k" style={{ marginTop: 0 }}>{d.riwayat.map((x) => <div className="rw" key={x.id}><div><span className={`s-${STATUS[x.status][1]}`}>{STATUS[x.status][0]}</span><span className="m">{x.kepada}{x.alasan ? `. Alasan: ${x.alasan}` : ""}</span></div><b>{rp(x.nominal)}</b></div>)}</div></>}
       </>}
       {layar === "ajukan" && <>{Balik}
@@ -101,6 +114,13 @@ export default function KeuanganLink() {
         <h2>4. Untuk keperluan apa?</h2>{cocok.length > 0 && <div className="kl-cat" role="group" aria-label="Pilihan catatan" data-testid="kl-catatan">{cocok.map((c) => <button type="button" key={c} className={f.keterangan === c ? "on" : ""} aria-pressed={f.keterangan === c} onClick={() => setF({ ...f, keterangan: f.keterangan === c ? "" : c })}>{c}</button>)}</div>}
         <input aria-label="Catatan" value={f.keterangan} maxLength={200} placeholder="Atau ketik, yang pernah dipakai muncul" onChange={(e) => setF({ ...f, keterangan: e.target.value })} data-testid="kl-ket" /><Foto f={f.foto} set={(v) => setF({ ...f, foto: v })} teks="Foto nota atau tagihan" testid="kl-foto" />
         {Salah}<button type="button" className="u" style={{ marginTop: 18 }} disabled={!!sibuk} onClick={ajukan} data-testid="kl-kirim"><Send {...ik} />{sibuk ? "Mengirim…" : "KIRIM"}</button></>}
+      {layar === "rutin" && <>{Balik}
+        <h2>1. Angsuran apa?</h2>{!r.id && <div className="kl-cat" role="group" aria-label="Pilihan angsuran">{RUTIN.filter((n) => !(d.rutin || []).some((x) => x.nama.toLowerCase() === n.toLowerCase())).map((n) => <button type="button" key={n} className={r.nama === n ? "on" : ""} aria-pressed={r.nama === n} onClick={() => { setErr(""); setR({ ...r, nama: n }); }}>{n}</button>)}</div>}
+        <input aria-label="Nama angsuran" value={r.nama} maxLength={60} placeholder="Atau tulis sendiri, sebut leasingnya" onChange={(e) => setR({ ...r, nama: e.target.value })} data-testid="kl-r-nama" />
+        <h2>2. Berapa sebulan?</h2><input aria-label="Nominal angsuran" className="kl-uang" inputMode="numeric" value={ribu(r.nominal)} placeholder="2.500.000" onChange={(e) => setR({ ...r, nominal: digit(e.target.value) })} data-testid="kl-r-nominal" />{digit(r.nominal) && <p className="bc">{bacaHarga(r.nominal)}</p>}
+        <h2>3. Jatuh tempo tanggal berapa?</h2><input aria-label="Tanggal jatuh tempo" inputMode="numeric" value={r.tgl} placeholder="1 sampai 31" onChange={(e) => setR({ ...r, tgl: digit(e.target.value).slice(0, 2) })} data-testid="kl-r-tgl" />
+        <h2>4. Atas nama siapa?</h2><div className="kl-pilih">{d.orang.map((o) => <button type="button" key={o} className={r.kepada === o ? "on" : ""} aria-pressed={r.kepada === o} onClick={() => setR({ ...r, kepada: o })}>{o}{o === "Direktur" ? " (kebutuhan keluarga)" : " (keperluan sendiri)"}</button>)}</div><p className="bc">{MASUK.kasbon}</p>
+        {Salah}<button type="button" className="u" style={{ marginTop: 18 }} disabled={!!sibuk} onClick={simpanRutin} data-testid="kl-r-simpan"><CircleCheck {...ik} />{sibuk ? "Menyimpan…" : "SIMPAN"}</button>{r.id && <button type="button" style={{ marginTop: 10 }} disabled={!!sibuk} onClick={hapusRutin}>Hapus tombol ini</button>}</>}
       {layar === "saldo" && <>{Balik}
         <h2>1. Rekening mana?</h2><div className="kl-pilih">{d.akun.map((a) => <button type="button" key={a.id} className={s.akun_id === a.id ? "on" : ""} aria-pressed={s.akun_id === a.id} onClick={() => setS({ ...s, akun_id: a.id })} data-testid={`kl-akun-${a.id}`}>{a.nama}{d.sudah_lapor.includes(a.id) ? " (sudah)" : ""}</button>)}</div>
         <h2>2. Saldo di m-banking sekarang</h2><input aria-label="Saldo" className="kl-uang" inputMode="numeric" value={s.saldo === "" ? "" : Number(s.saldo).toLocaleString("id-ID")} placeholder="0" onChange={(e) => setS({ ...s, saldo: digit(e.target.value) })} data-testid="kl-isi-saldo" />{digit(s.saldo) && <p className="bc">{bacaHarga(s.saldo)}</p>}
