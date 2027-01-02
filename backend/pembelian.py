@@ -6,6 +6,7 @@ import re
 
 JENIS = "pembelian"
 MAX_UNIT = 200
+ISIAN = ("vehicle_type", "nopol", "no_rangka", "asal_kota", "tujuan_kota", "catatan")
 _TGL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

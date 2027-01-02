@@ -20,7 +20,7 @@ const bulan = (n = 0) => { const [y, m] = hariIni().split("-").map(Number), f = 
 const CEK = {
   "9-100": ["Pembayaran belum ketemu kasnya", "Ada pembayaran yang dicatat tapi tidak mengurangi atau menambah rekening mana pun. Nyalakan kas otomatis, atau buat akun Kas tunai untuk pembayaran tunai."],
   "9-200": ["Uang keluar/masuk tanpa keterangan akun", "Dicatat manual lewat + Masuk / + Keluar di Kas & Bank. Kalau itu biaya atau bayar supplier, batalkan di sana lalu catat di menu Biaya atau Supplier."],
-  "9-300": ["Transfer supplier belum dicatat pelunasannya", "Uangnya sudah keluar lewat Link Keuangan. Catat pelunasan dengan nominal yang sama di menu Supplier, tab Pembayaran."],
+  "9-300": ["Transfer supplier belum dicatat pelunasannya", "Uangnya sudah keluar lewat Link Keuangan. Catat pelunasan dengan nominal yang sama di menu Supplier, tab Invoice."],
   "9-400": ["Kompensasi unit dari supplier", "Hutang lunas dengan unit, bukan uang. Cukup diketahui."],
   "4-900": ["Pendapatan belum tahu produknya", "Pesanannya belum punya leg rute. Isi Route Leg: ada kapal = Kapal Laut, lewat darat = Self Drive."],
   "5-900": ["HPP belum tahu produknya", "Unit supplier ini tidak cocok dengan pesanan mana pun. Samakan nopol atau no. rangkanya dengan pesanan."],

@@ -15,7 +15,7 @@ export const SOP_TAB = { "kas-bank": "bayar", "buku-besar": "cek", biaya: "laran
 /* Kejadian sehari-hari -> tempat mencatat. [kejadian, menu, tab admin, yang ditekan] */
 export const ARAH = [
   ["Pelanggan bayar tagihan", "Histori Dokumen", "histori", "Cari invoicenya, tekan Terima Pembayaran"],
-  ["Bayar supplier, driver, kapal", "Supplier", "supplier", "Tab Pembayaran, tekan Bayar"],
+  ["Bayar supplier, driver, kapal", "Supplier", "supplier", "Tab Invoice, tekan Bayar"],
   ["Ada pembelian atau HPP baru", "Supplier", "supplier", "Buka suppliernya, tekan Pembelian Baru"],
   ["Beli alat kantor, internet, pulsa", "Link Keuangan", "kas-bank", "Minta bayar, pilih Biaya kantor. Otomatis masuk Biaya"],
   ["Bayar gaji", "Link Keuangan", "kas-bank", "Minta bayar, pilih Gaji"],
@@ -27,7 +27,7 @@ export const ARAH = [
 const bagian = (s) => [
   ["peran", "Siapa mengerjakan apa", <dl><dt>Direktur</dt><dd>Memeriksa dan <b>menyetujui</b> setiap uang keluar.</dd><dt>Keuangan</dt><dd>Menyiapkan dan mentransfer <b>setelah disetujui</b>, menyimpan bukti, lapor saldo tiap hari.</dd><dt>Admin input</dt><dd>Memasukkan pesanan dan berkas. Tidak memegang akses rekening.</dd></dl>],
   ["rekening", "Rekening dan kegunaannya", <dl><dt>BRI PT</dt><dd>Dana investor dan cadangan. Keluar hanya lewat Dana & Mutasi dengan persetujuan Direktur.</dd><dt>BCA PT</dt><dd>Uang jalan: pelanggan masuk; supplier, driver, kapal, biaya kantor, dan gaji keluar.</dd><dt>Rekening pribadi</dt><dd>Kebutuhan pribadi dan rumah. Tidak menerima pembayaran pelanggan.</dd></dl>],
-  ["bayar", "Cara membayar", <><ol><li>Keuangan membuka Link Keuangan, tekan <b>Minta bayar</b>.</li><li>Direktur memeriksa dan menekan <b>Setujui</b> di Kas & Bank.</li><li>Keuangan transfer, memotret bukti, lalu tekan <b>Sudah saya transfer</b>.</li><li>Untuk supplier, pelunasannya dicatat di menu Supplier, tab Pembayaran.</li></ol><p><b>Tidak ada persetujuan, tidak ada transfer.</b> Berlaku juga untuk permintaan mendadak.</p></>],
+  ["bayar", "Cara membayar", <><ol><li>Keuangan membuka Link Keuangan, tekan <b>Minta bayar</b>.</li><li>Direktur memeriksa dan menekan <b>Setujui</b> di Kas & Bank.</li><li>Keuangan transfer, memotret bukti, lalu tekan <b>Sudah saya transfer</b>.</li><li>Untuk supplier, pelunasannya dicatat di menu Supplier, tab Invoice.</li></ol><p><b>Tidak ada persetujuan, tidak ada transfer.</b> Berlaku juga untuk permintaan mendadak.</p></>],
   ["urutan", "Urutan pembayaran", <><p>Kalau uang terbatas, bayar sesuai urutan ini:</p><ol><li>Supplier, driver, dan kapal yang jatuh tempo</li><li>Imbal hasil dan pinjaman investor yang jatuh tempo</li><li>Gaji dan honor</li><li>Pajak dan kewajiban lain sesuai jatuh temponya</li><li>Biaya kantor</li><li>Bonus, hanya kalau uang bebas masih positif</li></ol></>],
   ["gaji", "Gaji", <><dl><dt>Direktur</dt><dd>{rp(s.gaji_direktur)} per minggu, tiap Jumat</dd><dt>Keuangan</dt><dd>{rp(s.gaji_keuangan)} per minggu, tiap Jumat</dd></dl><p>Ditransfer ke rekening pribadi masing-masing, setelah itu bebas dipakai.</p></>],
   ["kasbon", "Kasbon", <ul><li>Uang yang diambil di luar gaji dicatat sebagai <b>kasbon</b>, siapa pun yang mengambil.</li><li>Batas: <b>{rp(s.batas_kasbon)}</b> per orang per bulan.</li><li>Dipotong dari gaji, paling lama {s.kali_potong > 0 ? `${s.kali_potong} kali` : s.kali_potong === undefined ? "sesuai kesepakatan" : "(belum ditentukan)"}.</li><li>Kasbon baru tidak diberikan sebelum yang lama lunas.</li><li>Kasbon <b>bukan biaya perusahaan</b>.</li></ul>],
